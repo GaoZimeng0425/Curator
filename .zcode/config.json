@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "enabled": true,
+    "timeoutMs": 120000,
+    "events": {
+      "SessionStart": [
+        { "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook session-start" } ] },
+        { "matcher": "compact", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook validate-state" } ] }
+      ],
+      "UserPromptSubmit": [
+        { "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook record-human-turn" } ] }
+      ],
+      "PreToolUse": [
+        { "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook fold-usage" } ] },
+        { "matcher": "Agent|Task", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook deliver-stage-rules" } ] },
+        { "matcher": "Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit|LS|Glob|Grep|Bash|Task|Agent", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook guard-tool-call" } ] }
+      ],
+      "PostToolUse": [
+        { "matcher": "Write|Edit|ApplyPatch", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook write-audit-log" } ] },
+        { "matcher": "Write|Edit|ApplyPatch", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook run-sensors" } ] },
+        { "matcher": "TaskUpdate|TodoWrite", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook sync-workflow-state" } ] },
+        { "matcher": "AskUserQuestion", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook record-human-turn" } ] },
+        { "matcher": "Bash", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook rebuild-stage-graph" } ] },
+        { "matcher": "Agent|Task", "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook deliver-stage-rules" } ] },
+        { "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook fold-usage" } ] }
+      ],
+      "Stop": [
+        { "hooks": [ { "type": "command", "command": "export PATH=\"$HOME/.local/bin:$PATH\"; cd \"${CLAUDE_PROJECT_DIR}\" && aidlc engine hook continue-workflow" } ] }
+      ]
+    }
+  }
+}
