@@ -1,0 +1,66 @@
+name: Curator
+options:
+  bundleIdPrefix: dev.curator
+  createIntermediateGroups: true
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: "YES"
+    CODE_SIGN_IDENTITY: "octok-dev"
+packages:
+  Kingfisher:
+    url: https://github.com/onevcat/Kingfisher
+    from: "8.0.0"
+targets:
+  Curator:
+    type: application
+    platform: macOS
+    sources:
+      - Curator
+    dependencies:
+      - package: Kingfisher
+    info:
+      path: Curator/Info.plist
+      properties:
+        CFBundleDisplayName: Curator
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "15.0"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHighResolutionCapable: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.curator.Curator
+        COMBINE_HIDPI_IMAGES: "YES"
+  CuratorTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: CuratorTests
+        excludes:
+          - "Fixtures"
+      - path: CuratorTests/Fixtures
+        buildPhase: resources
+    dependencies:
+      - target: Curator
+    settings:
+      base:
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Curator.app/Contents/MacOS/Curator
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+schemes:
+  Curator:
+    build:
+      targets:
+        Curator: all
+        CuratorTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - CuratorTests
