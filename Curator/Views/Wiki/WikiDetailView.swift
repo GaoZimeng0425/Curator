@@ -229,10 +229,7 @@ struct WikiDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else {
-                Text(markdown(item.body))
-                    .font(.callout)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                MarkdownBodyView(markdown: item.body)
             }
             if !item.note.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -249,11 +246,6 @@ struct WikiDetailView: View {
                 .background(.quinary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
-    }
-
-    private func markdown(_ raw: String) -> AttributedString {
-        (try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .full)))
-            ?? AttributedString(raw)
     }
 
     // MARK: 编辑

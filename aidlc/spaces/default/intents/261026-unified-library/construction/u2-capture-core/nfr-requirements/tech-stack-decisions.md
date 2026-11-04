@@ -20,6 +20,8 @@
 | HTML GET 超时 | 2s（请求级，timeoutIntervalForRequest——滴流响应同样截断） |
 | favicon GET 超时 | 2s（请求级，同上） |
 | fetch 步骤最坏（串行） | ≈4s——取代功能设计 BR2.3「2s 内成功」口径（BR2.5「各 2s」与本口径一致，BR2.3 以本文件为准） |
+
+> **口径修订（2026-11-04，用户裁决=代码为准）**：请求级 2s→8s、资源级新增 15s——本表及 T1/T5 中的 2s/≈4s 数值以 [security-requirements.md 修订条](security-requirements.md) 为准；其余约束（GET-only、字节上限、mock 隔离）不变。
 | 收录全路径上限 | ≤1 分钟（NFR2，余量充足） |
 | HTML 响应上限 | 8MB，超限降级 |
 | favicon 响应上限 | 1MB，超限降级 |

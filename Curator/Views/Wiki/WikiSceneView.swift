@@ -26,12 +26,12 @@ struct WikiSceneView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button {
-                    addCurrentClipboard()
+                    openQuickCapture()
                 } label: {
                     Label("收录", systemImage: "plus.circle.fill")
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-                .help("剪贴板有链接则直接收下，否则打开快捷收录")
+                .help("打开快捷收录浮层，剪贴板链接自动预填")
                 .accessibilityIdentifier("wiki-add-button")
             }
         }
@@ -75,31 +75,10 @@ struct WikiSceneView: View {
 
     // MARK: 收录入口
 
-    /// 工具栏「＋收录」/ ⌘⇧C：剪贴板是 http(s) 链接 → 直接收下零字段；否则开最小浮层。
-    private func addCurrentClipboard() {
-        if let url = ClipboardReader.likelyURL() {
-            Task {
-                await captureURL(url)
-            }
-        } else {
-            quickCapture.requestBegin()
-        }
-    }
-
-    private func captureURL(_ urlString: String) async {
-        do {
-            let payload = CapturePayload(source: .url, value: urlString)
-            switch try await captureService.submit(payload) {
-            case let .created(item, degraded):
-                toast.show(degraded
-                    ? "已收下《\(item.title)》，未获取到网页标题（可在详情就地改）"
-                    : "已收下 → 待整理（\(library.inboxCount)）· 《\(item.title)》")
-            case let .existing(item):
-                toast.show("已在库：《\(item.title)》")
-            }
-        } catch {
-            toast.show("收录失败：\(error)")
-        }
+    /// 工具栏「＋收录」/ ⌘⇧C：永远开最小浮层——剪贴板链接由 requestBegin 预填，
+    /// 可全选替换、可 Esc 取消，不再按剪贴板静默直收（行为恒定可见）。
+    private func openQuickCapture() {
+        quickCapture.requestBegin()
     }
 
     /// 拖拽投放（URL 优先、图片次之；全失败 toast 报原因）。

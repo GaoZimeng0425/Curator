@@ -19,6 +19,8 @@
 - **重定向**：跟随系统 URLSession 默认跳转链（同一请求），不额外放行新请求（NFR7.3 的「两个原始 GET」计数口径：重定向跳转属同一请求）。
 - **大响应**：HTML 响应上限 8MB、favicon 上限 1MB——任一超限按失败降级，不整块载入内存（DoS 面对两个 GET 同样收敛；解析只需 head 区 og:meta）。
 - **超时口径（Q1=B）**：HTML 与 favicon GET 各自 2s 超时，fetch 步骤串行最坏约 4s；此口径**取代**功能设计 BR2.3「2s 内成功」表述（功能设计已冻结，以本文件为当前口径）；NFR2 单条收录 ≤1 分钟不受影响。
+- **口径修订（2026-11-04，用户裁决=代码为准）**：实战调松——请求级 `timeoutIntervalForRequest` 2s→**8s**、资源级 `timeoutIntervalForResource`（新增显式设定）**15s**；实现基准 `Curator/Capture/MetadataFetcher.swift`（LogoStore 同口径 8s）。本修订取代上条 2s/4s 数值与 NFR7.3 行内「各 2s」表述；NFR7.3 其余约束（仅两个原始 GET、HTML 8MB / favicon 1MB 上限、不 POST、不执行脚本）不变，NFR2 单条收录 ≤1 分钟不受影响。
+- **出网面扩展（2026-11-04，GitHub 录入增强）**：`github.com/{owner}/{repo}` URL 走 API 分支——`api.github.com` 上**恰好三个 GET**（repo 元数据 JSON / README base64 信封 / favicon），仍 GET-only、无凭据、经同一 `get()` 收口（重定向封顶与字节上限同口径：JSON 1MB / README 2MB）；README 与 favicon 失败各自独立降级，API 整体失败回落通用 HTML 路径（行为不劣于现状）。正文（README markdown）作为**不可信输入**处理：只原文落 body 字段，不解析不求值（NFR7.4 延续）；未认证限额 60 req/h/IP 对单人收录场景余量充足。
 
 ## 合规
 

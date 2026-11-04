@@ -127,12 +127,13 @@ private final class StubURLProtocol: URLProtocol {
         )
     }
 
-    /// 两层超时配置：请求级 2s（空闲快失败）+ 资源级 4s（单 GET 含重定向链硬上界）。
-    /// 口径（nfr-design R-01 修正）：单 GET 硬上界 4s，fetch 步骤两 GET 串行最坏 ≈8s。
+    /// 两层超时配置：请求级 8s + 资源级 15s。
+    /// 口径修订（2026-11-04 用户裁决=代码为准）：实战调松 2s/4s → 8s/15s
+    /// （慢站/大站 favicon 原口径偏紧；修订条见 u2 security-requirements.md）。
     func testSessionConfigurationPinsTwoLayerTimeoutBudget() {
         let config = MetadataFetcher.makeSessionConfiguration()
-        XCTAssertEqual(config.timeoutIntervalForRequest, 2, "请求级空闲超时 2s")
-        XCTAssertEqual(config.timeoutIntervalForResource, 4, "资源级硬上界 4s（滴流响应被系统硬切）")
+        XCTAssertEqual(config.timeoutIntervalForRequest, 8, "请求级空闲超时 8s（实战调松）")
+        XCTAssertEqual(config.timeoutIntervalForResource, 15, "资源级硬上界 15s（含重定向链，滴流响应被系统硬切）")
     }
 
     /// HTML 字节封顶 8MB：声明超限即失败上抛——这是编排层降级裸链接的入口。
@@ -267,5 +268,216 @@ private final class StubURLProtocol: URLProtocol {
             ["/article", "/article-final", "/favicon.ico"],
             "重定向跟随算同一 HTML 请求链，不产生第三条独立抓取"
         )
+    }
+}
+
+// MARK: - GitHub API 分支（2026-11-04 需求：名字/描述/README 正文三件带全）
+
+@MainActor final class GitHubRepoFetchTests: XCTestCase {
+    private static let repoPageURL = URL(string: "https://github.com/apple/swift-argument-parser")!
+    private static let faviconBytes = Data([0x89, 0x50, 0x4E, 0x47])
+    private static let readme = "# Swift Argument Parser\n\nUsage: declare a type..."
+
+    override func setUp() {
+        super.setUp()
+        StubURLProtocol.reset()
+    }
+
+    private func makeFetcher() -> MetadataFetcher {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        config.urlCache = nil
+        return MetadataFetcher(session: URLSession(configuration: config))
+    }
+
+    private func httpResponse(url: URL, status: Int, body: Data) -> HTTPURLResponse {
+        HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Length": String(body.count)]
+        )!
+    }
+
+    /// GitHub 真实信封形状：base64 每 60 字符插换行，JSONSerialization 负责转义。
+    private func readmeEnvelope(markdown: String) throws -> Data {
+        let raw = Data(markdown.utf8).base64EncodedString()
+        var chunked = ""
+        var start = raw.startIndex
+        while start < raw.endIndex {
+            let end = raw.index(start, offsetBy: 60, limitedBy: raw.endIndex) ?? raw.endIndex
+            chunked += raw[start ..< end] + "\n"
+            start = end
+        }
+        return try JSONSerialization.data(withJSONObject: ["encoding": "base64", "content": chunked])
+    }
+
+    private func repoJSON(description: String? = "Straightforward, type-safe argument parsing for Swift") -> Data {
+        let info: [String: Any?] = ["full_name": "apple/swift-argument-parser", "description": description]
+        return try! JSONSerialization.data(withJSONObject: info)
+    }
+
+    /// 三 GET 口径：repo JSON + README + favicon，全 GET-only；title/description/body 落位。
+    func testGitHubRepoFetchesThreeGETsCarryingNameDescriptionReadme() async throws {
+        let repoBody = repoJSON()
+        let envelope = try readmeEnvelope(markdown: Self.readme)
+        let iconBody = Self.faviconBytes
+        StubURLProtocol.stub { request in
+            switch request.url?.path {
+            case "/repos/apple/swift-argument-parser":
+                (self.httpResponse(url: request.url!, status: 200, body: repoBody), repoBody)
+            case "/repos/apple/swift-argument-parser/readme":
+                (self.httpResponse(url: request.url!, status: 200, body: envelope), envelope)
+            default:
+                (self.httpResponse(url: request.url!, status: 200, body: iconBody), iconBody)
+            }
+        }
+
+        let metadata = try await makeFetcher().fetch(Self.repoPageURL)
+
+        XCTAssertEqual(metadata.title, "apple/swift-argument-parser")
+        XCTAssertEqual(metadata.siteName, "GitHub")
+        XCTAssertEqual(metadata.description, "Straightforward, type-safe argument parsing for Swift")
+        XCTAssertEqual(metadata.body, Self.readme)
+        XCTAssertEqual(metadata.faviconData, Self.faviconBytes)
+        XCTAssertEqual(
+            StubURLProtocol.seenRequests.map(\.path),
+            ["/repos/apple/swift-argument-parser", "/repos/apple/swift-argument-parser/readme", "/favicon.ico"],
+            "GitHub 分支恰好三个 GET：repo 元数据 + README + favicon"
+        )
+        XCTAssertTrue(StubURLProtocol.seenRequests.allSatisfy { $0.method == "GET" }, "GET-only 口径不变")
+    }
+
+    /// README 失败独立降级：title/description 照常，body 缺席不算整条失败。
+    func testGitHubReadmeFailureDegradesIndependently() async throws {
+        let repoBody = repoJSON()
+        let iconBody = Self.faviconBytes
+        StubURLProtocol.stub { request in
+            switch request.url?.path {
+            case "/repos/apple/swift-argument-parser":
+                (self.httpResponse(url: request.url!, status: 200, body: repoBody), repoBody)
+            case "/repos/apple/swift-argument-parser/readme":
+                (self.httpResponse(url: request.url!, status: 404, body: Data()), Data())
+            default:
+                (self.httpResponse(url: request.url!, status: 200, body: iconBody), iconBody)
+            }
+        }
+
+        let metadata = try await makeFetcher().fetch(Self.repoPageURL)
+
+        XCTAssertEqual(metadata.title, "apple/swift-argument-parser")
+        XCTAssertNil(metadata.body, "README 失败只缺席正文，不拖垮名字/描述")
+    }
+
+    /// API 不可用（404/限流）→ 回落通用 HTML 路径：og:title/og:description 照旧。
+    func testGitHubAPIFailureFallsBackToGenericHTMLPath() async throws {
+        let html = """
+        <html><head>
+        <meta property="og:title" content="og 兜底标题">
+        <meta property="og:description" content="og 兜底描述">
+        </head><body></body></html>
+        """
+        let htmlBody = Data(html.utf8)
+        let iconBody = Self.faviconBytes
+        StubURLProtocol.stub { request in
+            switch request.url?.path {
+            case "/repos/apple/swift-argument-parser":
+                (self.httpResponse(url: request.url!, status: 403, body: Data()), Data())
+            case "/apple/swift-argument-parser":
+                (self.httpResponse(url: request.url!, status: 200, body: htmlBody), htmlBody)
+            default:
+                (self.httpResponse(url: request.url!, status: 200, body: iconBody), iconBody)
+            }
+        }
+
+        let metadata = try await makeFetcher().fetch(Self.repoPageURL)
+
+        XCTAssertEqual(metadata.title, "og 兜底标题")
+        XCTAssertEqual(metadata.description, "og 兜底描述")
+        XCTAssertNil(metadata.body, "通用路径不产正文（NFR7.4 head 区解析面）")
+        XCTAssertEqual(
+            StubURLProtocol.seenRequests.map(\.path),
+            ["/repos/apple/swift-argument-parser", "/apple/swift-argument-parser", "/favicon.ico"],
+            "API 尝试失败后回落页面 GET + favicon"
+        )
+    }
+
+    /// 识别口径：深路径归一 / .git 剥除 / www 容忍；导航前缀、单段、非 github 主机不认。
+    func testRepoDetectionCaliber() {
+        func ref(_ url: String) -> GitHubRepoDetection.RepoRef? {
+            URL(string: url).flatMap(GitHubRepoDetection.repoRef(from:))
+        }
+        XCTAssertEqual(ref("https://github.com/apple/swift-argument-parser"), .init(owner: "apple", repo: "swift-argument-parser"))
+        XCTAssertEqual(
+            ref("https://github.com/apple/swift-argument-parser/blob/main/README.md"),
+            ref("https://github.com/apple/swift-argument-parser"),
+            "深路径归一到仓库根"
+        )
+        XCTAssertEqual(ref("https://www.github.com/Apple/Repo.git"), .init(owner: "apple", repo: "Repo"))
+        XCTAssertNil(ref("https://github.com/features/actions"), "导航前缀不算仓库")
+        XCTAssertNil(ref("https://github.com/apple"), "单段是个人页不是仓库")
+        XCTAssertNil(ref("https://gist.github.com/apple/abc"), "gist 主机不走 API 分支")
+        XCTAssertNil(ref("https://gitlab.com/apple/repo"), "非 github 主机")
+    }
+
+    /// README 信封解码的坏形状拒绝：非 base64 编码 / 坏 base64 → nil。
+    func testReadmeMarkdownRejectsMalformedEnvelope() {
+        XCTAssertNil(MetadataFetcher.readmeMarkdown(from: Data(#"{"encoding":"utf-8","content":"x"}"#.utf8)))
+        XCTAssertNil(MetadataFetcher.readmeMarkdown(from: Data(#"{"encoding":"base64","content":"!!!不合法!!!"}"#.utf8)))
+        XCTAssertNil(MetadataFetcher.readmeMarkdown(from: Data("not json".utf8)))
+    }
+
+    /// 编排落库：GitHub URL 收录 → description/body 被 API 分支带全，非降级。
+    func testCaptureServiceStoresReadmeBodyAndDescription() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "curator-gh-capture-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repoBody = repoJSON()
+        let envelope = try readmeEnvelope(markdown: Self.readme)
+        let iconBody = Self.faviconBytes
+        StubURLProtocol.stub { request in
+            switch request.url?.path {
+            case "/repos/apple/swift-argument-parser":
+                (self.httpResponse(url: request.url!, status: 200, body: repoBody), repoBody)
+            case "/repos/apple/swift-argument-parser/readme":
+                (self.httpResponse(url: request.url!, status: 200, body: envelope), envelope)
+            default:
+                (self.httpResponse(url: request.url!, status: 200, body: iconBody), iconBody)
+            }
+        }
+        let library = WikiLibrary(root: root)
+        let service = WikiCaptureService(library: library, fetcher: makeFetcher())
+
+        let outcome = try await service.submit(CapturePayload(source: .url, value: "https://github.com/apple/swift-argument-parser"))
+
+        guard case let .created(item, degradedMetadata: degraded) = outcome else {
+            return XCTFail("应收录为新条目")
+        }
+        XCTAssertFalse(degraded)
+        XCTAssertEqual(item.title, "apple/swift-argument-parser")
+        XCTAssertEqual(item.description, "Straightforward, type-safe argument parsing for Swift")
+        XCTAssertEqual(item.body, Self.readme)
+        XCTAssertEqual(item.site, "GitHub")
+    }
+
+    /// 404 拒收（2026-11-04 用户裁决）：链接已死时报错，不落「域名壳」条目。
+    func testNotFoundPageAbortsCaptureWithoutCreatingItem() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "curator-404-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        StubURLProtocol.stub { request in
+            (self.httpResponse(url: request.url!, status: 404, body: Data()), Data())
+        }
+        let library = WikiLibrary(root: root)
+        let service = WikiCaptureService(library: library, fetcher: makeFetcher())
+
+        do {
+            _ = try await service.submit(CapturePayload(source: .url, value: "https://example.com/gone"))
+            XCTFail("404 应报错拒收，而不是降级建条目")
+        } catch {
+            XCTAssertEqual(error as? CaptureError, .pageNotFound)
+            XCTAssertEqual((error as? LocalizedError)?.errorDescription, "页面不存在（404/410），链接已死——未收录")
+        }
+        let inbox = root.appending(path: "_inbox")
+        let written = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(written.isEmpty, "库里不落任何文件")
     }
 }

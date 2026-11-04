@@ -57,12 +57,9 @@ struct CuratorApp: App {
         _quickCapture = State(initialValue: quickCapture)
         _toast = State(initialValue: toast)
         // 热键全同步（NFR2.1）：先 bringAppForward（activate + 主窗口置前/重开），
-        // 再按剪贴板决定直收还是开浮层
+        // 再开快捷收录浮层（剪贴板预填在 requestBegin 内，与工具栏＋行为一致）
         _hotkeyCenter = State(initialValue: GlobalHotkeyCenter(
-            onTrigger: Self.makeHotkeyTrigger(
-                library: library, capture: capture, presenter: presenter,
-                quickCapture: quickCapture, toast: toast
-            )
+            onTrigger: Self.makeHotkeyTrigger(presenter: presenter, quickCapture: quickCapture)
         ))
         let pairStore = PairTokenStore()
         _pairTokenStore = State(initialValue: pairStore)
@@ -109,36 +106,15 @@ struct CuratorApp: App {
 
     // MARK: 热键回调（先激活再收录）
 
-    /// 热键触发序列：bringAppForward → 剪贴板有 http(s) 直接收下，否则开最小浮层。
-    /// 拆静态工厂让「activate 一定先于收录」可测。
+    /// 热键触发序列：bringAppForward → 开最小收录浮层（剪贴板链接预填，可改可取消）。
+    /// 拆静态工厂让「activate 一定先于开浮层」可测。
     static func makeHotkeyTrigger(
-        library: WikiLibrary,
-        capture: WikiCaptureService,
         presenter: MainWindowPresenter,
-        quickCapture: QuickCaptureCenter,
-        toast: ToastCenter
+        quickCapture: QuickCaptureCenter
     ) -> () -> Void {
         {
             presenter.bringAppForward()
-            if let urlString = ClipboardReader.likelyURL() {
-                Task { @MainActor in
-                    do {
-                        let payload = CapturePayload(source: .url, value: urlString)
-                        switch try await capture.submit(payload) {
-                        case let .created(item, degraded):
-                            toast.show(degraded
-                                ? "已收下《\(item.title)》，未获取到网页标题（可在详情就地改）"
-                                : "已收下 → 待整理（\(library.inboxCount)）· 《\(item.title)》")
-                        case let .existing(item):
-                            toast.show("已在库：《\(item.title)》")
-                        }
-                    } catch {
-                        toast.show("收录失败：\(error)")
-                    }
-                }
-            } else {
-                quickCapture.requestBegin()
-            }
+            quickCapture.requestBegin()
         }
     }
 

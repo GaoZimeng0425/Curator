@@ -24,7 +24,7 @@ struct PulseCaptureLog: CaptureLogging {
 
 // MARK: - 抓取产物与错误
 
-/// 一次成功抓取的产物：title 必有（三级兜底保证），siteName/description/favicon 允许缺席——
+/// 一次成功抓取的产物：title 必有（三级兜底保证），siteName/description/body/favicon 允许缺席——
 /// 缺席语义由编排层落到「降级裸链接」或「仅无图标」（BR2.3/BR2.5）。
 struct FetchedMetadata: Equatable {
     let title: String
@@ -32,19 +32,25 @@ struct FetchedMetadata: Equatable {
     let faviconData: Data?
     /// og:description / twitter:description / name=description；空白折叠、截 500 字符。
     let description: String?
+    /// 正文 markdown：仅 GitHub API 分支产出（README 原文）；通用 HTML 路径恒 nil
+    /// （NFR7.4 解析面只允许 head 区声明级提取，不做正文 DOM）。
+    let body: String?
 
-    init(title: String, siteName: String?, faviconData: Data?, description: String? = nil) {
+    init(title: String, siteName: String?, faviconData: Data?, description: String? = nil, body: String? = nil) {
         self.title = title
         self.siteName = siteName
         self.faviconData = faviconData
         self.description = description
+        self.body = body
     }
 }
 
-/// 抓取失败：只区分到编排层需要的程度——任何失败都走同一条降级路径（BR2.3），
-/// 字节封顶单列 case 是为了让「超限」在留痕里可辨认，不与网络错误混同。
+/// 抓取失败：只区分到编排层需要的程度——大多数失败走同一条降级路径（BR2.3），
+/// 字节封顶单列 case 是为了让「超限」在留痕里可辨认；终态 HTTP 码单列是
+/// 因为 404/410 = 链接已死，编排层据此拒收而非降级落一条「域名壳」。
 enum MetadataFetchError: Error, Equatable {
     case bodyTooLarge(byteCap: Int)
+    case httpStatus(Int)
 }
 
 // MARK: - 抓取器端口
@@ -93,7 +99,17 @@ final class MetadataFetcher: MetadataFetching {
 
     /// BR2.3/BR2.5：HTML GET → head 区提取 → favicon GET；
     /// favicon 失败独立降级（无图标不阻断），HTML 失败上抛交编排层降级裸链接。
+    /// GitHub 仓库页先走 API 分支（名字/描述/README 正文三件一次拿全），
+    /// API 不可用（限流/网络/形状不对）回落通用 HTML 路径——行为不劣于既有口径。
     func fetch(_ url: URL) async throws -> FetchedMetadata {
+        if let repo = GitHubRepoDetection.repoRef(from: url),
+           let metadata = try? await fetchGitHubRepo(repo, page: url) {
+            return metadata
+        }
+        return try await fetchGeneric(url)
+    }
+
+    private func fetchGeneric(_ url: URL) async throws -> FetchedMetadata {
         let (htmlBytes, _) = try await get(url, cap: Self.htmlByteCap)
         // 为什么用 lossy 解码而不是可失败 init：畸形字节只许打碎个别字符，
         // 不许让整页抓取失败走降级（NFR5 降级只留给真正的传输失败）
@@ -107,6 +123,65 @@ final class MetadataFetcher: MetadataFetching {
         let description = HeadMetadataParser.descriptionFrom(head: head)
         let faviconData = await fetchFavicon(declaredIn: head, page: url)
         return FetchedMetadata(title: title, siteName: siteName, faviconData: faviconData, description: description)
+    }
+
+    // MARK: GitHub API 分支（2026-11-04 需求：收录 GitHub 仓库带全名字/描述/正文）
+
+    /// repo 元数据 JSON 字节封顶（远小于 HTML 页；防代理/限流页回大响应）。
+    static let githubJSONByteCap = 1024 * 1024
+    /// README 上限：绝大多数 <100KB，2MB 只挡异常巨型文件。
+    static let readmeByteCap = 2 * 1024 * 1024
+
+    /// GitHub 分支三 GET：repo 元数据（title/description）→ README（正文，独立降级）
+    /// → favicon（沿用独立降级）。全部经 `get()` 收口：GET-only/重定向封顶/字节封顶同口径。
+    private func fetchGitHubRepo(_ repo: GitHubRepoDetection.RepoRef, page: URL) async throws -> FetchedMetadata {
+        guard
+            let repoURL = GitHubRepoDetection.apiURL(for: repo),
+            let readmeURL = GitHubRepoDetection.readmeURL(for: repo)
+        else { throw URLError(.badURL) }
+        // GET 1：repo 元数据——失败上抛，调用方回落通用路径
+        let (jsonBytes, _) = try await get(repoURL, cap: Self.githubJSONByteCap)
+        guard
+            let info = try? JSONDecoder().decode(GitHubRepoInfo.self, from: jsonBytes),
+            let fullName = info.fullName?.nonEmpty
+        else { throw URLError(.badServerResponse) }
+        // GET 2：README——独立降级，没正文不拖垮条目
+        var body: String?
+        do {
+            let (readmeBytes, _) = try await get(readmeURL, cap: Self.readmeByteCap)
+            body = Self.readmeMarkdown(from: readmeBytes)
+        } catch {
+            logger.recordFailure("GitHub README \(repo.owner)/\(repo.repo)", error: error)
+        }
+        // GET 3：favicon（github.com/o/r → /favicon.ico，无声明回退站点根）
+        let faviconData = await fetchFavicon(declaredIn: "", page: page)
+        return FetchedMetadata(
+            title: fullName,
+            siteName: "GitHub",
+            faviconData: faviconData,
+            description: info.description?.nonEmpty,
+            body: body
+        )
+    }
+
+    /// README 响应信封 `{"content": "<base64>", "encoding": "base64"}`——
+    /// GitHub 的 base64 每 60 字符插换行，解码前先摊平。
+    static func readmeMarkdown(from data: Data) -> String? {
+        struct Envelope: Decodable {
+            let content: String
+            let encoding: String?
+        }
+        guard
+            let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+            envelope.encoding == "base64"
+        else { return nil }
+        let flattened = envelope.content.filter { !$0.isNewline }
+        guard
+            let decoded = Data(base64Encoded: flattened),
+            let markdown = String(data: decoded, encoding: .utf8),
+            markdown.nonEmpty != nil
+        else { return nil }
+        return markdown
     }
 
     /// favicon URL：优先 head 里的图标声明，未声明回退站点根 /favicon.ico。
@@ -149,7 +224,7 @@ final class MetadataFetcher: MetadataFetching {
                 continue
             }
             guard (200 ..< 300).contains(http.statusCode) else {
-                throw URLError(.badServerResponse)
+                throw MetadataFetchError.httpStatus(http.statusCode)
             }
             return (body, http)
         }
@@ -192,6 +267,66 @@ final class MetadataFetcher: MetadataFetching {
             }
         }
         return (body, http)
+    }
+}
+
+// MARK: - GitHub 仓库 URL 识别（API 分支路由）
+
+/// github.com/{owner}/{repo}（深路径归一到仓库根、www 与 .git 后缀容忍）；
+/// 已知导航前缀（features/topics/…）不认仓库，走通用 HTML 路径。
+nonisolated enum GitHubRepoDetection {
+    struct RepoRef: Equatable {
+        let owner: String
+        let repo: String
+    }
+
+    /// github.com/features/actions 这类导航路径的首段清单（小写）。
+    static let nonRepoFirstSegments: Set<String> = [
+        "about", "apps", "business", "codespaces", "collections", "enterprise", "events",
+        "explore", "features", "gist", "issues", "login", "marketplace", "new", "nonprofit",
+        "notifications", "open-source", "orgs", "pricing", "pulls", "readme", "security",
+        "settings", "sponsors", "signup", "site", "sso", "topics", "watch"
+    ]
+
+    static func repoRef(from url: URL) -> RepoRef? {
+        guard
+            let host = url.host?.lowercased(),
+            host == "github.com" || host == "www.github.com"
+        else { return nil }
+        let segments = url.path.split(separator: "/").map(String.init)
+        guard segments.count >= 2 else { return nil }
+        let owner = segments[0].lowercased()
+        guard !nonRepoFirstSegments.contains(owner) else { return nil }
+        var repo = segments[1]
+        if repo.hasSuffix(".git") { repo.removeLast(4) }
+        guard !owner.isEmpty, !repo.isEmpty else { return nil }
+        return RepoRef(owner: owner, repo: repo)
+    }
+
+    static func apiURL(for repo: RepoRef) -> URL? {
+        URL(string: "https://api.github.com/repos/\(repo.owner)/\(repo.repo)")
+    }
+
+    static func readmeURL(for repo: RepoRef) -> URL? {
+        URL(string: "https://api.github.com/repos/\(repo.owner)/\(repo.repo)/readme")
+    }
+}
+
+/// api.github.com/repos 响应的最小投影：只取收录需要的两字段。
+private struct GitHubRepoInfo: Decodable {
+    let fullName: String?
+    let description: String?
+
+    enum CodingKeys: String, CodingKey {
+        case fullName = "full_name"
+        case description
+    }
+}
+
+private extension String {
+    var nonEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

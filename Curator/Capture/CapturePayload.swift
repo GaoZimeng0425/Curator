@@ -41,4 +41,16 @@ enum CaptureError: Error, Equatable {
     case invalidImage
     /// 编排内部错误（契约 C2：编排内部错误抛 CaptureError）
     case internalFailure(String)
+    /// 链接已死（404/410）：报错拒收，不产生「域名壳」条目
+    case pageNotFound
+}
+
+extension CaptureError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .invalidImage: "图片不可读或已损坏"
+        case .internalFailure(let detail): "内部错误：\(detail)"
+        case .pageNotFound: "页面不存在（404/410），链接已死——未收录"
+        }
+    }
 }

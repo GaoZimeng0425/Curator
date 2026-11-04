@@ -75,9 +75,22 @@ final class WikiCaptureService: WikiCaptureSubmitting {
                     if item.description == nil {
                         item.description = metadata.description
                     }
+                    // GitHub README 正文同样只补空缺——扩展/手动已带的不被覆盖
+                    if item.body.isEmpty, let body = metadata.body {
+                        item.body = body
+                    }
                     // 抓到的 favicon 落本地缓存（Caches/Curator/logos，不进资料库树）
                     if let faviconData = metadata.faviconData, let host = url.host {
                         _ = LogoStore.shared.store(host: host, data: faviconData)
+                    }
+                } catch let error as MetadataFetchError {
+                    // 404/410 = 链接已死：报错拒收，不落「域名壳」条目
+                    if case let .httpStatus(code) = error, code == 404 || code == 410 {
+                        throw CaptureError.pageNotFound
+                    }
+                    degraded = true
+                    if item.site == nil {
+                        item.site = url.host
                     }
                 } catch {
                     degraded = true

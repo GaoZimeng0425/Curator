@@ -1,6 +1,7 @@
+import AppKit
 import SwiftUI
 
-// MARK: - 最小收录浮层（剪贴板无 URL 时的兜底入口）
+// MARK: - 最小收录浮层（所有收录入口的统一落点，剪贴板 URL 自动预填）
 
 //
 // 单输入框：粘贴 URL 或直接命名（技术栈等）。↩ 收下，Esc 取消。
@@ -57,6 +58,12 @@ struct WikiQuickCaptureView: View {
         .onAppear {
             text = quickCapture.seed
             focused = true
+            if !quickCapture.seed.isEmpty {
+                // 预填全选：直接打字即整体替换，↩ 则原样收下
+                DispatchQueue.main.async {
+                    NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+                }
+            }
         }
     }
 
@@ -96,7 +103,7 @@ struct WikiQuickCaptureView: View {
                 }
                 dismiss()
             } catch {
-                errorText = "收录失败：\(error)"
+                errorText = "收录失败：\(error.localizedDescription)"
             }
         }
     }
