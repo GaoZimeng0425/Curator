@@ -1,0 +1,29 @@
+{
+  "stage": "code-generation",
+  "unit": "u6-migration",
+  "upstream_ids": ["AC4.1.1", "AC4.1.2", "AC4.1.3", "AC4.1.4", "AC4.2.1", "AC4.2.2", "NFR4.1", "NFR4.2", "NFR4.3", "NFR4.4", "NFR5.1", "NFR6.1", "NFR7.1", "BR6.1", "BR6.1a", "BR6.2", "BR6.3", "BR6.3a", "BR6.4", "BR6.5", "BR6.6", "BR6.7"],
+  "coverage": [
+    { "id": "AC4.1.1", "status": "OK", "target": "Curator/Migration/MigrationRunner.swift" },
+    { "id": "AC4.1.2", "status": "OK", "target": "Curator/Migration/MigrationReport.swift" },
+    { "id": "AC4.1.3", "status": "OK", "target": "CuratorTests/MigrationRunnerTests.swift" },
+    { "id": "AC4.1.4", "status": "OK", "target": "Curator/Migration/MigrationRunner.swift" },
+    { "id": "AC4.2.1", "status": "OK", "target": "Curator/App/CuratorApp.swift" },
+    { "id": "AC4.2.2", "status": "OK", "target": "Curator/Views/SettingsView.swift" },
+    { "id": "NFR4.1", "status": "OK", "target": "CuratorTests/MigrationRunnerTests.swift" },
+    { "id": "NFR4.2", "status": "OK", "target": "Curator/Migration/LegacyStoreReader.swift" },
+    { "id": "NFR4.3", "status": "OK", "target": "Curator/Migration/ItemDraftSource.swift" },
+    { "id": "NFR4.4", "status": "OK", "target": "Curator/Migration/MigrationRunner.swift" },
+    { "id": "NFR5.1", "status": "OK", "target": "Curator/Migration/LegacyReportSource.swift" },
+    { "id": "NFR6.1", "status": "OK", "target": "Curator/Migration/MigrationFirstRunCardState.swift" },
+    { "id": "NFR7.1", "status": "OK", "target": "CuratorTests/MigrationRunnerTests.swift" },
+    { "id": "BR6.1", "status": "OK", "target": "Curator/Migration/MigrationState.swift" },
+    { "id": "BR6.1a", "status": "OK", "target": "Curator/Migration/ItemDraftSource.swift" },
+    { "id": "BR6.2", "status": "OK", "target": "Curator/Migration/LegacyReportSource.swift" },
+    { "id": "BR6.3", "status": "OK", "target": "Curator/Migration/LegacyStoreReader.swift" },
+    { "id": "BR6.3a", "status": "OK", "target": "Curator/Migration/MigrationFirstRunCardState.swift" },
+    { "id": "BR6.4", "status": "OK", "target": "Curator/Migration/MigrationReport.swift" },
+    { "id": "BR6.5", "status": "OK", "target": "Curator/Migration/MigrationRunner.swift" },
+    { "id": "BR6.6", "status": "OK", "target": "Curator/Migration/LegacyReportSource.swift" },
+    { "id": "BR6.7", "status": "OK", "target": "Curator/App/CuratorApp.swift" }
+  ]
+}

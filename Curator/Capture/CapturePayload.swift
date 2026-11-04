@@ -1,0 +1,44 @@
+import Foundation
+
+// MARK: - 契约 C2：收录端口形状（u2 拥有，u3/u4 消费）
+
+// 为什么整组形状从 U1 的 LibraryCorePort.swift 迁来：契约所有权归提供单元——
+// u1 的端口文件从此只承载 C1，C2 的演进不再触碰 u1 侧代码。
+
+/// 收录来源三态：链接 / 图片字节 / 纯名称（技术栈手录）。
+enum CaptureSource: String, Codable, Hashable {
+    case url
+    case imageData
+    case name
+}
+
+/// 收录载荷：来自弹窗/拖拽/扩展/分享的不可信输入，字段形状冻结于契约 C2 v1。
+/// source=url 时 value 为 URL 文本；source=name 时 value 为名称；
+/// source=imageData 时 imageBytes 必填（BR2.7）。
+struct CapturePayload {
+    var source: CaptureSource
+    var value: String
+    var imageBytes: Data?
+    /// 调用方已知类型时直传（扩展识别结果），nil 交给编排推断（BR2.1）
+    var suggestedType: ItemType?
+    var note: String?
+    var tags: [String] = []
+    var comboItems: [String]?
+    var purpose: String?
+    /// C2 增补（u7，Q2=A，additive）：扩展提取的正文进文章条目（AC5.2.1）。
+    /// 旧调用方不传即 nil，既有路径零变化。
+    var body: String?
+    /// C2 增补：扩展侧标题——比服务端补抓元数据新鲜，编排层优先采用（W3.3）。
+    var title: String?
+    /// C2 增补：favicon 的 wire 形态=base64 字符串（u3 暂存字段为 String，W3.2），
+    /// 编排层解码后走既有 ImageStoring 落盘。
+    var favicon: String?
+}
+
+/// C2 错误面：调用方保留输入自行呈现（FR7.3 同型），库里不落半成品。
+enum CaptureError: Error, Equatable {
+    /// 图片不可读/损坏（AC1.4.3：报错说明原因且不产生半成品）
+    case invalidImage
+    /// 编排内部错误（契约 C2：编排内部错误抛 CaptureError）
+    case internalFailure(String)
+}

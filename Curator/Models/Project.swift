@@ -12,7 +12,7 @@ struct Project: Identifiable, Hashable {
     init(keys: Set<String>, entries: [ProjectEntry]) {
         self.keys = keys
         self.entries = entries
-        self.searchText = Self.buildSearchText(entries: entries)
+        searchText = Self.buildSearchText(entries: entries)
     }
 
     private static func buildSearchText(entries: [ProjectEntry]) -> String {
@@ -28,28 +28,85 @@ struct Project: Identifiable, Hashable {
     }
 
     /// 规范 key = 所有 key 的字典序最小值,与扫描顺序无关,保证用户状态可稳定挂载。
-    var id: String { keys.min() ?? "∅" }
-    var key: String { id }
+    var id: String {
+        keys.min() ?? "∅"
+    }
 
-    var name: String { entries.last?.name ?? key }
-    var primaryURL: String { entries.last?.primaryURL ?? "" }
-    var githubURL: String? { entries.reversed().first(where: { $0.githubURL != nil })?.githubURL }
-    var websiteURL: String? { entries.reversed().first(where: { $0.websiteURL != nil })?.websiteURL }
-    var tagline: String? { entries.reversed().first(where: { $0.tagline != nil })?.tagline }
-    var oneLiner: String? { entries.reversed().first(where: { $0.oneLiner != nil })?.oneLiner }
-    var summary: String? { entries.reversed().first(where: { $0.summary != nil })?.summary }
-    var highlights: String? { entries.reversed().first(where: { $0.highlights != nil })?.highlights }
-    var recentActivity: String? { entries.reversed().first(where: { $0.recentActivity != nil })?.recentActivity }
-    var collectorNote: String? { entries.reversed().first(where: { $0.collectorNote != nil })?.collectorNote }
-    var whyFollow: String? { entries.reversed().first(where: { $0.whyFollow != nil })?.whyFollow }
-    var pricing: String? { entries.reversed().first(where: { $0.pricing != nil })?.pricing }
-    var votes: Int? { entries.compactMap(\.votes).max() }
-    var starValue: Double? { entries.compactMap(\.starValue).max() }
-    var starDisplay: String? { entries.reversed().first(where: { $0.starDisplay != nil })?.starDisplay }
-    var lastUpdated: String? { entries.reversed().first(where: { $0.lastUpdated != nil })?.lastUpdated }
+    var key: String {
+        id
+    }
 
-    var firstCollected: Date? { entries.compactMap(\.collectedDate).min() }
-    var latestCollected: Date? { entries.compactMap(\.collectedDate).max() }
+    var name: String {
+        entries.last?.name ?? key
+    }
+
+    var primaryURL: String {
+        entries.last?.primaryURL ?? ""
+    }
+
+    var githubURL: String? {
+        entries.reversed().first(where: { $0.githubURL != nil })?.githubURL
+    }
+
+    var websiteURL: String? {
+        entries.reversed().first(where: { $0.websiteURL != nil })?.websiteURL
+    }
+
+    var tagline: String? {
+        entries.reversed().first(where: { $0.tagline != nil })?.tagline
+    }
+
+    var oneLiner: String? {
+        entries.reversed().first(where: { $0.oneLiner != nil })?.oneLiner
+    }
+
+    var summary: String? {
+        entries.reversed().first(where: { $0.summary != nil })?.summary
+    }
+
+    var highlights: String? {
+        entries.reversed().first(where: { $0.highlights != nil })?.highlights
+    }
+
+    var recentActivity: String? {
+        entries.reversed().first(where: { $0.recentActivity != nil })?.recentActivity
+    }
+
+    var collectorNote: String? {
+        entries.reversed().first(where: { $0.collectorNote != nil })?.collectorNote
+    }
+
+    var whyFollow: String? {
+        entries.reversed().first(where: { $0.whyFollow != nil })?.whyFollow
+    }
+
+    var pricing: String? {
+        entries.reversed().first(where: { $0.pricing != nil })?.pricing
+    }
+
+    var votes: Int? {
+        entries.compactMap(\.votes).max()
+    }
+
+    var starValue: Double? {
+        entries.compactMap(\.starValue).max()
+    }
+
+    var starDisplay: String? {
+        entries.reversed().first(where: { $0.starDisplay != nil })?.starDisplay
+    }
+
+    var lastUpdated: String? {
+        entries.reversed().first(where: { $0.lastUpdated != nil })?.lastUpdated
+    }
+
+    var firstCollected: Date? {
+        entries.compactMap(\.collectedDate).min()
+    }
+
+    var latestCollected: Date? {
+        entries.compactMap(\.collectedDate).max()
+    }
 
     var sources: [Source] {
         var seen: Set<Source> = []
@@ -77,14 +134,20 @@ enum LibraryBuilder {
             if let i = existing {
                 nodes[i].entries.append(entry)
                 nodes[i].keys.insert(primaryKey)
-                if let githubKey { nodes[i].keys.insert(githubKey) }
+                if let githubKey {
+                    nodes[i].keys.insert(githubKey)
+                }
             } else {
                 var keys: Set<String> = [primaryKey]
-                if let githubKey { keys.insert(githubKey) }
+                if let githubKey {
+                    keys.insert(githubKey)
+                }
                 nodes.append((keys, [entry]))
                 let i = nodes.count - 1
                 byKey[primaryKey] = i
-                if let githubKey { byKey[githubKey] = i }
+                if let githubKey {
+                    byKey[githubKey] = i
+                }
             }
         }
 
@@ -92,7 +155,9 @@ enum LibraryBuilder {
             let sorted = node.entries.sorted { a, b in
                 let da = a.collectedDate ?? .distantPast
                 let db = b.collectedDate ?? .distantPast
-                if da != db { return da < db }
+                if da != db {
+                    return da < db
+                }
                 return a.source.rawValue < b.source.rawValue
             }
             return Project(keys: node.keys, entries: sorted)

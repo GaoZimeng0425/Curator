@@ -31,3 +31,14 @@ aidlc/diagnostics/
 .DS_Store
 xcuserdata/
 *.xcuserstate
+
+# u7 extension build artifacts（extension/ 前缀锚定，防误伤仓库其它生成物）
+extension/node_modules/
+extension/.output/
+extension/.wxt/
+extension/coverage/
+
+# local tool state
+.build/
+.archify/
+.aidlc-engine/

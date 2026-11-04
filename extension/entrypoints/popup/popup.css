@@ -1,0 +1,77 @@
+/* 320×140 popup shell — native controls only, no framework runtime (NFR2.4). */
+body {
+  width: 320px;
+  height: 140px;
+  margin: 0;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.page-head h1 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* TypeBadge replica (DESIGN.md v5): type color chip, tinted background + border. */
+.type-badge {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+
+.type-badge.article {
+  color: #047857;
+  background: rgba(4, 120, 87, 0.14);
+}
+
+.type-badge.videoLink {
+  color: #c2410c;
+  background: rgba(194, 65, 12, 0.14);
+}
+
+#status {
+  margin: 0;
+  flex: 1;
+  color: #52525b;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  padding: 3px 14px;
+}
+
+/* Dedicated polite live region: screen readers announce state changes here
+   (NFR6.4) without duplicating the visible status line. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

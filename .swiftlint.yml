@@ -1,0 +1,25 @@
+# 为什么用 included 白名单：仓库里的 .dd/ 是 SPM 缓存与第三方源码，扫它只会产出噪音。
+# ShareExtension 自 u3 起是第三个一等源码目录（共源文件也在这里），lint 覆盖不豁免。
+included:
+  - Curator
+  - CuratorTests
+  - ShareExtension
+
+# 默认规则集起步（u1 Step 1）；以下校准全部服务于「样式规则迁就 v0.1 存量风格，
+# 不为 lint 重写既有代码」——缩进与格式交给 SwiftFormat，避免两工具打架。
+# trailing_comma 用 disabled_rules 整条关闭（规则内联 disabled: true 写法无效，
+# 会被当未知键忽略）：既有字面量风格保留尾逗号，且该规则不支持按文件排除。
+disabled_rules:
+  - trailing_comma
+identifier_name:
+  # v0.1 既有代码大量使用单字符闭包参数（s/p/v），约定俗成
+  min_length:
+    warning: 1
+    error: 1
+force_try:
+  # v0.1 解析器/条目模型定点使用 try!（fixture 契约保证可解析）；
+  # 该规则不支持按文件排除，降级 warning 以免为 lint 重写存量代码
+  severity: warning
+line_length:
+  warning: 160
+  error: 280

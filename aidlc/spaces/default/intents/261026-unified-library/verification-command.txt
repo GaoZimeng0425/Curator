@@ -1,0 +1,1 @@
+xcodebuild test -scheme Curator -enableCodeCoverage YES

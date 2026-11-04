@@ -1,0 +1,332 @@
+import Foundation
+
+// MARK: - 8 个 MCP 工具的定义与实现（markdown 进、markdown 出）
+
+//
+// 判重沿用 canonicalKey；写全部经 FileStore 原子落盘 + refresh 拉齐内存投影。
+// create/update/move/delete 执行后都会把结果落盘——agent 归位即刻对 UI 可见。
+
+@MainActor
+enum WikiMCPTools {
+    // MARK: 工具调度
+
+    /// 执行工具并返回 (文本, 是否错误)。错误文本以 `not_found:` / `invalid_id:` / `invalid_params:` / `io_error:` 前缀，便于 agent 自愈。
+    static func call(
+        name: String,
+        arguments: [String: Any],
+        library: WikiLibrary,
+        capture: WikiCaptureService
+    ) async -> (text: String, isError: Bool) {
+        library.refresh()
+        switch name {
+        case "search": return search(arguments, in: library)
+        case "tree": return tree(in: library)
+        case "list_inbox": return listInbox(in: library)
+        case "get": return get(arguments, in: library)
+        case "create": return await create(arguments, library: library, capture: capture)
+        case "update": return update(arguments, in: library)
+        case "move": return move(arguments, in: library)
+        case "delete": return delete(arguments, in: library)
+        default:
+            return ("unknown tool: \(name)", true)
+        }
+    }
+
+    // MARK: search
+
+    private static func search(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let query = (args["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !query.isEmpty
+        else {
+            return ("invalid_params: query 不能为空", true)
+        }
+        let limit = min(max(1, (args["limit"] as? Int) ?? 20), 100)
+        let hits = WikiQuery.filtered(library.items, scope: .all, query: query).prefix(limit)
+        guard !hits.isEmpty else {
+            return ("未找到匹配「\(query)」的条目。", false)
+        }
+        var lines = ["共 \(hits.count) 条（query: \(query)）："]
+        for item in hits {
+            let summary = item.description?.nonEmpty
+                ?? item.body.split(separator: "\n").first.map(String.init)
+                ?? ""
+            lines.append("- `\(item.id)` · \(item.path) · **\(item.title)** — \(truncate(summary, 80))")
+        }
+        return (lines.joined(separator: "\n"), false)
+    }
+
+    // MARK: tree
+
+    private static func tree(in library: WikiLibrary) -> (String, Bool) {
+        var lines = ["资料库目录树（每目录条目数，含子目录）："]
+        lines.append("- _inbox/（待整理） — \(library.inboxCount) 条")
+        let nodes = library.tree
+        if nodes.isEmpty {
+            lines.append("（暂无已归位的分层目录）")
+        } else {
+            render(nodes, depth: 0, into: &lines)
+        }
+        return (lines.joined(separator: "\n"), false)
+    }
+
+    private static func render(_ nodes: [WikiTree.Node], depth: Int, into lines: inout [String]) {
+        let indent = String(repeating: "  ", count: depth + 1)
+        for node in nodes {
+            lines.append("\(indent)- \(node.name)/ — \(node.count) 条")
+            render(node.children, depth: depth + 1, into: &lines)
+        }
+    }
+
+    // MARK: list_inbox
+
+    private static func listInbox(in library: WikiLibrary) -> (String, Bool) {
+        let pending = library.items.filter { $0.path.hasPrefix("_inbox/") }
+        guard !pending.isEmpty else {
+            return ("待整理为空 ✓（_inbox 无条目）", false)
+        }
+        var lines = ["待整理 \(pending.count) 条："]
+        for item in pending.prefix(200) {
+            let url = item.url ?? "(无链接)"
+            lines.append("- `\(item.id)` · **\(item.title)** · \(url)")
+        }
+        if pending.count > 200 {
+            lines.append("… 其余 \(pending.count - 200) 条省略")
+        }
+        return (lines.joined(separator: "\n"), false)
+    }
+
+    // MARK: get
+
+    private static func get(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let rawId = args["id"] as? String else {
+            return ("invalid_params: 缺少 id", true)
+        }
+        let id = normalizeId(rawId)
+        guard let id else {
+            return ("invalid_id: id 应为 8 位小写 hex，如 a1b2c3d4（收到「\(rawId)」）", true)
+        }
+        do {
+            guard let content = try library.rawText(id: id) else {
+                return ("not_found: 未找到 id 为 \(id) 的条目", true)
+            }
+            return (content, false)
+        } catch {
+            return ("io_error: 读取失败 — \(error)", true)
+        }
+    }
+
+    // MARK: create
+
+    private static func create(
+        _ args: [String: Any],
+        library: WikiLibrary,
+        capture: WikiCaptureService
+    ) async -> (String, Bool) {
+        let url = (args["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        let title = (args["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        guard url != nil || title != nil else {
+            return ("invalid_params: 至少提供 url 或 title", true)
+        }
+        // 裸域名自动补 https（github.com/a/b → https://github.com/a/b）
+        var resolvedURL: String?
+        if let url {
+            guard let fixed = URLFixup.httpsURL(from: url) else {
+                return ("invalid_params: 无法识别 url「\(url)」——需要 http(s) 链接或裸域名（如 github.com/a/b）", true)
+            }
+            resolvedURL = fixed.absoluteString
+        }
+        let tags = (args["tags"] as? [String]) ?? []
+        let description = (args["description"] as? String)?.nonEmpty
+        let body = args["body"] as? String
+
+        let payload: CapturePayload
+        if let resolvedURL {
+            var p = CapturePayload(source: .url, value: resolvedURL)
+            p.title = title
+            p.tags = tags
+            p.purpose = description
+            p.body = body
+            payload = p
+        } else {
+            var p = CapturePayload(source: .name, value: title ?? "")
+            p.title = title
+            p.tags = tags
+            p.purpose = description
+            p.body = body
+            payload = p
+        }
+
+        do {
+            let outcome = try await capture.submit(payload)
+            switch outcome {
+            case let .created(item, degraded):
+                library.refresh()
+                let note = degraded ? "\n（提示：未获取到网页元数据；标题/描述可用 update 补全）" : ""
+                return ("已收下 → \(item.path)\nid: `\(item.id)`\n\(frontmatterPreview(item))\(note)", false)
+            case let .existing(item):
+                return ("已在库：《\(item.title)》（id: `\(item.id)`，位置 \(item.path)）——未重复创建", false)
+            }
+        } catch {
+            return ("io_error: 收录失败 — \(error)", true)
+        }
+    }
+
+    // MARK: update
+
+    private static func update(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let rawId = args["id"] as? String else {
+            return ("invalid_params: 缺少 id", true)
+        }
+        guard let id = normalizeId(rawId) else {
+            return ("invalid_id: id 应为 8 位小写 hex，如 a1b2c3d4（收到「\(rawId)」）", true)
+        }
+        guard var item = library.item(id: id) else {
+            return ("not_found: 未找到 id 为 \(id) 的条目", true)
+        }
+        var changed: [String] = []
+        if let title = (args["title"] as? String)?.nonEmpty {
+            item.title = title
+            changed.append("title")
+        }
+        if args.keys.contains("description") {
+            let value = (args["description"] as? String)?.nonEmpty
+            item.description = value
+            changed.append("description")
+        }
+        if let tags = args["tags"] as? [String] {
+            item.tags = tags
+            changed.append("tags")
+        }
+        if let starred = args["starred"] as? Bool {
+            item.starred = starred
+            changed.append("starred")
+        }
+        if args.keys.contains("note") {
+            item.note = (args["note"] as? String) ?? ""
+            changed.append("note")
+        }
+        if let url = (args["url"] as? String)?.nonEmpty {
+            item.url = url
+            changed.append("url")
+        }
+        guard !changed.isEmpty else {
+            return ("invalid_params: 未提供任何可更新字段（title/description/tags/starred/note/url）", true)
+        }
+        do {
+            _ = try library.update(item)
+            library.refresh()
+            return ("已更新 `\(id)`（\(changed.joined(separator: ", "))）\n\(frontmatterPreview(library.item(id: id) ?? item))", false)
+        } catch {
+            return ("io_error: 保存失败 — \(error)", true)
+        }
+    }
+
+    // MARK: move
+
+    private static func move(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let rawId = args["id"] as? String else {
+            return ("invalid_params: 缺少 id", true)
+        }
+        guard let id = normalizeId(rawId) else {
+            return ("invalid_id: id 应为 8 位小写 hex，如 a1b2c3d4（收到「\(rawId)」）", true)
+        }
+        guard let dest = (args["dest_dir"] as? String)?.nonEmpty else {
+            return ("invalid_params: 缺少 dest_dir", true)
+        }
+        guard library.item(id: id) != nil else {
+            return ("not_found: 未找到 id 为 \(id) 的条目", true)
+        }
+        do {
+            let moved = try library.move(id: id, toDirectory: dest)
+            return ("已归位 → \(moved.path)", false)
+        } catch let error as FileStoreError {
+            switch error {
+            case let .unsafePath(path):
+                return ("invalid_params: dest_dir 不合法「\(path)」——不允许绝对路径与 `..`", true)
+            case .notFound:
+                return ("not_found: 条目文件不存在（外部移动过？）", true)
+            case .missingPath:
+                return ("io_error: 条目缺少路径", true)
+            }
+        } catch {
+            return ("io_error: 移动失败 — \(error)", true)
+        }
+    }
+
+    // MARK: delete
+
+    private static func delete(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let rawId = args["id"] as? String else {
+            return ("invalid_params: 缺少 id", true)
+        }
+        guard let id = normalizeId(rawId) else {
+            return ("invalid_id: id 应为 8 位小写 hex，如 a1b2c3d4（收到「\(rawId)」）", true)
+        }
+        guard let item = library.item(id: id) else {
+            return ("not_found: 未找到 id 为 \(id) 的条目", true)
+        }
+        do {
+            try library.delete(id: id)
+            return ("已移入废纸篓：《\(item.title)》（id: `\(id)`）——可在废纸篓恢复", false)
+        } catch {
+            return ("io_error: 删除失败 — \(error)", true)
+        }
+    }
+
+    // MARK: 内部工具
+
+    nonisolated static func normalizeId(_ raw: String) -> String? {
+        let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard lowered.count == 8, lowered.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
+            return nil
+        }
+        return lowered
+    }
+
+    nonisolated static func truncate(_ text: String, _ limit: Int) -> String {
+        let collapsed = text
+            .replacingOccurrences(of: "\n", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        return collapsed.count > limit ? String(collapsed.prefix(limit)) + "…" : collapsed
+    }
+
+    private static func frontmatterPreview(_ item: WikiItem) -> String {
+        var lines = ["---"]
+        lines.append("id: \(item.id)")
+        lines.append("title: \(item.title)")
+        if let url = item.url {
+            lines.append("url: \(url)")
+        }
+        if !item.tags.isEmpty {
+            lines.append("tags: [\(item.tags.joined(separator: ", "))]")
+        }
+        lines.append("path: \(item.path)")
+        lines.append("---")
+        return lines.joined(separator: "\n")
+    }
+
+    private static func objectSchema(properties: [String: Any], required: [String]) -> [String: Any] {
+        var schema: [String: Any] = [
+            "type": "object",
+            "properties": properties,
+        ]
+        if required.isEmpty {
+            schema["additionalProperties"] = false
+        } else {
+            schema["required"] = required
+        }
+        return schema
+    }
+
+    private static func stringArraySchema(_ description: String) -> [String: Any] {
+        ["type": "array", "items": ["type": "string"], "description": description]
+    }
+}
+
+private extension String {
+    var nonEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}

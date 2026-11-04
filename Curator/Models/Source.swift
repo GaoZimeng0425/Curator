@@ -2,11 +2,13 @@ import Foundation
 
 /// 三条收集管线对应的三个来源。
 enum Source: String, Codable, CaseIterable, Identifiable, Hashable {
-    case macOS = "macOS"
+    case macOS
     case android = "Android"
     case productHunt = "Product Hunt"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var badge: String {
         switch self {

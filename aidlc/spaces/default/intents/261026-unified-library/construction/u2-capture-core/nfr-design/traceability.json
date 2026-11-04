@@ -1,0 +1,12 @@
+{
+  "stage": "nfr-design",
+  "unit": "u2-capture-core",
+  "upstream_ids": ["NFR2", "NFR4", "NFR5", "NFR7.3", "NFR7.4"],
+  "coverage": [
+    { "id": "NFR2", "status": "OK", "target": "fetch 硬上界 4s（两层超时，security-design fetch 硬上界设计）+ 编排无外阻塞（logical-components C-1）" },
+    { "id": "NFR4", "status": "OK", "target": "降级整条入库、补抓失败条目不变——无半写（security-design 降级与错误设计）" },
+    { "id": "NFR5", "status": "OK", "target": "fetch 失败降级裸链接、favicon 失败独立降级不阻断（security-design 降级与错误设计 + C-3 故障域）" },
+    { "id": "NFR7.3", "status": "OK", "target": "会话工厂集中两 GET/两层超时/字节封顶/无页面资源（security-design 网络边界设计）" },
+    { "id": "NFR7.4", "status": "OK", "target": "字符串级提取无解析语义（security-design 解析面）" }
+  ]
+}

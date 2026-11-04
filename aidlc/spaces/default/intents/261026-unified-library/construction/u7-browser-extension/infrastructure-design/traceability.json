@@ -1,0 +1,12 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u7-browser-extension",
+  "upstream_ids": ["NFR2.4", "NFR3.6", "NFR6.4", "NFR7.10", "NFR7.11"],
+  "coverage": [
+    { "id": "NFR2.4", "status": "OK", "target": "cicd-pipeline.md（vitest popupState 全转移+2s fake timers 入双栈门）；monitoring-design.md KPI 表" },
+    { "id": "NFR3.6", "status": "OK", "target": "cicd-pipeline.md（extractor 3s guard 双路径入 vitest 套件）；monitoring-design.md" },
+    { "id": "NFR6.4", "status": "OK", "target": "cicd-pipeline.md（ariaLive 断言随 popupState 套件+体感清单⑤键盘走查）" },
+    { "id": "NFR7.10", "status": "OK", "target": "cicd-pipeline.md（目的地断言入 vitest）；infrastructure-specification.md 网络拓扑行（favicon 唯一豁免）" },
+    { "id": "NFR7.11", "status": "OK", "target": "cicd-pipeline.md（CaptureServerTests pairToken 用例+体感清单④重置失效）；infrastructure-specification.md 存储策略行（pair.json 0600）" }
+  ]
+}

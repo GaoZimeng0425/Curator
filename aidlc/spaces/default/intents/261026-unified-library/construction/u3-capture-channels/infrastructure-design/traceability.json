@@ -1,0 +1,16 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u3-capture-channels",
+  "upstream_ids": ["NFR2.3", "NFR3.4", "NFR4.5", "NFR4.6", "NFR5.2", "NFR6.2", "NFR7.7", "NFR7.8", "NFR7.9"],
+  "coverage": [
+    { "id": "NFR2.3", "status": "OK", "target": "CaptureServerTests 5s 两可断言（必得 500；条目要么不存在要么完整）纳入 A 门（cicd-pipeline.md 质量门执行表）" },
+    { "id": "NFR3.4", "status": "OK", "target": "ImageStoreTests 缩略图同步生成/回落用例随 A 门执行" },
+    { "id": "NFR4.5", "status": "OK", "target": "原子写零残留用例纳入 A 门（ImageStoreTests）" },
+    { "id": "NFR4.6", "status": "OK", "target": "缩略图不破坏原图用例纳入 A 门" },
+    { "id": "NFR5.2", "status": "OK", "target": "degraded 注入（T7④ 端口接缝×重试上限→degraded、进程内 C2 直调照常，CaptureServerTests 括注）与 ShareSubmission 五路失败态用例随 A 门" },
+    { "id": "NFR6.2", "status": "OK", "target": "ShareSubmissionTests 失败态映射纯函数（T7⑥ 括注）随 A 门" },
+    { "id": "NFR7.7", "status": "OK", "target": "零出网符号源码扫描随 A 门执行；回环绑定/submitter host 断言入套件（cicd-pipeline.md 风险与回归锚点）" },
+    { "id": "NFR7.8", "status": "OK", "target": "MultipartParserTests（白名单/未知部件/10MB 超限先 413 再断连）纳入 A 门" },
+    { "id": "NFR7.9", "status": "OK", "target": "目录 0600/轮换/删除与 401 字节级一致用例纳入 A 门（ChannelDirectoryTests/CaptureServerTests）" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-design",
+  "unit": "u6-migration",
+  "upstream_ids": ["NFR4.1", "NFR4.2", "NFR4.3", "NFR4.4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR4.1", "status": "OK", "target": "md 只读+SHA-256 比对（security-design 迁移安全设计 / C-2）" },
+    { "id": "NFR4.2", "status": "OK", "target": "LegacyStoreReader 可失败只读打开+孤儿原位保留（security-design 旧库读取设计 / C-3）" },
+    { "id": "NFR4.3", "status": "OK", "target": "ItemDraftSource 注入位唯一 key 入口（security-design / C-4）" },
+    { "id": "NFR4.4", "status": "OK", "target": "C1 原子写入+幂等收敛（security-design / C-1）" },
+    { "id": "NFR5", "status": "OK", "target": "损坏 md 跳过入清单继续迁移（security-design 威胁考量沿用 / C-2）" },
+    { "id": "NFR6", "status": "OK", "target": "首启卡状态面全键盘+确认动作语义（logical-components C-6；U4 呈现基线）" },
+    { "id": "NFR7", "status": "OK", "target": "迁移器零网络 import（security-design / 全组件）" }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "stage": "code-generation",
+  "unit": "u3-capture-channels",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/CaptureChannels/ImageStore.swift" },
+    { "path": "Curator/CaptureChannels/ChannelDirectoryStore.swift" },
+    { "path": "Curator/CaptureChannels/MultipartParser.swift" },
+    { "path": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "path": "ShareExtension/ShareSubmission.swift" },
+    { "path": "ShareExtension/ShareFailureReason.swift" },
+    { "path": "ShareExtension/ShareViewController.swift" },
+    { "path": "ShareExtension/Info.plist" },
+    { "path": "ShareExtension/ShareExtension.entitlements" },
+    { "path": "Curator/Curator.entitlements" },
+    { "path": "CuratorTests/ImageStoreTests.swift" },
+    { "path": "CuratorTests/ChannelDirectoryTests.swift" },
+    { "path": "CuratorTests/MultipartParserTests.swift" },
+    { "path": "CuratorTests/CaptureServerTests.swift" },
+    { "path": "CuratorTests/ShareSubmissionTests.swift" },
+    { "path": "project.yml" },
+    { "path": ".swiftlint.yml" },
+    { "path": "Curator/App/CuratorApp.swift" },
+    { "path": "Curator.xcodeproj/" }
+  ]
+}

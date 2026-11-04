@@ -1,0 +1,30 @@
+{
+  "stage": "code-generation",
+  "unit": "u7-browser-extension",
+  "version": 1,
+  "writes": [
+    { "path": "extension/package.json" },
+    { "path": "extension/wxt.config.ts" },
+    { "path": "extension/tsconfig.json" },
+    { "path": "extension/vitest.config.ts" },
+    { "path": "extension/eslint.config.mjs" },
+    { "path": "extension/.prettierrc" },
+    { "path": "extension/.prettierignore" },
+    { "path": "extension/core/" },
+    { "path": "extension/content/" },
+    { "path": "extension/entrypoints/" },
+    { "path": "extension/tests/" },
+    { "path": "Curator/CaptureChannels/PairTokenStore.swift" },
+    { "path": "Curator/Views/ExtensionPairingSection.swift" },
+    { "path": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "path": "Curator/Capture/CapturePayload.swift" },
+    { "path": "Curator/Capture/CaptureService.swift" },
+    { "path": "Curator/Views/SettingsView.swift" },
+    { "path": "Curator/App/CuratorApp.swift" },
+    { "path": "CuratorTests/CaptureServerTests.swift" },
+    { "path": "CuratorTests/CaptureServiceTests.swift" },
+    { "path": "CuratorTests/ExtensionPairingTests.swift" },
+    { "path": ".gitignore" },
+    { "path": "Curator.xcodeproj/" }
+  ]
+}

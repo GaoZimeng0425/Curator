@@ -1,5 +1,5 @@
-import XCTest
 @testable import Curator
+import XCTest
 
 // MARK: - URL 归一化
 
@@ -17,7 +17,7 @@ import XCTest
 @MainActor final class DailyReportParserTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
         let url = Bundle(for: DailyReportParserTests.self).url(forResource: name, withExtension: "md")
-        return try String(contentsOf: try XCTUnwrap(url), encoding: .utf8)
+        return try String(contentsOf: XCTUnwrap(url), encoding: .utf8)
     }
 
     func testMacOSReport() throws {
@@ -30,7 +30,7 @@ import XCTest
         let crisp = try XCTUnwrap(entries.first { $0.name == "Crisp" })
         XCTAssertEqual(crisp.primaryURL, "https://github.com/didriksg/Crisp")
         XCTAssertEqual(crisp.githubURL, "https://github.com/didriksg/Crisp")
-        XCTAssertEqual(crisp.starValue, 1_900)
+        XCTAssertEqual(crisp.starValue, 1900)
         XCTAssertEqual(crisp.starDisplay, "1.9k")
         XCTAssertEqual(crisp.lastUpdated, "2026-09-23")
         XCTAssertEqual(crisp.tagline, #""macOS 藏起来的显示器控制",免费开源的 BetterDisplay 平替"#)
@@ -44,7 +44,7 @@ import XCTest
         XCTAssertEqual(crisp.collectedLabel, "09-24")
 
         let thaw = try XCTUnwrap(entries.first { $0.name == "Thaw" })
-        XCTAssertEqual(thaw.starValue, 11_500)
+        XCTAssertEqual(thaw.starValue, 11500)
         XCTAssertEqual(thaw.starDisplay, "11.5k")
 
         let vchewing = try XCTUnwrap(entries.first { $0.name == "vChewing" })
@@ -105,7 +105,7 @@ import XCTest
 
         let alpha = try XCTUnwrap(entries.first { $0.name == "Alpha" })
         XCTAssertEqual(alpha.key, "github.com/a/alpha")
-        XCTAssertEqual(alpha.starValue, 1_200)
+        XCTAssertEqual(alpha.starValue, 1200)
         XCTAssertEqual(alpha.highlights, "全角冒号的值")
         // 详情段标签覆盖表格标签
         XCTAssertEqual(alpha.tags, ["工具", "全角冒号测试"])
@@ -126,7 +126,7 @@ import XCTest
         XCTAssertEqual(aero.primaryURL, "https://github.com/nikitabobko/AeroSpace")
         XCTAssertEqual(aero.githubURL, "https://github.com/nikitabobko/AeroSpace")
         XCTAssertEqual(aero.tagline, "i3 风格平铺式窗口管理器")
-        XCTAssertEqual(aero.starValue, 22_600)
+        XCTAssertEqual(aero.starValue, 22600)
         XCTAssertEqual(aero.tags, [])
         XCTAssertNil(aero.oneLiner)
         XCTAssertEqual(aero.collectedLabel, "08-23")
@@ -137,7 +137,7 @@ import XCTest
     }
 
     func testStarParsing() {
-        XCTAssertEqual(DailyReportParser.parseStar("约 11.5k(括号)")?.value, 11_500)
+        XCTAssertEqual(DailyReportParser.parseStar("约 11.5k(括号)")?.value, 11500)
         XCTAssertEqual(DailyReportParser.parseStar("616")?.value, 616)
         XCTAssertEqual(DailyReportParser.parseStar("124.7k")?.display, "124.7k")
         XCTAssertNil(DailyReportParser.parseStar("无数字"))
@@ -212,7 +212,7 @@ import XCTest
         try await super.setUp()
         states = UserStateStore(inMemory: true)
         let entries = [
-            entry("Alpha", "https://github.com/a/alpha", .macOS, "2026-09-20.md", star: 1_000, tags: ["工具", "MIT"]),
+            entry("Alpha", "https://github.com/a/alpha", .macOS, "2026-09-20.md", star: 1000, tags: ["工具", "MIT"]),
             entry("Beta", "https://github.com/b/beta", .android, "2026-09-25.md", star: 500, tags: ["测试"]),
             entry("Gamma", "https://www.producthunt.com/products/gamma", .productHunt, "2026-09-30.md", votes: 300, tags: ["AI"]),
         ]
@@ -220,7 +220,8 @@ import XCTest
     }
 
     private func entry(_ name: String, _ url: String, _ source: Source, _ fileName: String,
-                       star: Double? = nil, votes: Int? = nil, tags: [String]) -> ProjectEntry {
+                       star: Double? = nil, votes: Int? = nil, tags: [String]) -> ProjectEntry
+    {
         ProjectEntry(
             source: source, name: name, primaryURL: url, githubURL: nil,
             websiteURL: nil, tagline: nil, oneLiner: "\(name) 的一句话介绍", starDisplay: nil,
@@ -282,22 +283,10 @@ import XCTest
         XCTAssertEqual(query(.all, sort: .name).map(\.name), ["Alpha", "Beta", "Gamma"])
     }
 
-    func testInboxVisitListKeepsReadItems() {
-        // 回归:浏览期点击(标记已读)后,行必须留在列表里——
-        // 快照是唯一成员来源,绝不能先按未读过滤再交快照
-        let snapshot = [projects[1].key, projects[0].key]  // 进入时:Beta 在前
-        states.markTriaged(projects[1].key)  // 点开 Beta
-
-        let list = LibraryQuery.inboxVisitList(
-            snapshot: snapshot, projects: projects, states: states
-        )
-        XCTAssertEqual(list.map(\.name), ["Beta", "Alpha"], "已读的 Beta 必须留在原位")
-
-        let searched = LibraryQuery.inboxVisitList(
-            snapshot: snapshot, projects: projects, states: states, search: "alpha"
-        )
-        XCTAssertEqual(searched.map(\.name), ["Alpha"])
-    }
+    // 退役记录（ADR-005 / Q1=A）：testInboxVisitListKeepsReadItems 随收件箱视图退役删除——
+    // 「浏览期进入时快照、已读行不消失」断言组钉住的是收件箱浏览列表的专属语义，
+    // 视图与 LibraryQuery.inboxVisitList 已一并移除；状态标记语义（已阅/未读/收藏/笔记
+    // 写入）按同一裁决保留在 UserStateStoreTests 并由 v5 的五类 readAt 语义接续。
 }
 
 // MARK: - 用户状态库

@@ -1,0 +1,30 @@
+{
+  "stage": "domain-design",
+  "unit": null,
+  "upstream_ids": ["US1.1", "US1.2", "US1.3", "US1.4", "US1.5", "US1.6", "US2.1", "US2.2", "US2.3", "US2.4", "US2.5", "US2.6", "US3.1", "US3.2", "US3.3", "US4.1", "US4.2", "US4.3", "US5.1", "US5.2"],
+  "coverage": [
+    { "id": "US1.1", "status": "OK", "target": "CaptureService, Presentation" },
+    { "id": "US1.2", "status": "OK", "target": "MetadataFetcher" },
+    { "id": "US1.3", "status": "OK", "target": "CaptureService, ItemStore" },
+    { "id": "US1.4", "status": "OK", "target": "CaptureService, ImageStore" },
+    { "id": "US1.5", "status": "OK", "target": "ShareExtension, CaptureServer" },
+    { "id": "US1.6", "status": "OK", "target": "CaptureService, ItemStore" },
+    { "id": "US2.1", "status": "OK", "target": "Presentation, LibraryQuery" },
+    { "id": "US2.2", "status": "OK", "target": "Presentation, ImageStore" },
+    { "id": "US2.3", "status": "OK", "target": "Presentation, ItemStore" },
+    { "id": "US2.4", "status": "OK", "target": "UserStateStore, Presentation" },
+    { "id": "US2.5", "status": "OK", "target": "Presentation" },
+    { "id": "US2.6", "status": "OK", "target": "Presentation" },
+    { "id": "US3.1", "status": "OK", "target": "LibraryQuery, ItemStore" },
+    { "id": "US3.2", "status": "OK", "target": "LibraryQuery, Presentation" },
+    { "id": "US3.3", "status": "OK", "target": "LibraryQuery, ItemStore" },
+    { "id": "US4.1", "status": "OK", "target": "MigrationRunner" },
+    { "id": "US4.2", "status": "OK", "target": "MigrationRunner" },
+    { "id": "US4.3", "status": "OK", "target": "Presentation, MigrationRunner" },
+    { "id": "US5.1", "status": "OK", "target": "BrowserExtension, CaptureServer" },
+    { "id": "US5.2", "status": "OK", "target": "BrowserExtension, CaptureService" }
+  ],
+  "reverse": [
+    { "id": "ShareExtension", "status": "N/A", "target": "组件由 US1.5 直接引入（分享菜单入口），无独立故事之外的产物" }
+  ]
+}

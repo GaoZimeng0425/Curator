@@ -14,7 +14,6 @@ private extension String {
 }
 
 enum DailyReportParser {
-
     static func parse(markdown: String, fileName: String, source: Source) -> [ProjectEntry] {
         let lines = markdown.components(separatedBy: .newlines).map {
             $0.trimmingCharacters(in: .whitespaces)
@@ -59,7 +58,9 @@ enum DailyReportParser {
             guard let url = section.heading.url ?? repoURL else { continue }
             let builder = builders.builder(url: url, name: section.heading.name)
             builder.tagline = section.heading.tagline
-            if let tags { builder.tags = tags }
+            if let tags {
+                builder.tags = tags
+            }
             for (field, value) in fields {
                 builder.apply(field: field, value: value)
             }
@@ -81,7 +82,9 @@ enum DailyReportParser {
         var body: [String] = []
         for line in lines {
             guard line.hasPrefix("## ") else {
-                if currentHeading != nil { body.append(line) }
+                if currentHeading != nil {
+                    body.append(line)
+                }
                 continue
             }
             if let heading = currentHeading {
@@ -104,19 +107,17 @@ enum DailyReportParser {
         if let r = rest.range(of: #"^\d+[.、]\s*"#, options: .regularExpression) {
             rest.removeSubrange(r)
         }
-        if rest.hasPrefix("[") {
-            if let anchor = rest.range(of: "](") {
-                let name = String(rest[rest.index(after: rest.startIndex)..<anchor.lowerBound])
-                var tail = String(rest[anchor.upperBound...])
-                if let paren = tail.firstIndex(of: ")") {
-                    let url = String(tail[..<paren]).trimmingCharacters(in: .whitespaces)
-                    tail = String(tail[tail.index(after: paren)...])
-                    if url.hasPrefix("http") {
-                        let tagline = tail.replacingOccurrences(
-                            of: #"^\s*[—–-]+\s*"#, with: "", options: .regularExpression
-                        ).trimmingCharacters(in: .whitespaces)
-                        return (name, url, tagline.isEmpty ? nil : tagline)
-                    }
+        if rest.hasPrefix("["), let anchor = rest.range(of: "](") {
+            let name = String(rest[rest.index(after: rest.startIndex) ..< anchor.lowerBound])
+            var tail = String(rest[anchor.upperBound...])
+            if let paren = tail.firstIndex(of: ")") {
+                let url = String(tail[..<paren]).trimmingCharacters(in: .whitespaces)
+                tail = String(tail[tail.index(after: paren)...])
+                if url.hasPrefix("http") {
+                    let tagline = tail.replacingOccurrences(
+                        of: #"^\s*[—–-]+\s*"#, with: "", options: .regularExpression
+                    ).trimmingCharacters(in: .whitespaces)
+                    return (name, url, tagline.isEmpty ? nil : tagline)
                 }
             }
         }
@@ -135,8 +136,12 @@ enum DailyReportParser {
         var cells = line.components(separatedBy: "|").map {
             $0.trimmingCharacters(in: .whitespaces)
         }
-        if cells.first?.isEmpty == true { cells.removeFirst() }
-        if cells.last?.isEmpty == true { cells.removeLast() }
+        if cells.first?.isEmpty == true {
+            cells.removeFirst()
+        }
+        if cells.last?.isEmpty == true {
+            cells.removeLast()
+        }
         return cells
     }
 
@@ -197,9 +202,9 @@ enum DailyReportParser {
         guard line.hasPrefix("-") else { return nil }
         var s = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
         guard s.hasPrefix("**"),
-              let close = s.range(of: "**", range: s.index(s.startIndex, offsetBy: 2)..<s.endIndex)
+              let close = s.range(of: "**", range: s.index(s.startIndex, offsetBy: 2) ..< s.endIndex)
         else { return nil }
-        let field = String(s[s.index(s.startIndex, offsetBy: 2)..<close.lowerBound])
+        let field = String(s[s.index(s.startIndex, offsetBy: 2) ..< close.lowerBound])
         s = String(s[close.upperBound...])
         let value = s.drop(while: { $0 == ":" || $0 == "\u{FF1A}" || $0.isWhitespace })
         return (field, String(value))
@@ -208,7 +213,9 @@ enum DailyReportParser {
     /// 标签行:macOS 为裸行 `标签: a、b`,PH 为 `- 标签: a、b`
     private static func tagsFromLine(_ line: String) -> [String]? {
         var s = line
-        if s.hasPrefix("-") { s = String(s.dropFirst()).trimmingCharacters(in: .whitespaces) }
+        if s.hasPrefix("-") {
+            s = String(s.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
         guard s.hasPrefix("标签") else { return nil }
         s = String(s.dropFirst("标签".count))
         let value = s.drop { $0 == ":" || $0 == "\u{FF1A}" || $0.isWhitespace }
@@ -227,7 +234,7 @@ enum DailyReportParser {
               let rawNumber = text[m.range(at: 1)],
               let number = Double(rawNumber.replacingOccurrences(of: ",", with: ".")) else { return nil }
         let suffix = text[m.range(at: 2)]?.lowercased()
-        let multiplier: Double = suffix == "k" ? 1_000 : suffix == "m" ? 1_000_000 : 1
+        let multiplier: Double = suffix == "k" ? 1000 : suffix == "m" ? 1_000_000 : 1
         let display = rawNumber + (text[m.range(at: 2)] ?? "")
         return (display, number * multiplier)
     }
@@ -259,7 +266,9 @@ private final class BuilderIndex {
 
     func builder(url: String, name: String) -> EntryBuilder {
         let key = URLNormalizer.key(url)
-        if let existing = builders[key] { return existing }
+        if let existing = builders[key] {
+            return existing
+        }
         let builder = EntryBuilder(name: name, url: url, source: source, fileName: fileName)
         builders[key] = builder
         order.append(key)
@@ -304,14 +313,22 @@ private final class EntryBuilder {
         func cell(_ key: String) -> String? {
             columns[key].flatMap { $0 < cells.count ? cells[$0] : nil }
         }
-        if let v = cell("oneLiner"), !v.isEmpty { oneLiner = v }
+        if let v = cell("oneLiner"), !v.isEmpty {
+            oneLiner = v
+        }
         if let v = cell("star"), !v.isEmpty, let star = DailyReportParser.parseStar(v) {
             starDisplay = star.display
             starValue = star.value
         }
-        if let v = cell("updated"), let d = DailyReportParser.parseLeadingDate(v) { lastUpdated = d }
-        if let v = cell("votes"), let n = DailyReportParser.parseLeadingInt(v) { votes = n }
-        if let v = cell("pricing"), v != "—", !v.isEmpty { pricing = v }
+        if let v = cell("updated"), let d = DailyReportParser.parseLeadingDate(v) {
+            lastUpdated = d
+        }
+        if let v = cell("votes"), let n = DailyReportParser.parseLeadingInt(v) {
+            votes = n
+        }
+        if let v = cell("pricing"), v != "—", !v.isEmpty {
+            pricing = v
+        }
         if let v = cell("tags"), let list = Self.tags(fromDelimited: v) {
             tags = list
         }
@@ -329,7 +346,9 @@ private final class EntryBuilder {
         guard !trimmed.isEmpty else { return }
         switch field {
         case "仓库":
-            if let repo = DailyReportParser.allURLs(in: trimmed).first { githubURL = repo }
+            if let repo = DailyReportParser.allURLs(in: trimmed).first {
+                githubURL = repo
+            }
         case "Star":
             if let star = DailyReportParser.parseStar(trimmed) {
                 starDisplay = star.display
@@ -346,7 +365,9 @@ private final class EntryBuilder {
         case "定价":
             guard !trimmed.hasPrefix("—") else { return }
             // 速览表里的定价更短(如 "Free(MIT)"),详情段的括号说明不覆盖它
-            if pricing == nil { pricing = trimmed }
+            if pricing == nil {
+                pricing = trimmed
+            }
         case "链接": applyLinksLine(trimmed)
         default: break
         }
@@ -357,7 +378,8 @@ private final class EntryBuilder {
     private func applyLinksLine(_ value: String) {
         websiteURL = pickWebsite(value)
         for (label, url) in DailyReportParser.allLinks(in: value)
-        where url.contains("github.com") && label.contains("开源") {
+            where url.contains("github.com") && label.contains("开源")
+        {
             githubURL = url
         }
         if githubURL == nil {
@@ -370,7 +392,8 @@ private final class EntryBuilder {
         if let range = value.range(of: "官网") {
             let after = String(value[range.upperBound...])
             if let url = DailyReportParser.allURLs(in: after)
-                .first(where: { !$0.contains("producthunt.com") }) {
+                .first(where: { !$0.contains("producthunt.com") })
+            {
                 return url
             }
         }

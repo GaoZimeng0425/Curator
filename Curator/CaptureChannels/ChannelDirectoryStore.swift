@@ -1,0 +1,73 @@
+import Foundation
+
+// MARK: - 通道常量（两进程共源的唯一事实）
+
+/// channel.json 的命名与 App Group id：主应用（写侧）与 ShareExtension（读侧）
+/// 共享同一份声明——id 与两 target entitlements 的声明严格一致（T5 前提），
+/// 拆两份定义必然漂移，stale 目录判定全靠这份形状。
+nonisolated enum ChannelConstants {
+    static let appGroupID = "group.dev.curator.channels"
+    static let fileName = "channel.json"
+}
+
+// MARK: - 通道目录值对象（entities.md ChannelDirectory）
+
+/// {port, token, pid}——pid 只是扩展判主应用存活的辅助信号；
+/// 判定失败的唯一依据是提交结果本身（连接拒绝自然暴露 stale 目录，BR3.8）。
+nonisolated struct ChannelDirectory: Codable, Equatable {
+    let port: Int
+    let token: String
+    let pid: Int
+}
+
+// MARK: - 目录存储（C-2：写侧生命周期 + 读侧现读）
+
+/// 为什么 nonisolated：写侧挂在 CaptureServer 启停（Network 回调线程），
+/// 读侧在扩展进程任意上下文——单文件 IO 不需要 actor 隔离。
+final nonisolated class ChannelDirectoryStore {
+    let fileURL: URL
+
+    /// baseURL 传 nil = 容器解析失败的生产路径：write 抛错、read 返 nil，
+    /// 调用方（CaptureServer.start）按 degraded 收敛（NFR5.2）——
+    /// 测试一律注入临时目录，不依赖 test host 的 entitlements（T7③）。
+    init(baseURL: URL? = ChannelDirectoryStore.defaultBaseURL()) {
+        fileURL = (baseURL ?? URL(fileURLWithPath: "/no-app-group-container"))
+            .appending(path: ChannelConstants.fileName)
+    }
+
+    static func defaultBaseURL() -> URL? {
+        FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: ChannelConstants.appGroupID
+        )
+    }
+
+    // MARK: 写侧（start 原子写 / stop 删除）
+
+    /// 原子写 + 0600：token 在文件里，权限面只许属主读写（NFR7.9）；
+    /// .atomic 会按默认权限重建文件，所以写后必须显式收回权限位。
+    func write(_ directory: ChannelDirectory) throws {
+        let container = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: container, withIntermediateDirectories: true
+        )
+        let data = try JSONEncoder().encode(directory)
+        try data.write(to: fileURL, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600], ofItemAtPath: fileURL.path
+        )
+    }
+
+    /// 退出即失效（BR3.4）：stop 删除目录文件——幂等，路径不因已删而报错。
+    func delete() {
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    // MARK: 读侧（扩展每次唤起现读，不缓存）
+
+    /// 解码失败（残缺/异构文件）与缺失同语义返 nil——
+    /// 扩展侧把两者都归 appNotRunning，靠提交结果而非文件内容判定通道死活。
+    func read() -> ChannelDirectory? {
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode(ChannelDirectory.self, from: data)
+    }
+}

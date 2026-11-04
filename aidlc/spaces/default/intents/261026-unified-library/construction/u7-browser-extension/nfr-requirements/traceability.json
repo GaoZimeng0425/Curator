@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u7-browser-extension",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "搜索性能属主应用（u4 NFR1.2 已钉）；扩展无搜索面" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.4（popup 交互即时 300ms + 2s 提交反馈窗口 + 提取不阻塞）" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.6（正文提取 content script 异步零阻塞 + 降级不阻塞提交）" },
+    { "id": "NFR4", "status": "N/A", "target": "可靠性面由服务端 u3 NFR4.5/4.6 与 fd 错误矩阵承载；扩展侧无持久化数据（配对态除外，重置即回收）" },
+    { "id": "NFR5", "status": "OK", "target": "并入 NFR3.6 折入承载（提取失败/超时降级不阻塞提交路径，不另铸号）；五路失败态不静默由 fd 错误矩阵承载" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.4（扩展 UI 可访问性基线：键盘/标签/aria-live）" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.10（扩展网络面收敛回环+目的地断言）+ NFR7.11（pairToken 准入控制集）" }
+  ]
+}

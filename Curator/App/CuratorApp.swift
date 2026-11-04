@@ -1,62 +1,181 @@
 import SwiftUI
 
+// MARK: - 主窗口呈现协调（热键必须把 Curator 带到前台）
+
+/// 组合根 init 里拿不到 SwiftUI openWindow 环境——主场景 onAppear 注册动作，
+/// 热键侧经这里调用：激活应用 → 已有主窗口就置前，没有（被关掉）就重开。
+@Observable
+@MainActor
+final class MainWindowPresenter {
+    /// 主场景注册的重开动作（openWindow(id: "main")）。
+    var reopenMain: (() -> Void)?
+
+    /// 前置主窗口：activate → 有窗口就置前，没有（被关掉）就重开。
+    /// activate/窗口查找注入位：单测断言「激活先于置前/重开」的顺序与分支。
+    func bringAppForward(
+        activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) },
+        findMainWindow: () -> NSWindow? = { NSApp.windows.first(where: { $0.title == "Curator" }) }
+    ) {
+        activate()
+        if let window = findMainWindow() {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            reopenMain?()
+        }
+    }
+}
+
 @main
 struct CuratorApp: App {
-    @State private var library = LibraryStore()
-    @State private var userStates = UserStateStore()
-    @State private var model = AppModel()
+    // Wiki 三件套：运行时资料库 / 收录编排 / 全局热键
+    @State private var library: WikiLibrary
+    @State private var captureService: WikiCaptureService
+    @State private var hotkeyCenter: GlobalHotkeyCenter
+    /// u7 配对凭据：pair.json 的生成/重置（扩展走 /health 校验配对码）。
+    @State private var pairTokenStore: PairTokenStore
+    /// 通道（u3）：回环 HTTP 服务，/capture 转接收录编排；degraded 不阻断主应用。
+    @State private var captureServer: CaptureServer
+    /// ⌘⇧C：剪贴板 URL 直接收下；否则最小浮层（QuickCaptureCenter）。
+    @State private var quickCapture = QuickCaptureCenter()
+    @State private var toast = ToastCenter()
+    @State private var mainWindowPresenter = MainWindowPresenter()
+
+    init() {
+        // MCP 通道优先：`Curator --mcp` = 纯 stdio MCP server，主线程不建 UI/不注册热键/不占端口
+        if CommandLine.arguments.contains("--mcp") {
+            WikiMCPServer.runAndExit()
+        }
+        let library = WikiLibrary()
+        _library = State(initialValue: library)
+        let fetcher = MetadataFetcher()
+        let capture = WikiCaptureService(library: library, fetcher: fetcher)
+        _captureService = State(initialValue: capture)
+        let presenter = MainWindowPresenter()
+        _mainWindowPresenter = State(initialValue: presenter)
+        let quickCapture = QuickCaptureCenter()
+        let toast = ToastCenter()
+        _quickCapture = State(initialValue: quickCapture)
+        _toast = State(initialValue: toast)
+        // 热键全同步（NFR2.1）：先 bringAppForward（activate + 主窗口置前/重开），
+        // 再按剪贴板决定直收还是开浮层
+        _hotkeyCenter = State(initialValue: GlobalHotkeyCenter(
+            onTrigger: Self.makeHotkeyTrigger(
+                library: library, capture: capture, presenter: presenter,
+                quickCapture: quickCapture, toast: toast
+            )
+        ))
+        let pairStore = PairTokenStore()
+        _pairTokenStore = State(initialValue: pairStore)
+        let server = CaptureServer(
+            submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .extension),
+            directoryStore: ChannelDirectoryStore(),
+            pairTokenStore: pairStore
+        )
+        _captureServer = State(initialValue: server)
+        // 退出即失效（BR3.4）：willTerminate 在主线程派发，assumeIsolated 是断言不是赌注
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak captureServer] _ in
+            MainActor.assumeIsolated {
+                captureServer?.stop()
+            }
+        }
+    }
 
     var body: some Scene {
         WindowGroup("Curator", id: "main") {
-            MainSplitView()
+            WikiSceneView()
                 .environment(library)
-                .environment(userStates)
-                .environment(model)
-                .tint(Design.accent)
-                .frame(minWidth: 1080, minHeight: 660)
+                .environment(captureService)
+                .environment(quickCapture)
+                .environment(toast)
+                .environment(mainWindowPresenter)
+                .frame(minWidth: 1080, minHeight: 640)
                 .task {
-                    // 首帧布局完成后再扫描:0→435 的数据注入若落在侧栏 NSTableView
-                    // 初始布局期,会触发 AppKit 重入断言(启动即崩,实测)
-                    try? await Task.sleep(for: .milliseconds(150))
-                    library.scan()
-                    library.startWatching()
+                    hotkeyCenter.start()
+                    startCaptureChannelIfNeeded()
                     handleLaunchArguments()
                 }
         }
-        .defaultSize(width: 1200, height: 740)
-        .commands {
-            CommandMenu("审阅") {
-                let hasSelection = model.selectedKey != nil
-                ForEach(Array(ProjectStatus.triageOrder.enumerated()), id: \.element) { index, status in
-                    Button(status.rawValue) {
-                        model.triage(.status(status), library: library, states: userStates)
-                    }
-                    .keyboardShortcut(Self.triageShortcut(index), modifiers: .command)
-                    .disabled(!hasSelection)
-                }
-                Divider()
-                Button("重新扫描") {
-                    library.scan()
-                }
-                .keyboardShortcut("r", modifiers: .command)
-            }
-        }
+        .defaultSize(width: 1280, height: 760)
         Settings {
             SettingsView()
                 .environment(library)
-                .tint(Design.accent)
+                .environment(hotkeyCenter)
         }
     }
 
-    private static func triageShortcut(_ index: Int) -> KeyEquivalent {
-        KeyEquivalent(Character("\(index + 1)"))
+    // MARK: 热键回调（先激活再收录）
+
+    /// 热键触发序列：bringAppForward → 剪贴板有 http(s) 直接收下，否则开最小浮层。
+    /// 拆静态工厂让「activate 一定先于收录」可测。
+    static func makeHotkeyTrigger(
+        library: WikiLibrary,
+        capture: WikiCaptureService,
+        presenter: MainWindowPresenter,
+        quickCapture: QuickCaptureCenter,
+        toast: ToastCenter
+    ) -> () -> Void {
+        {
+            presenter.bringAppForward()
+            if let urlString = ClipboardReader.likelyURL() {
+                Task { @MainActor in
+                    do {
+                        let payload = CapturePayload(source: .url, value: urlString)
+                        switch try await capture.submit(payload) {
+                        case let .created(item, degraded):
+                            toast.show(degraded
+                                ? "已收下《\(item.title)》，未获取到网页标题（可在详情就地改）"
+                                : "已收下 → 待整理（\(library.inboxCount)）· 《\(item.title)》")
+                        case let .existing(item):
+                            toast.show("已在库：《\(item.title)》")
+                        }
+                    } catch {
+                        toast.show("收录失败：\(error)")
+                    }
+                }
+            } else {
+                quickCapture.requestBegin()
+            }
+        }
     }
 
-    /// 启动自检参数:--curator-dump-stats 打印解析统计;--curator-autoquit 随后退出。
+    // MARK: 通道生命周期（u3 / BR3.4）
+
+    /// 首帧后起通道：degraded 不阻断启动（NFR5.2）——通道关闭只影响分享菜单
+    /// 入口（扩展侧呈现 appNotRunning），浮层/拖拽的进程内直调照常。
+    /// 测试宿主不占端口（与历史口径一致）。
+    private func startCaptureChannelIfNeeded() {
+        guard !isTestLaunch else { return }
+        if case .degraded = captureServer.start() {
+            // 通道降级已是终态：留痕在 CaptureServer 内完成，这里不重试不阻断
+        }
+    }
+
+    /// 测试/冒烟启动判定：XCTest 单元宿主带 XCTestConfigurationFilePath；
+    /// UI audit 用例全部经 --curator-* 启动参数拉起宿主。
+    private var isTestLaunch: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || CommandLine.arguments.contains { $0.hasPrefix("--curator-") }
+    }
+
+    /// 启动自检参数：--curator-dump-stats 打印统计；--curator-autoquit 随后退出；
+    /// --curator-open-capture 开快捷收录浮层（冒烟用）。
     private func handleLaunchArguments() {
         let arguments = CommandLine.arguments
         if arguments.contains("--curator-dump-stats") {
-            print(library.summaryDescription)
+            library.refresh() // 统计要如实反映文件树；不走首帧延迟
+            print(libraryStatsDescription)
+        }
+        if arguments.contains("--curator-export-wiki") {
+            // P1 一次性导出：SwiftData → 文件树（落 _inbox/）。仅在显式传参时执行；
+            // 故意不拦 isTestLaunch——任何 --curator-* 都判定为测试启动，拦了自己就跑不了。
+            runWikiExport(arguments: arguments)
+        }
+        if arguments.contains("--curator-open-capture") {
+            quickCapture.requestBegin()
         }
         if arguments.contains("--curator-autoquit") {
             Task {
@@ -64,5 +183,35 @@ struct CuratorApp: App {
                 exit(0)
             }
         }
+    }
+
+    /// P1 一次性导出：`--curator-export-wiki`，可选 `--curator-wiki-root=/path`（默认 ~/Curator）。
+    /// 只读源库、只写文件树；跑完不留进程（导出工具不是常驻功能）。
+    private func runWikiExport(arguments: [String]) {
+        let root: URL = if let flag = arguments.first(where: { $0.hasPrefix("--curator-wiki-root=") }) {
+            URL(fileURLWithPath: String(flag.dropFirst("--curator-wiki-root=".count)))
+        } else {
+            FileManager.default.homeDirectoryForCurrentUser
+                .appending(path: "Curator", directoryHint: .isDirectory)
+        }
+        do {
+            // 惰性打开 SwiftData——正常启动路径不再碰旧库
+            let legacyStore = ItemStore(inMemory: false)
+            let report = try WikiExporter.run(root: root, itemStore: legacyStore, imageStore: ImageStore())
+            print("Curator 导出完成 → \(root.path)\n\(report.summary)")
+        } catch {
+            print("Curator 导出失败: \(error)")
+        }
+        exit(0)
+    }
+
+    /// 自检统计：条目 / 待整理 / 星标 / 按类型计数（读内存索引，无副作用）。
+    private var libraryStatsDescription: String {
+        var lines = ["条目 \(library.totalCount) 条 / 待整理 \(library.inboxCount) / 星标 \(library.starredCount)"]
+        for type in ItemType.allCases {
+            let count = library.items.filter { $0.type == type }.count
+            lines.append("\(type.title):\(count)")
+        }
+        return lines.joined(separator: "\n")
     }
 }

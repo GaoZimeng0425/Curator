@@ -1,0 +1,10 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u5-design-gallery",
+  "upstream_ids": ["NFR3.5", "NFR4.7", "NFR6.3"],
+  "coverage": [
+    { "id": "NFR3.5", "status": "OK", "target": "cicd-pipeline.md（MasonryLayoutTests 计时+冻结断言入 A 门；千条滚动 60fps 入体感清单）；monitoring-design.md KPI 表" },
+    { "id": "NFR4.7", "status": "OK", "target": "cicd-pipeline.md（BatchTaggingTests 三态/重试/留痕入 A 门）；monitoring-design.md 失败留痕 KPI" },
+    { "id": "NFR6.3", "status": "OK", "target": "cicd-pipeline.md（audit 扩展入既有 GalleryAccessibilityAuditTests + VoiceOver 走查入体感清单）" }
+  ]
+}

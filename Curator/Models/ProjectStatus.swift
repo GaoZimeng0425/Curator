@@ -7,7 +7,9 @@ enum ProjectStatus: String, Codable, CaseIterable, Identifiable, Hashable {
     case inUse = "在用"
     case dropped = "放弃"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var symbol: String {
         switch self {

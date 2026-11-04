@@ -1,0 +1,19 @@
+{
+  "stage": "code-generation",
+  "unit": "u6-migration",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/Migration/Migration.swift" },
+    { "path": "Curator/Migration/MigrationState.swift" },
+    { "path": "Curator/Migration/LegacyStoreReader.swift" },
+    { "path": "Curator/Migration/MigrationReport.swift" },
+    { "path": "Curator/Migration/LegacyReportSource.swift" },
+    { "path": "Curator/Migration/ItemDraftSource.swift" },
+    { "path": "Curator/Migration/MigrationRunner.swift" },
+    { "path": "Curator/Migration/MigrationFirstRunCardState.swift" },
+    { "path": "CuratorTests/MigrationRunnerTests.swift" },
+    { "path": "Curator/App/CuratorApp.swift" },
+    { "path": "Curator/Views/SettingsView.swift" },
+    { "path": "Curator.xcodeproj/" }
+  ]
+}

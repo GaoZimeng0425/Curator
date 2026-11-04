@@ -1,0 +1,14 @@
+{
+  "stage": "functional-design",
+  "unit": "u6-migration",
+  "upstream_ids": ["AC4.1.1", "AC4.1.2", "AC4.1.3", "AC4.1.4", "AC4.2.1", "AC4.2.2", "AC4.3.4"],
+  "coverage": [
+    { "id": "AC4.1.1", "status": "OK", "target": "BR6.1（检测即迁+首启卡）" },
+    { "id": "AC4.1.2", "status": "OK", "target": "BR6.4（100% 比对+差异清单+重试）" },
+    { "id": "AC4.1.3", "status": "OK", "target": "BR6.6（md 只读，哈希比对）" },
+    { "id": "AC4.1.4", "status": "OK", "target": "BR6.2（归并语义沿用，迁移前后比对用例）" },
+    { "id": "AC4.2.1", "status": "OK", "target": "BR6.7/W3（退役后零监听零重扫）" },
+    { "id": "AC4.2.2", "status": "OK", "target": "BR6.7/W3（设置项移除，归档只读保留）" },
+    { "id": "AC4.3.4", "status": "N/A", "target": "邮件契约用例退役清单由 u4-gallery-ui 交付（US4.3 归 U4；U4 code-gen 退役清单已逐条落地）；U6 仅承接报告通道退役（BR6.7/W3）——ADR-005 双退役面分工" }
+  ]
+}

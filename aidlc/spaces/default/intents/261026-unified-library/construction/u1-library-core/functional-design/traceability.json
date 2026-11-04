@@ -1,0 +1,25 @@
+{
+  "stage": "functional-design",
+  "unit": "u1-library-core",
+  "upstream_ids": ["AC1.3.1", "AC2.1.1", "AC2.1.2", "AC2.1.3", "AC3.1.1", "AC3.1.2", "AC3.2.1", "AC3.2.2", "AC3.3.1", "AC3.3.2"],
+  "coverage": [
+    { "id": "AC1.3.1", "status": "OK", "target": "BR1.1, BR1.2" },
+    { "id": "AC2.1.1", "status": "OK", "target": "BR3.3" },
+    { "id": "AC2.1.2", "status": "OK", "target": "BR3.3" },
+    { "id": "AC2.1.3", "status": "OK", "target": "BR3.3" },
+    { "id": "AC3.1.1", "status": "OK", "target": "BR3.1, BR3.2" },
+    { "id": "AC3.1.2", "status": "OK", "target": "BR3.1, BR3.3" },
+    { "id": "AC3.2.1", "status": "OK", "target": "BR3.3" },
+    { "id": "AC3.2.2", "status": "N/A", "target": "空态与「清除全部筛选」的 UI 呈现由 u4-gallery-ui 交付（本单元仅返回空数组）" },
+    { "id": "AC3.3.1", "status": "OK", "target": "BR1.5" },
+    { "id": "AC3.3.2", "status": "OK", "target": "BR1.5, BR3.3" }
+  ],
+  "reverse": [
+    { "id": "BR1.1", "status": "N/A", "target": "判重的数据层机制——US1.3 的交互呈现由 u2-capture-core 承接（AC1.3.1 的机制半侧在本单元）" },
+    { "id": "BR1.2", "status": "N/A", "target": "FR7.4（归并结果不变）的验收 AC 归 u6-migration 的迁移校验；本单元实现 key 语义本体" },
+    { "id": "BR1.3", "status": "N/A", "target": "FR1.3-1.6 五类建模的实体层校验（其故事 AC 由各消费单元呈现）" },
+    { "id": "BR1.4", "status": "N/A", "target": "为 u2（补抓 FR2.4）与 u4（胶囊编辑 US2.3/批量标签 US2.2）提供更新机制" },
+    { "id": "BR2.1", "status": "N/A", "target": "架构语义规则化（ADR-001/004）" },
+    { "id": "BR2.2", "status": "N/A", "target": "FR6.4 保留部分（已阅幂等）的规则化" }
+  ]
+}

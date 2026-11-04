@@ -1,0 +1,300 @@
+/* =====================================================================
+   Curator Design Tokens v8 (redesign-20261102 · spec.md v2 骨架重制版)
+   设计规格真相:design/redesign-20261102/spec.md v2(§0.5 骨架 v2 决议,先于本文件冻结)
+   结构真相:wireframe-hybrid.html。品牌真相:DESIGN.md v5。
+   Swift 侧落地映射:Curator/Theme/Design.swift
+
+   分层:
+   :root                     品牌层 + 基线(浅色)
+   [data-theme="dark"]       品牌层深色
+   [data-skin="a"]           方向 A「策展档案馆」Luxury/refined 中性面皮肤
+   [data-skin="b"]           方向 B「管制台」Industrial/utilitarian 中性面皮肤
+   两个原型自包含嵌入同源 token;本文件是单一事实源。
+
+   v8 变更(骨架 v2):新增 §8 结构 tokens(工具栏/状态栏/侧栏/列表列宽/
+   行高/详情浮窗宽),供两原型与 §0 可测指标对表;色彩/字阶/间距不变。
+
+   品牌豁免登记(spec.md O1):字体链(见 --font-system 值)为 DESIGN.md「SF Pro」
+   钦点豁免,仅此一条链合法;其余常见系统字体与通用无衬线族全线禁用
+   (完整禁用清单见 spec.md §0 品牌纪律 O1)。
+   ===================================================================== */
+
+:root {
+  /* ---------- 1. 类型五色(DESIGN.md v5 审定值,不换色相) ----------
+     纪律(spec.md O2):仅 TypeBadge / 技术组合胶囊 / 详情 meta 三处;
+     侧栏等低强调位用 --type-*-muted。 */
+  --type-product:        #52525B;   /* 产品 · 石墨 */
+  --type-tech:           #1D4ED8;   /* 技术栈 · 蓝 */
+  --type-design:         #7C3AED;   /* 设计图 · 紫(仅徽标/胶囊/meta,不做渐变与大色块) */
+  --type-article:        #047857;   /* 文章 · 绿 */
+  --type-video:          #C2410C;   /* 视频 · 珊瑚 */
+
+  /* ---------- 2. 强调色(琥珀金 · 唯一,DESIGN.md 钦点) ---------- */
+  --accent:            #B45309;     /* 窗口 tint / 主按钮 / 选中描边 / 焦点 */
+  --accent-hover:      #92400E;
+  --accent-active:     #7C350C;
+  --accent-soft:       rgba(180, 83, 9, .12);
+  --accent-softer:     rgba(180, 83, 9, .07);
+  --star:              #D97706;     /* 收藏星 */
+
+  /* ---------- 3. 状态四色(仅 LED 圆点 + 分段选中段) ---------- */
+  --status-wantToTry:  #2563EB;
+  --status-installed:  #7C3AED;
+  --status-inUse:      #059669;
+  --status-dropped:    #6B7280;
+  --danger:            #C0392B;
+
+  /* ---------- 4. 类型徽标三件套的统一配方(14% 底 + 0.8 描边) ---------- */
+  --type-product-wash:  rgba(82, 82, 91, .14);   --type-product-line: rgba(82, 82, 91, .50);
+  --type-tech-wash:     rgba(29, 78, 216, .14);  --type-tech-line:    rgba(29, 78, 216, .50);
+  --type-design-wash:   rgba(124, 58, 237, .14); --type-design-line:  rgba(124, 58, 237, .50);
+  --type-article-wash:  rgba(4, 120, 87, .14);   --type-article-line: rgba(4, 120, 87, .50);
+  --type-video-wash:    rgba(194, 65, 12, .14);  --type-video-line:   rgba(194, 65, 12, .50);
+
+  /* ---------- 5. 字体(O1 豁免链,spec.md 登记) ---------- */
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+                 "SF Pro Display", "PingFang SC", sans-serif;
+  --font-mono:   ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  /* 字阶:11px 硬下限(V2 修复);weight/字距策略由皮肤接管 */
+  --fs-display: 22px;   /* 详情项目名 */
+  --fs-title:   17px;   /* 分区标题 */
+  --fs-head:    13px;   /* 列表/卡片名 */
+  --fs-body:    13px;   /* 正文 */
+  --fs-sub:     12px;   /* 副文 */
+  --fs-caption: 11px;   /* 计数/日期/micro(下限) */
+
+  /* ---------- 6. 间距(4 基比例尺,spec.md §0) ---------- */
+  --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-12: 48px;
+  --grid-gutter: 12px;
+
+  /* ---------- 7. 图标规格(内联 SVG · Lucide 风格 · 单库) ---------- */
+  --icon-sm: 12px; --icon-md: 14px; --icon-lg: 16px;
+  --icon-stroke: 1.5;
+}
+
+/* ---------- 品牌层 · 深色 ---------- */
+[data-theme="dark"] {
+  --type-product:       #A1A1AA;
+  --type-tech:          #60A5FA;
+  --type-design:        #A78BFA;
+  --type-article:       #34D399;
+  --type-video:         #FB923C;
+
+  --accent:             #F6AD3A;
+  --accent-hover:       #FBBF24;
+  --accent-active:      #E89B22;
+  --accent-soft:        rgba(246, 173, 58, .16);
+  --accent-softer:      rgba(246, 173, 58, .09);
+  --star:               #FBBF24;
+
+  --status-wantToTry:   #7DA7F9;
+  --status-installed:   #B79BF8;
+  --status-inUse:       #4CD99B;
+  --status-dropped:     #9CA3AF;
+  --danger:             #FF6B5E;
+
+  --type-product-wash:  rgba(161, 161, 170, .17);  --type-product-line: rgba(161, 161, 170, .48);
+  --type-tech-wash:     rgba(96, 165, 250, .17);   --type-tech-line:    rgba(96, 165, 250, .48);
+  --type-design-wash:   rgba(167, 139, 250, .17);  --type-design-line:  rgba(167, 139, 250, .48);
+  --type-article-wash:  rgba(52, 211, 153, .17);   --type-article-line: rgba(52, 211, 153, .48);
+  --type-video-wash:    rgba(251, 146, 60, .17);   --type-video-line:   rgba(251, 146, 60, .48);
+}
+
+/* =====================================================================
+   皮肤 A · 策展档案馆(Luxury/refined)—— 暖中性面 / 发丝线 / 柔影
+   对比度实测见 spec.md §5(全部 ≥4.5:1)
+   ===================================================================== */
+[data-skin="a"] {
+  --bg-window:         #F7F5F2;   /* 暖纸 */
+  --bg-sidebar:        #EFEBE5;
+  --bg-card:           #FFFFFF;
+  --bg-card-hover:     #FDFCFA;
+  --bg-inset:          rgba(28, 24, 16, .045);
+  --bg-chip:           rgba(28, 24, 16, .065);
+  --separator:         rgba(28, 24, 16, .12);
+  --separator-strong:  rgba(28, 24, 16, .18);
+  --scrim:             rgba(24, 20, 12, .34);
+
+  --label:             #1C1B1A;   /* 15.9:1 于窗底 */
+  --label-2:           #47454A;   /*  8.4:1 */
+  --label-3:           #5D5B63;   /*  6.2:1 */
+  --label-faint:       #8A877F;   /* 装饰位(分隔点/占位线),不用于正文 */
+  --label-onaccent:    #FFFFFF;
+
+  --accent-text:       #A34A08;   /* 琥珀文本态,4.9:1 于窗底 */
+
+  /* A 策略:柔影 + 发丝线;圆角柔和 */
+  --r-tile: 8px; --r-badge: 5px; --r-control: 7px; --r-card: 10px; --r-panel: 12px; --r-sheet: 16px;
+  --ring-select: 2px;
+
+  /* ---- 8. 骨架 v2 结构 tokens(spec.md §1) ---- */
+  --tbh: 52px;      /* 工具栏(决议2 五件套) */
+  --sbh: 30px;      /* 底部状态栏(决议5) */
+  --sbw: 215px;     /* 侧栏三分组宽(决议1) */
+  --listw: 400px;   /* 列表模式右栏详情宽(决议3) */
+  --row-h: 44px;    /* 列表行高(发丝线分行) */
+  --modal-w: 640px; /* 详情浮窗宽(max-height 见 spec §0:min(660px,calc(100% - 40px))) */
+
+  --shadow-card:         0 1px 2px rgba(66, 56, 36, .06), 0 0 0 .5px rgba(66, 56, 36, .05);
+  --shadow-card-hover:   0 6px 18px rgba(66, 56, 36, .10), 0 1px 3px rgba(66, 56, 36, .06);
+  --shadow-pop:          0 4px 14px rgba(48, 40, 24, .14), 0 1px 3px rgba(48, 40, 24, .10);
+  --shadow-sheet:        0 24px 64px rgba(40, 32, 16, .26), 0 4px 14px rgba(40, 32, 16, .14);
+
+  --focus-ring: 0 0 0 2px var(--bg-window), 0 0 0 4px rgba(180, 83, 9, .55);
+  --focus-ring-inset: inset 0 0 0 2px var(--bg-card), inset 0 0 0 3.5px rgba(180, 83, 9, .55);
+
+  /* A 字重/字距策略:编辑反差 —— 大标题 Light 紧排,overline 宽排 */
+  --track-display: -0.02em;
+  --track-overline: 0.08em;
+  --num: tabular-nums;             /* A:SF Pro tabular 即可 */
+}
+[data-skin="a"][data-theme="dark"] {
+  --bg-window:         #201F23;   /* 暖炭 */
+  --bg-sidebar:        #26252A;
+  --bg-card:           #2B2A2F;
+  --bg-card-hover:     #302F35;
+  --bg-inset:          rgba(255, 250, 240, .055);
+  --bg-chip:           rgba(255, 250, 240, .09);
+  --separator:         rgba(255, 250, 240, .13);
+  --separator-strong:  rgba(255, 250, 240, .20);
+  --scrim:             rgba(0, 0, 0, .48);
+
+  --label:             #ECEAE6;   /* 14.0:1 */
+  --label-2:           #B4B2B8;   /*  7.8:1 */
+  --label-3:           #97959B;   /*  5.6:1 */
+  --label-faint:       #6E6C73;
+  --label-onaccent:    #1C1400;
+
+  --accent-text:       #F6AD3A;   /* 8.5:1 */
+
+  --shadow-card:         0 1px 2px rgba(0, 0, 0, .30), 0 0 0 .5px rgba(255, 250, 240, .05);
+  --shadow-card-hover:   0 8px 22px rgba(0, 0, 0, .40), 0 1px 3px rgba(0, 0, 0, .26);
+  --shadow-pop:          0 6px 18px rgba(0, 0, 0, .48), 0 1px 4px rgba(0, 0, 0, .30);
+  --shadow-sheet:        0 28px 72px rgba(0, 0, 0, .62), 0 4px 14px rgba(0, 0, 0, .40);
+
+  --focus-ring: 0 0 0 2px var(--bg-window), 0 0 0 4px rgba(246, 173, 58, .65);
+  --focus-ring-inset: inset 0 0 0 2px var(--bg-card), inset 0 0 0 3.5px rgba(246, 173, 58, .65);
+}
+
+/* =====================================================================
+   皮肤 B · 管制台(Industrial/utilitarian)—— 冷石墨 / 结构描边 / 小圆角
+   ===================================================================== */
+[data-skin="b"] {
+  --bg-window:         #F2F3F5;   /* 冷石墨 */
+  --bg-sidebar:        #E9EBEE;
+  --bg-card:           #FFFFFF;
+  --bg-card-hover:     #FAFBFC;
+  --bg-inset:          rgba(23, 24, 28, .05);
+  --bg-chip:           rgba(23, 24, 28, .07);
+  --separator:         rgba(23, 24, 28, .14);
+  --separator-strong:  rgba(23, 24, 28, .22);
+  --scrim:             rgba(15, 16, 20, .36);
+
+  --label:             #17181C;   /* 15.6:1 */
+  --label-2:           #43464E;   /*  8.8:1 */
+  --label-3:           #60636B;   /*  5.4:1 */
+  --label-faint:       #8B8E96;   /* 装饰位 */
+  --label-onaccent:    #FFFFFF;
+
+  --accent-text:       #A34A08;   /* 4.8:1 */
+
+  /* B 策略:结构描边承担层级,投影极浅;圆角利落 */
+  --r-tile: 6px; --r-badge: 4px; --r-control: 5px; --r-card: 6px; --r-panel: 8px; --r-sheet: 10px;
+  --ring-select: 2px;
+
+  /* ---- 8. 骨架 v2 结构 tokens(spec.md §2;密度档比 A 紧一档) ---- */
+  --tbh: 48px;      /* 工具栏(右侧操作排 26px 基线对齐,整改④) */
+  --sbh: 26px;      /* 底部状态栏(SF Mono 读数) */
+  --sbw: 208px;     /* 侧栏三分组宽(决议1) */
+  --listw: 360px;   /* 列表模式右栏 DETAIL 宽(决议3) */
+  --row-h: 34px;    /* 列表行高(LED 状态读出) */
+  --modal-w: 620px; /* 详情浮窗宽(检视窗;头排按钮组 24px 对齐,整改④) */
+
+  --shadow-card:         0 0 0 1px var(--separator);           /* B:描边即卡片边界 */
+  --shadow-card-hover:   0 0 0 1px var(--separator-strong), 0 2px 6px rgba(23, 24, 28, .08);
+  --shadow-pop:          0 3px 10px rgba(23, 24, 28, .14), 0 0 0 1px var(--separator-strong);
+  --shadow-sheet:        0 16px 48px rgba(23, 24, 28, .24), 0 0 0 1px var(--separator-strong);
+
+  --focus-ring: 0 0 0 2px var(--bg-window), 0 0 0 3.5px rgba(180, 83, 9, .70);
+  --focus-ring-inset: inset 0 0 0 1.5px var(--bg-card), inset 0 0 0 3px rgba(180, 83, 9, .70);
+
+  /* B 字重/字距策略:仪表 —— 全大写宽距 micro,数字一律 SF Mono */
+  --track-display: -0.01em;
+  --track-overline: 0.10em;
+  --num: tabular-nums;
+  --font-data: var(--font-mono);  /* B:计数/URL/时间码读出字体 */
+}
+[data-skin="b"][data-theme="dark"] {
+  --bg-window:         #1B1D21;   /* 冷炭 */
+  --bg-sidebar:        #202227;
+  --bg-card:           #26282D;
+  --bg-card-hover:     #2B2D33;
+  --bg-inset:          rgba(237, 238, 240, .06);
+  --bg-chip:           rgba(237, 238, 240, .10);
+  --separator:         rgba(237, 238, 240, .14);
+  --separator-strong:  rgba(237, 238, 240, .24);
+  --scrim:             rgba(0, 0, 0, .50);
+
+  --label:             #EDEEF0;   /* 14.3:1 */
+  --label-2:           #B0B3BA;   /*  7.9:1 */
+  --label-3:           #9598A0;   /*  5.7:1 */
+  --label-faint:       #6A6D75;
+  --label-onaccent:    #1C1400;
+
+  --accent-text:       #F6AD3A;
+
+  --shadow-card:         0 0 0 1px var(--separator);
+  --shadow-card-hover:   0 0 0 1px var(--separator-strong), 0 2px 8px rgba(0, 0, 0, .30);
+  --shadow-pop:          0 4px 12px rgba(0, 0, 0, .46), 0 0 0 1px var(--separator-strong);
+  --shadow-sheet:        0 20px 56px rgba(0, 0, 0, .58), 0 0 0 1px var(--separator-strong);
+
+  --focus-ring: 0 0 0 2px var(--bg-window), 0 0 0 3.5px rgba(246, 173, 58, .75);
+  --focus-ring-inset: inset 0 0 0 1.5px var(--bg-card), inset 0 0 0 3px rgba(246, 173, 58, .75);
+}
+
+/* =====================================================================
+   全局状态基线(两皮肤共用;原型内嵌入时同源)
+   ===================================================================== */
+
+/* 选区:琥珀 18% 底(spec.md §0 状态完备性) */
+::selection { background: rgba(180, 83, 9, .18); }
+[data-theme="dark"] ::selection { background: rgba(246, 173, 58, .22); }
+
+/* 焦点环:键盘流核心,两皮肤都醒目 */
+:focus { outline: none; }
+:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-control); }
+
+/* 滚动条:8px 中性,悬停加深,与皮肤轨道一致 */
+.scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll::-webkit-scrollbar-track { background: transparent; }
+.scroll::-webkit-scrollbar-thumb {
+  background: var(--separator-strong); border-radius: 4px;
+  border: 2px solid transparent; background-clip: padding-box;
+}
+.scroll::-webkit-scrollbar-thumb:hover { background: var(--label-faint); background-clip: padding-box; }
+
+/* 中性图片占位:8px 棋盘 + 网格,无色相(spec.md O4;替代上一版紫渐变) */
+.ph {
+  position: relative; overflow: hidden;
+  background-color: var(--bg-inset);
+  background-image:
+    linear-gradient(45deg, var(--bg-chip) 25%, transparent 25%, transparent 75%, var(--bg-chip) 75%),
+    linear-gradient(45deg, var(--bg-chip) 25%, transparent 25%, transparent 75%, var(--bg-chip) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+.ph::after {  /* 居中「图片」线性图标 */
+  content: ""; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px;
+  background: var(--separator-strong); border-radius: 3px;
+  box-shadow: 0 7px 0 -3px var(--separator-strong), 0 12px 0 -5px var(--separator-strong);
+}
+
+/* kbd:按键符号唯一合法容器(spec.md §0) */
+.kbd, kbd {
+  font: 500 10.5px/1 var(--font-system); color: var(--label-2);
+  border: 1px solid var(--separator-strong); border-bottom-width: 1.5px;
+  border-radius: 4px; padding: 4px 4px; background: var(--bg-card);
+  white-space: nowrap;
+}

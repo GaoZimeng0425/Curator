@@ -1,0 +1,14 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u6-migration",
+  "upstream_ids": ["NFR4.1", "NFR4.2", "NFR4.3", "NFR4.4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR4.1", "status": "OK", "target": "A 门 md 哈希不变断言（MigrationRunnerTests，cicd-pipeline 本单元测试命令）" },
+    { "id": "NFR4.2", "status": "OK", "target": "A 门 LegacyStoreReader 可失败打开/孤儿保留断言" },
+    { "id": "NFR4.3", "status": "OK", "target": "A 门迁移条目 key 与 U1 推导一致性断言" },
+    { "id": "NFR4.4", "status": "OK", "target": "A 门幂等重跑/中断续跑/接受残余出口断言" },
+    { "id": "NFR5", "status": "OK", "target": "A 门损坏 md 跳过清单断言" },
+    { "id": "NFR6", "status": "OK", "target": "呈现委托 U4 基线（R-03 吸收：code-gen 计划注明委托依据）；卡状态语义用例随 A 门" },
+    { "id": "NFR7", "status": "OK", "target": "迁移器零网络 import 断言随 A 门" }
+  ]
+}

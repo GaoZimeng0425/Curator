@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u2-capture-core",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "搜索性能（查询层数据侧）属 U1（已覆盖 NFR1.1）；本单元不改查询面" },
+    { "id": "NFR2", "status": "OK", "target": "收录路径预算：fetch 各 2s（最坏 ≈4s）远低于 ≤1 分钟上限（tech-stack-decisions 性能预算表）" },
+    { "id": "NFR3", "status": "N/A", "target": "滚动流畅属 U4/U5 展示层；U1 已覆盖其数据侧" },
+    { "id": "NFR4", "status": "OK", "target": "降级路径无半写：失败降级裸链接整条入库、补抓失败条目不变（无半成品文件——图片落盘属 U3 原子写）" },
+    { "id": "NFR5", "status": "OK", "target": "抓取失败/超时降级不阻断收录、favicon 失败不阻断入库（security-requirements 网络面；功能设计错误矩阵）" },
+    { "id": "NFR6", "status": "N/A", "target": "可访问性基线在 U4/U5 完整界面落实；本单元无 UI 面（面板 UI 属 U4）" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.3（两个原始 GET、各 2s、无页面资源加载）、NFR7.4（抓取内容按不可信输入处理）" }
+  ]
+}

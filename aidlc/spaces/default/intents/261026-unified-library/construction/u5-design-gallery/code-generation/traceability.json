@@ -1,0 +1,14 @@
+{
+  "stage": "code-generation",
+  "unit": "u5-design-gallery",
+  "upstream_ids": ["AC2.2.1", "AC2.2.2", "AC2.2.3", "AC2.2.4", "NFR3.5", "NFR4.7", "NFR6.3"],
+  "coverage": [
+    { "id": "AC2.2.1", "status": "OK", "target": "Curator/Views/Gallery/DesignGallery/DesignMasonryGrid.swift" },
+    { "id": "AC2.2.2", "status": "OK", "target": "Curator/Views/Gallery/DesignGallery/BatchTagRunner.swift" },
+    { "id": "AC2.2.3", "status": "OK", "target": "Curator/Views/Gallery/DesignGallery/LargeImageOverlay.swift" },
+    { "id": "AC2.2.4", "status": "OK", "target": "CuratorTests/MasonryLayoutTests.swift" },
+    { "id": "NFR3.5", "status": "OK", "target": "Curator/Views/Gallery/DesignGallery/MasonryLayout.swift" },
+    { "id": "NFR4.7", "status": "OK", "target": "CuratorTests/BatchTagRunnerTests.swift" },
+    { "id": "NFR6.3", "status": "OK", "target": "CuratorUITests/GalleryAccessibilityAuditTests.swift" }
+  ]
+}

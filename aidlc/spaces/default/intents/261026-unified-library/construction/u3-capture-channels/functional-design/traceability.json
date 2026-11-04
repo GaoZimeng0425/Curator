@@ -1,0 +1,14 @@
+{
+  "stage": "functional-design",
+  "unit": "u3-capture-channels",
+  "upstream_ids": ["AC1.4.1", "AC1.4.2", "AC1.4.3", "AC1.5.1", "AC1.5.2", "AC5.1.1", "AC5.1.2"],
+  "coverage": [
+    { "id": "AC1.4.1", "status": "OK", "target": "W1 + BR3.1（图片复制进库目录的落盘面；免面板投放 UI 属 U4、编排属 U2 BR2.7）" },
+    { "id": "AC1.4.2", "status": "OK", "target": "W1 第 5 步 + W2 + BR3.3（库内副本使原件独立；缩略图/大图读取面）" },
+    { "id": "AC1.4.3", "status": "OK", "target": "W1 错误路径 + BR3.1（不可解码即抛错零残留；面板报错呈现属 U2/U4 编排链）" },
+    { "id": "AC1.5.1", "status": "OK", "target": "W5 + BR3.9 + W4（分享载荷转换 → 通道 → C2 按规则收录）" },
+    { "id": "AC1.5.2", "status": "N/A", "target": "「+」按钮弹出收录面板属 U4（story-map：入口按钮在 U4 顺带）；U3 的应用内通道即进程内 C2 直调，无独立面" },
+    { "id": "AC5.1.1", "status": "OK", "target": "W3 + W4 + BR3.4/BR3.5/BR3.6/BR3.7（协议端：服务生命周期、鉴权、5s 预算与 /capture 转接；popup 客户端属 u7）" },
+    { "id": "AC5.1.2", "status": "OK", "target": "BR3.8 + W5 失败态 + W4 401/500 语义（ShareExtension 侧即时不排队；u7 popup 同语义在 u7 落地）" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u1-library-core",
+  "upstream_ids": ["NFR1.1", "NFR3.1", "NFR7.1", "NFR7.2"],
+  "coverage": [
+    { "id": "NFR1.1", "status": "OK", "target": "验证命令 xcodebuild test -enableCodeCoverage YES 跑千条计时基准用例（cicd-pipeline.md 构建与测试集成）" },
+    { "id": "NFR3.1", "status": "OK", "target": "同上，分区/切片计时断言随全量测试执行（cicd-pipeline.md）" },
+    { "id": "NFR7.1", "status": "OK", "target": "流水线无网络依赖；本单元无密钥无配置敏感项；Pulse 经 project.yml SPM 声明（cicd-pipeline.md 构建与测试集成、密钥与配置）" },
+    { "id": "NFR7.2", "status": "OK", "target": "本地流水线全程无出网步骤（cicd-pipeline.md 流水线总览）" }
+  ]
+}

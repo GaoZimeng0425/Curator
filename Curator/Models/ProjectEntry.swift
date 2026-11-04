@@ -28,9 +28,13 @@ struct ProjectEntry: Identifiable, Hashable {
     let collectedDate: Date?
     let fileName: String
 
-    var key: String { URLNormalizer.key(primaryURL) }
+    var key: String {
+        URLNormalizer.key(primaryURL)
+    }
 
-    var id: String { "\(source.rawValue)|\(fileName)|\(key)" }
+    var id: String {
+        "\(source.rawValue)|\(fileName)|\(key)"
+    }
 
     var collectedLabel: String {
         guard let d = collectedDate else { return "" }
@@ -47,11 +51,11 @@ struct ProjectEntry: Identifiable, Hashable {
 
     /// 文件名里的日期是唯一可靠的收录日(日报文件可能晚于覆盖日期写就)。
     static func date(fromFileName fileName: String) -> Date? {
-        guard let m = Self.fileNameDateRegex.firstMatch(
-            in: fileName, range: NSRange(fileName.startIndex..., in: fileName)
-        ), let y = Int((fileName as NSString).substring(with: m.range(at: 1))),
-            let mo = Int((fileName as NSString).substring(with: m.range(at: 2))),
-            let d = Int((fileName as NSString).substring(with: m.range(at: 3)))
+        guard let m = fileNameDateRegex.firstMatch(
+                  in: fileName, range: NSRange(fileName.startIndex..., in: fileName)
+              ), let y = Int((fileName as NSString).substring(with: m.range(at: 1))),
+              let mo = Int((fileName as NSString).substring(with: m.range(at: 2))),
+              let d = Int((fileName as NSString).substring(with: m.range(at: 3)))
         else { return nil }
         var comps = DateComponents()
         comps.year = y; comps.month = mo; comps.day = d; comps.hour = 12

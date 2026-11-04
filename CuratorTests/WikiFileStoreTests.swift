@@ -1,0 +1,116 @@
+@testable import Curator
+import XCTest
+
+// MARK: - 文件树存储契约
+
+//
+// 只操作临时目录：create/scan/update/move 往返一致；解析坏文件跳过并计入 failures；
+// 相对路径拒绝逃逸（`..` / 绝对路径）。不测 delete（trashItem 会落真实废纸篓，排除副作用）。
+
+final class WikiFileStoreTests: XCTestCase {
+    private var root: URL!
+    private var store: FileStore!
+
+    override func setUpWithError() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "curator-wikistore-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        root = dir
+        store = FileStore(root: dir)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func sampleItem(title: String = "Ghostty", id: String = "a1b2c3d4") -> WikiItem {
+        WikiItem(
+            id: id, title: title, url: "https://github.com/ghostty-org/ghostty",
+            site: "github.com", type: .product, tags: ["terminal"],
+            created: Date(timeIntervalSince1970: 1_770_000_000),
+            source: .extension, description: "GPU 终端", body: "正文\n"
+        )
+    }
+
+    func testEnsureLayoutCreatesInboxAndImages() throws {
+        try store.ensureLayout()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.inboxURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.imagesURL.path))
+    }
+
+    func testCreateAssignsPathAndFileRoundTrips() throws {
+        let created = try store.create(sampleItem())
+        XCTAssertTrue(created.path.hasPrefix("_inbox/"))
+        XCTAssertTrue(created.path.hasSuffix("-a1b2c3d4.md"))
+        let loaded = try store.load(relativePath: created.path)
+        XCTAssertEqual(loaded.id, created.id)
+        XCTAssertEqual(loaded.title, "Ghostty")
+        XCTAssertEqual(loaded.url, "https://github.com/ghostty-org/ghostty")
+    }
+
+    func testScanCollectsFailuresWithoutLosingGoodItems() throws {
+        _ = try store.create(sampleItem())
+        try "这不是 frontmatter".write(
+            to: store.inboxURL.appending(path: "broken-deadbeef.md"),
+            atomically: true, encoding: .utf8
+        )
+        let result = store.scan()
+        XCTAssertEqual(result.items.count, 1)
+        XCTAssertEqual(result.failures.count, 1)
+        XCTAssertTrue(result.failures[0].path.contains("broken-deadbeef.md"))
+    }
+
+    func testUpdateOverwritesInPlace() throws {
+        var created = try store.create(sampleItem())
+        created.note = "改后的笔记"
+        created.tags = ["terminal", "gpu"]
+        _ = try store.update(created)
+        let loaded = try store.load(relativePath: created.path)
+        XCTAssertEqual(loaded.note, "改后的笔记")
+        XCTAssertEqual(loaded.tags, ["terminal", "gpu"])
+    }
+
+    func testMoveCreatesDestinationAndKeepsIdentity() throws {
+        let created = try store.create(sampleItem())
+        let moved = try store.move(created, toDirectory: "开发/工具/终端")
+        XCTAssertEqual(moved.path, "开发/工具/终端/\(URL(fileURLWithPath: created.path).lastPathComponent)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: created.path).path))
+        let loaded = try store.load(relativePath: moved.path)
+        XCTAssertEqual(loaded.id, created.id)
+    }
+
+    func testMoveRejectsUnsafeDirectory() throws {
+        let created = try store.create(sampleItem())
+        XCTAssertThrowsError(try store.move(created, toDirectory: "../escape")) {
+            XCTAssertEqual($0 as? FileStoreError, .unsafePath("../escape"))
+        }
+    }
+
+    func testLoadRejectsUnsafePath() {
+        XCTAssertThrowsError(try store.load(relativePath: "../outside.md")) {
+            XCTAssertEqual($0 as? FileStoreError, .unsafePath("../outside.md"))
+        }
+        XCTAssertThrowsError(try store.load(relativePath: "/etc/passwd")) {
+            XCTAssertEqual($0 as? FileStoreError, .unsafePath("/etc/passwd"))
+        }
+    }
+
+    func testImportImageCopiesIntoImagesDir() throws {
+        let source = root.appending(path: "source.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: source)
+        let rel = try store.importImage(from: source, id: "deadbeef", fileExtension: "png")
+        XCTAssertEqual(rel, "images/deadbeef.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.imagesURL.appending(path: "deadbeef.png").path))
+        // 白名单外扩展名归一 .bin
+        let weird = try store.importImage(from: source, id: "deadbee0", fileExtension: "sh")
+        XCTAssertEqual(weird, "images/deadbee0.bin")
+    }
+
+    func testUpdateRejectsMissingPath() {
+        var item = sampleItem()
+        item.path = ""
+        XCTAssertThrowsError(try store.update(item)) {
+            XCTAssertEqual($0 as? FileStoreError, .missingPath)
+        }
+    }
+}

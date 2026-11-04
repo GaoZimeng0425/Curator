@@ -1,0 +1,32 @@
+{
+  "stage": "code-generation",
+  "unit": "u3-capture-channels",
+  "upstream_ids": ["AC1.4.1", "AC1.4.2", "AC1.4.3", "AC1.5.1", "AC5.1.1", "AC5.1.2", "BR3.1", "BR3.2", "BR3.3", "BR3.4", "BR3.5", "BR3.6", "BR3.7", "BR3.8", "BR3.9", "BR3.10", "NFR2.3", "NFR3.4", "NFR4.5", "NFR4.6", "NFR5.2", "NFR6.2", "NFR7.7", "NFR7.8", "NFR7.9"],
+  "coverage": [
+    { "id": "AC1.4.1", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "AC1.4.2", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "AC1.4.3", "status": "OK", "target": "CuratorTests/ImageStoreTests.swift" },
+    { "id": "AC1.5.1", "status": "OK", "target": "ShareExtension/ShareSubmission.swift" },
+    { "id": "AC5.1.1", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "AC5.1.2", "status": "OK", "target": "ShareExtension/ShareFailureReason.swift" },
+    { "id": "BR3.1", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "BR3.2", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "BR3.3", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "BR3.4", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "BR3.5", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "BR3.6", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "BR3.7", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "BR3.8", "status": "OK", "target": "ShareExtension/ShareSubmission.swift" },
+    { "id": "BR3.9", "status": "OK", "target": "ShareExtension/ShareSubmission.swift" },
+    { "id": "BR3.10", "status": "OK", "target": "Curator/CaptureChannels/MultipartParser.swift" },
+    { "id": "NFR2.3", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" },
+    { "id": "NFR3.4", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "NFR4.5", "status": "OK", "target": "CuratorTests/ImageStoreTests.swift" },
+    { "id": "NFR4.6", "status": "OK", "target": "Curator/CaptureChannels/ImageStore.swift" },
+    { "id": "NFR5.2", "status": "OK", "target": "CuratorTests/CaptureServerTests.swift" },
+    { "id": "NFR6.2", "status": "OK", "target": "ShareExtension/ShareViewController.swift" },
+    { "id": "NFR7.7", "status": "OK", "target": "CuratorTests/ShareSubmissionTests.swift" },
+    { "id": "NFR7.8", "status": "OK", "target": "Curator/CaptureChannels/MultipartParser.swift" },
+    { "id": "NFR7.9", "status": "OK", "target": "Curator/CaptureChannels/CaptureServer.swift" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "stage": "nfr-design",
+  "unit": "u1-library-core",
+  "upstream_ids": ["NFR1.1", "NFR3.1", "NFR7.1", "NFR7.2"],
+  "coverage": [
+    { "id": "NFR1.1", "status": "OK", "target": "纯函数查询层 + searchText 写路径预计算（logical-components.md C-3/C-4），XCTest 千条计时断言" },
+    { "id": "NFR3.1", "status": "OK", "target": "分区/切片级纯函数取数、主线程单次执行有界（logical-components.md C-4）" },
+    { "id": "NFR7.1", "status": "OK", "target": "全组件零网络 import；Pulse 仅日志能力不启用网络抓取（security-design.md 数据保护设计 + logical-components.md C-5）" },
+    { "id": "NFR7.2", "status": "OK", "target": "searchText 本地内存预计算、无出网副本（security-design.md + logical-components.md C-3）" }
+  ]
+}

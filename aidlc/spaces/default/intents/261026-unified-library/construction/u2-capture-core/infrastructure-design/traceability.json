@@ -1,0 +1,12 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u2-capture-core",
+  "upstream_ids": ["NFR2", "NFR4", "NFR5", "NFR7.3", "NFR7.4"],
+  "coverage": [
+    { "id": "NFR2", "status": "OK", "target": "流水线 A 门全量测试含 U2 编排/超时用例；fetch 上界以 mock session 断言随本地测试自动验证（cicd-pipeline.md 质量门执行）" },
+    { "id": "NFR4", "status": "OK", "target": "无半写语义用例（降级整条入库、补抓失败不变）纳入 A 门" },
+    { "id": "NFR5", "status": "OK", "target": "降级路径用例（fetch 失败/favicon 独立失败）纳入 A 门" },
+    { "id": "NFR7.3", "status": "OK", "target": "mock session 计数/方法断言钉死两 GET 与零真出网（cicd-pipeline.md U2 特有风险）" },
+    { "id": "NFR7.4", "status": "OK", "target": "解析面无语义用例随 A 门执行" }
+  ]
+}

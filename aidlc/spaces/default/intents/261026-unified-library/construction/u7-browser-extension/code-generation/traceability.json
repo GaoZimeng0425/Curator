@@ -1,0 +1,16 @@
+{
+  "stage": "code-generation",
+  "unit": "u7-browser-extension",
+  "upstream_ids": ["AC5.1.1", "AC5.1.2", "AC5.2.1", "AC5.2.2", "NFR2.4", "NFR3.6", "NFR6.4", "NFR7.10", "NFR7.11"],
+  "coverage": [
+    { "id": "AC5.1.1", "status": "OK", "target": "extension/core/captureClient.ts" },
+    { "id": "AC5.1.2", "status": "OK", "target": "extension/core/popupState.ts" },
+    { "id": "AC5.2.1", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC5.2.2", "status": "OK", "target": "extension/content/extractor.ts" },
+    { "id": "NFR2.4", "status": "OK", "target": "extension/core/captureClient.ts" },
+    { "id": "NFR3.6", "status": "OK", "target": "extension/content/extractor.ts" },
+    { "id": "NFR6.4", "status": "OK", "target": "extension/core/popupState.ts" },
+    { "id": "NFR7.10", "status": "OK", "target": "extension/core/captureClient.ts" },
+    { "id": "NFR7.11", "status": "OK", "target": "Curator/CaptureChannels/PairTokenStore.swift" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u6-migration",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "搜索性能属 U1/U4；迁移不改查询面" },
+    { "id": "NFR2", "status": "N/A", "target": "收录路径属 U2/U4；迁移是首启一次性流程无收录交互" },
+    { "id": "NFR3", "status": "N/A", "target": "滚动流畅属 U4/U5；迁移无滚动面（首启卡静态）" },
+    { "id": "NFR4", "status": "OK", "target": "本单元主责：NFR4.1 md 只读哈希钉死、NFR4.2 旧库只读保留、NFR4.3 归并不可变（key 唯一入口）、NFR4.4 C1 原子写入+幂等；验证=测试内合成旧库全景断言（Q1=A）" },
+    { "id": "NFR5", "status": "OK", "target": "降级不阻断：损坏 md 跳过入清单继续迁移、差异不阻断画廊可用（functional-spec 错误矩阵）" },
+    { "id": "NFR6", "status": "OK", "target": "首启卡可访问性（进度/清单/重试按钮全键盘可达+VoiceOver 标签——U4 呈现层基线沿用，卡片状态语义在本单元定义）" },
+    { "id": "NFR7", "status": "OK", "target": "迁移全程零网络（security-requirements 认证与授权节）；数据不出设备" }
+  ]
+}

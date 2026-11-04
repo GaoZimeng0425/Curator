@@ -45,17 +45,29 @@ final class UserStateStore {
         }
     }
 
-    func state(_ key: String) -> ProjectState? { states[key] }
+    func state(_ key: String) -> ProjectState? {
+        states[key]
+    }
 
-    func status(_ key: String) -> ProjectStatus? { states[key]?.status }
-    func isFavorite(_ key: String) -> Bool { states[key]?.favorite ?? false }
-    func isTriaged(_ key: String) -> Bool { states[key]?.triagedAt != nil }
+    func status(_ key: String) -> ProjectStatus? {
+        states[key]?.status
+    }
+
+    func isFavorite(_ key: String) -> Bool {
+        states[key]?.favorite ?? false
+    }
+
+    func isTriaged(_ key: String) -> Bool {
+        states[key]?.triagedAt != nil
+    }
 
     func setStatus(_ status: ProjectStatus, for key: String) {
         let s = mutable(key)
         s.status = status
         s.statusChangedAt = .now
-        if s.triagedAt == nil { s.triagedAt = .now }
+        if s.triagedAt == nil {
+            s.triagedAt = .now
+        }
         commit(s, key)
     }
 
@@ -81,7 +93,9 @@ final class UserStateStore {
     func toggleFavorite(_ key: String) {
         let s = mutable(key)
         s.favorite.toggle()
-        if s.triagedAt == nil { s.triagedAt = .now }
+        if s.triagedAt == nil {
+            s.triagedAt = .now
+        }
         commit(s, key)
     }
 
@@ -93,7 +107,9 @@ final class UserStateStore {
     }
 
     private func mutable(_ key: String) -> ProjectState {
-        if let s = states[key] { return s }
+        if let s = states[key] {
+            return s
+        }
         let s = ProjectState(key: key)
         context.insert(s)
         states[key] = s

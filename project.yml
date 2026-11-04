@@ -9,19 +9,47 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: "YES"
-    CODE_SIGN_IDENTITY: "octok-dev"
+    # 为什么 CODE_SIGNING_ALLOWED=NO：App Group entitlement 会被 Xcode 27 的
+    # GatherProvisioningInputs 判定「需 provisioning profile」，本机只有自签身份
+    # （octok-dev 等，无开发者账号/描述文件），ad-hoc + Manual 都过不了这道门——
+    # 两 target 连编译都被挡。entitlements 声明照常生成并保留在仓（换真签名环境
+    # 把本开关拨回即可）；本机跑通道时 App Group 容器解析不到 → 生产路径按
+    # degraded 收敛（NFR5.2），u3 全部验证锚点（T7①-⑥）一律基路径注入，不依赖签名。
+    CODE_SIGNING_ALLOWED: "NO"
 packages:
   Kingfisher:
     url: https://github.com/onevcat/Kingfisher
     from: "8.0.0"
+  # 为什么引 Pulse：数据层错误需要应用内可翻的结构化留痕（nfr-design Q2 决策），
+  # 只用其本地日志能力，不启用网络抓取（NFR7.1 零网络）。
+  Pulse:
+    url: https://github.com/kean/Pulse
+    from: "1.0.0"
 targets:
   Curator:
     type: application
     platform: macOS
     sources:
       - Curator
+      # 共源 membership（T6/T7⑤）：扩展侧提交编排与失败态映射同时编进主应用 target，
+      # CuratorTests 才能在单元宿主里直接测 ShareExtension 进程逻辑。
+      - path: ShareExtension/ShareSubmission.swift
+      - path: ShareExtension/ShareFailureReason.swift
     dependencies:
       - package: Kingfisher
+      - package: Pulse
+        product: Pulse
+      - package: Pulse
+        product: PulseUI
+      # 嵌入分享扩展（app-extension 依赖自动进 PlugIns，AC1.5.1 分享菜单入口）
+      - target: ShareExtension
+    # App Group（T5 前提）：主应用保持非沙盒（回环监听不需要沙盒授权），
+    # 只声明与扩展一致的 group id——channel.json 的跨进程共享容器靠它。
+    entitlements:
+      path: Curator/Curator.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.curator.channels
     info:
       path: Curator/Info.plist
       properties:
@@ -35,6 +63,36 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.curator.Curator
         COMBINE_HIDPI_IMAGES: "YES"
+  # 分享扩展（NSExtension 分享目标，US1.5）：独立进程，与主应用唯一通信面 =
+  # channel.json（读）+ 回环 HTTP（POST）；沙盒按 App Store 分发形态开，
+  # 回环 client 是唯一授权的网络面（NFR7.7——沙盒内连接 127.0.0.1 需显式授权）。
+  ShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: ShareExtension
+        excludes:
+          - "Info.plist"
+      # 共源闭包（T6）：类型预览纯函数与其依赖的契约形状与主应用同编译——
+      # 只拖模型/纯函数文件，绝不把主应用 UI 或服务拖进扩展进程。
+      - path: Curator/Capture/CaptureTypeInference.swift
+      - path: Curator/Capture/CapturePayload.swift
+      - path: Curator/Models/LibraryItem.swift
+      - path: Curator/Models/UserMark.swift
+      - path: Curator/Models/ProjectStatus.swift
+      - path: Curator/Models/URLNormalizer.swift
+      - path: Curator/CaptureChannels/ChannelDirectoryStore.swift
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - group.dev.curator.channels
+        com.apple.security.network.client: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.curator.Curator.ShareExtension
+        SKIP_INSTALL: "YES"
   CuratorTests:
     type: bundle.unit-test
     platform: macOS
@@ -57,6 +115,7 @@ schemes:
     build:
       targets:
         Curator: all
+        ShareExtension: all
         CuratorTests: [test]
     run:
       config: Debug

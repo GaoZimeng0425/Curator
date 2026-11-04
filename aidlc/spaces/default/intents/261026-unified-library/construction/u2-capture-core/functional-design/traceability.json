@@ -1,0 +1,20 @@
+{
+  "stage": "functional-design",
+  "unit": "u2-capture-core",
+  "upstream_ids": ["AC1.1.1", "AC1.1.2", "AC1.1.3", "AC1.1.4", "AC1.2.1", "AC1.2.2", "AC1.2.3", "AC1.3.1", "AC1.4.1", "AC1.4.2", "AC1.4.3", "AC1.6.1", "AC1.6.2"],
+  "coverage": [
+    { "id": "AC1.1.1", "status": "N/A", "target": "全局快捷键唤起面板 300ms 属 U4（story-map：U2 只承接编排）；U2 侧 W1 编排由面板触发，等待窗口 ≤2s 不影响唤起" },
+    { "id": "AC1.1.2", "status": "OK", "target": "BR2.1" },
+    { "id": "AC1.1.3", "status": "OK", "target": "W1 + BR2.3/BR2.6" },
+    { "id": "AC1.1.4", "status": "N/A", "target": "Esc 取消属 U4 面板交互；U2 的 submit 为原子编排，无中间可取消面" },
+    { "id": "AC1.2.1", "status": "OK", "target": "BR2.3" },
+    { "id": "AC1.2.2", "status": "OK", "target": "BR2.3 + 错误矩阵" },
+    { "id": "AC1.2.3", "status": "OK", "target": "W2 + BR2.4" },
+    { "id": "AC1.3.1", "status": "OK", "target": "BR2.2" },
+    { "id": "AC1.4.1", "status": "OK", "target": "W1 第 6 步 + BR2.7（imageData 免面板编排路径）" },
+    { "id": "AC1.4.2", "status": "N/A", "target": "图片落盘后原件独立性属 U3 ImageStore 与 U5/U4 显示；U2 仅经 C3 挂点" },
+    { "id": "AC1.4.3", "status": "OK", "target": "BR2.7" },
+    { "id": "AC1.6.1", "status": "OK", "target": "W1 第 5 步 + BR2.2（name 类同名判重复用 U1 BR1.2 合成 key）" },
+    { "id": "AC1.6.2", "status": "N/A", "target": "卡片副行组合摘要展示属 U4；U2 负责_comboItems_ 入库（W1 第 5 步）" }
+  ]
+}

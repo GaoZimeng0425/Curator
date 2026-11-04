@@ -42,7 +42,9 @@ final class LibraryStore {
     }
 
     func project(_ key: String) -> Project? {
-        if let byKey { return byKey[key] }
+        if let byKey {
+            return byKey[key]
+        }
         return projects.first { $0.key == key }
     }
 
@@ -119,7 +121,7 @@ final class LibraryStore {
 
     /// 供启动自检(--curator-dump-stats)与状态栏展示。
     var summaryDescription: String {
-        var lines: [String] = ["项目 \(projects.count) 个 / 收录条目 \(entryCount) 条"]
+        var lines = ["项目 \(projects.count) 个 / 收录条目 \(entryCount) 条"]
         for source in Source.allCases {
             let projectCount = projects.filter { p in
                 p.entries.contains { $0.source == source }

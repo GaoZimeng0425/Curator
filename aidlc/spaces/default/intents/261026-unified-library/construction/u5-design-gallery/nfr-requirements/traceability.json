@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u5-design-gallery",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "搜索性能属 u4（NFR1.2 已钉）；u5 不重做搜索" },
+    { "id": "NFR2", "status": "N/A", "target": "收录体感属 u2/u3/u4；u5 无收录面" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.5（瀑布流滚动 60fps+渐进加载，双层验证）" },
+    { "id": "NFR4", "status": "OK", "target": "NFR4.7（批量打标签部分失败可呈现可重试）" },
+    { "id": "NFR5", "status": "OK", "target": "NFR4.7 折入承载（失败不静默+重试语义，不另铸号）；缺图降级沿用 FR7.1 既有面（u4 语义不重铸号）" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.3（瀑布流交互可访问性基线：键盘/VoiceOver/双通道选中态）" },
+    { "id": "NFR7", "status": "N/A", "target": "u5 零网络面零新写路径——不铸新子号；全局 NFR7 约束对 u5 代码仍生效（零出网，安全文档威胁考量节在案）" }
+  ]
+}

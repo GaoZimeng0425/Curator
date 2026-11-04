@@ -1,0 +1,11 @@
+{
+  "stage": "functional-design",
+  "unit": "u7-browser-extension",
+  "upstream_ids": ["AC5.1.1", "AC5.1.2", "AC5.2.1", "AC5.2.2"],
+  "coverage": [
+    { "id": "AC5.1.1", "status": "OK", "target": "W2 第 1-2 步（popup 一键收录→/capture→✓ 自动关）" },
+    { "id": "AC5.1.2", "status": "OK", "target": "W2 第 4 步 + 错误矩阵（未运行/不可达/401 明确失败态，不排队不静默丢）" },
+    { "id": "AC5.2.1", "status": "OK", "target": "W3 第 1-3 步（正文提取→payload body 键→C2 增补落地进条目，Q2=A）" },
+    { "id": "AC5.2.2", "status": "OK", "target": "W3 第 4 步（提取失败降级链接+标题+提示不阻塞）" }
+  ]
+}

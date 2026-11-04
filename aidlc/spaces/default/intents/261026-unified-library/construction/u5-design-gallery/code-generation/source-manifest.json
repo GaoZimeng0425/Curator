@@ -1,0 +1,25 @@
+{
+  "stage": "code-generation",
+  "unit": "u5-design-gallery",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/Views/Gallery/DesignGallery/MasonryLayout.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/BatchTagging.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/OverlaySequence.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/BatchTagRunner.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/DesignGalleryModel.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/DesignMasonryGrid.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/DesignImageCard.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/DesignSelectionBar.swift" },
+    { "path": "Curator/Views/Gallery/DesignGallery/LargeImageOverlay.swift" },
+    { "path": "CuratorTests/MasonryLayoutTests.swift" },
+    { "path": "CuratorTests/BatchTaggingTests.swift" },
+    { "path": "CuratorTests/OverlaySequenceTests.swift" },
+    { "path": "CuratorTests/BatchTagRunnerTests.swift" },
+    { "path": "CuratorTests/DesignGalleryModelTests.swift" },
+    { "path": "CuratorTests/DesignGalleryPortTests.swift" },
+    { "path": "Curator/Views/Gallery/GallerySceneView.swift" },
+    { "path": "CuratorUITests/GalleryAccessibilityAuditTests.swift" },
+    { "path": "Curator.xcodeproj/" }
+  ]
+}

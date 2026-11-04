@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u4-gallery-ui",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR1.2（搜索 UI 端到端计时断言；数据侧子项属 U1 自有铸号）" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.1（面板唤起 300ms 数据就绪断言）、NFR2.2（提交流程反馈）" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.2（60fps 手动验收+惰性网格约束）、NFR3.3（分区切换 <100ms 断言）" },
+    { "id": "NFR4", "status": "N/A", "target": "迁移 0 丢失比对属 U6；U4 呈现层不涉迁移写入" },
+    { "id": "NFR5", "status": "OK", "target": "呈现层降级不阻断：三态/缺图占位/超长截断（functional-spec 三态节）——呈现层自身的降级面" },
+    { "id": "NFR6", "status": "OK", "target": "本单元主责：双层验收（XCUITest accessibility audit + VoiceOver 走查清单，Q2=A；tech-stack T4）" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.5（自有代码零网络 import，端口取数）、NFR7.6（呈现不解析求值）" }
+  ]
+}

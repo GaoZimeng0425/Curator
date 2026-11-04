@@ -1,0 +1,14 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u3-capture-channels",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "搜索性能属 U1 查询面；本单元无搜索面" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.3 通道侧无悬挂：5s 硬预算（超期取消在 upsert 前）+ 扩展失败即时呈现；进程内收录不经通道" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.4 缩略图收录时同步生成（≤560px）使浏览零等待；失败回落原图、读取永不抛错——U5 瀑布流渐进加载的数据基础" },
+    { "id": "NFR4", "status": "OK", "target": "本单元主责：NFR4.5 图片原子写零残留、NFR4.6 缩略图不破坏原图；验证=T7 ②（临时目录断言）" },
+    { "id": "NFR5", "status": "OK", "target": "NFR5.2 通道降级不阻断主应用（degraded 收敛+进程内收录照常）+ 缩略图/读取全降级路径不抛错（BR3.2/3.3）；验证=T7 ④⑤" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.2 ShareExtension 失败态最小可访问性（静态文本+系统按钮全键盘可达；不引入自绘复杂控件）；画廊侧呈现属 U4/U5" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.7 出网收敛回环（监听入站+回环 POST，零外部请求）、NFR7.8 通道输入不可信（部件白名单+未知部件/键忽略）、NFR7.9 token 准入控制集（轮换/恒定时间/401 字节级不可区分/0600/退出删除）；验证=T7 ①③⑤" }
+  ]
+}

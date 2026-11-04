@@ -1,0 +1,10 @@
+{
+  "stage": "nfr-design",
+  "unit": "u5-design-gallery",
+  "upstream_ids": ["NFR3.5", "NFR4.7", "NFR6.3"],
+  "coverage": [
+    { "id": "NFR3.5", "status": "OK", "target": "performance-design.md：列分组懒布局+MasonryLayout 冻结分列+KFImage 渐进（缩略先行/原图替换），双层验证（纯函数计时与冻结断言 + Debug 千条人验）" },
+    { "id": "NFR4.7", "status": "OK", "target": "security-design.md：BatchTagRunner 三态集合状态机（completed/failed/pending）+重试集合=failed∪中止后 pending+停止位+Pulse 留痕" },
+    { "id": "NFR6.3", "status": "OK", "target": "security-design.md：键盘映射/VoiceOver 标签清单/双通道选中态+audit 扩展入 GalleryAccessibilityAuditTests" }
+  ]
+}

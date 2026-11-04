@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Curator 本地发布脚本（team.md ## Deployment 在案：发布=本地打包；模式参考 NemoNotch，取值 Curator 自有）
+# 流水线：发布前门（本地双栈门）→ ①archive → ②导出 .app → ③codesign 真签名
+#        → ④DMG（keep-last 轮换）→ ⑤安装 /Applications（recreate）→ 冒烟自检
+set -euo pipefail
+
+cd "$(dirname "$0")"
+ROOT="$PWD"
+BUILD_DIR="$ROOT/.build"
+APP_NAME="Curator.app"
+IDENTITY="octok-dev"          # cd-config ③ 在案取值；NemoLOOPDev/VelaDev 不启用
+SKIP_GATES="${1:-}"
+
+step() { printf '\n\033[1;36m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
+die()  { printf '\033[1;31mFAILED:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ── 版本取值：版本=最后一个 git tag（无 tag 回退 0.1.0，environment-inventory V8 约束）；build=commit 数 ──
+VERSION="$(git tag --sort=-v:refname 2>/dev/null | head -1 || true)"
+[ -n "$VERSION" ] || VERSION="0.1.0"
+VERSION="${VERSION#v}"                       # v0.1.0 → 0.1.0（Info.plist 语义版本不带 v）
+BUILD_NUM="$(git rev-list --count HEAD)"
+step "版本 $VERSION (build $BUILD_NUM) @ $(git rev-parse --short HEAD)"
+
+mkdir -p "$BUILD_DIR"
+
+# ── 发布前门：本地双栈门（ci-config.md 表 A/A′/A″/C/D 照抄；覆盖率门 B 为单元增量口径，证据在 test-results.md）──
+if [ "$SKIP_GATES" != "--skip-gates" ]; then
+  step "门 C 格式：swiftformat --lint"
+  swiftformat --lint . >"$BUILD_DIR/gate-swiftformat.log" 2>&1 || { cat "$BUILD_DIR/gate-swiftformat.log"; die "门 C swiftformat 有违规"; }
+  ( cd extension && npx prettier --check . ) || die "门 C prettier 有违规"
+
+  step "门 D 静态检查：swiftlint / eslint"
+  swiftlint lint >"$BUILD_DIR/gate-swiftlint.log" 2>&1 || { cat "$BUILD_DIR/gate-swiftlint.log"; die "门 D swiftlint 非 0"; }
+  ( cd extension && npx eslint . ) || die "门 D eslint 非 0"
+
+  step "门 A 全量测试：xcodebuild test（Swift 238 基线）"
+  set -o pipefail
+  rm -rf "$BUILD_DIR/release-gates.xcresult"
+  xcodebuild test -project Curator.xcodeproj -scheme Curator \
+    -enableCodeCoverage YES \
+    -resultBundlePath "$BUILD_DIR/release-gates.xcresult" \
+    | tee "$BUILD_DIR/gate-xcodebuild-test.log" | grep -E "Test Suite|Executed|error:" | tail -20 \
+    || { grep -E "error:|failed" "$BUILD_DIR/gate-xcodebuild-test.log" | head; die "门 A Swift 测试有失败"; }
+  set +o pipefail
+
+  step "门 A′/A″ extension：build（wxt+tsc）/ test（vitest）"
+  ( cd extension && npm run build ) || die "门 A′ extension build 失败"
+  ( cd extension && npm test -- --coverage ) || die "门 A″ vitest 有失败"
+  step "发布前门全绿 ✓"
+else
+  step "跳过发布前门（--skip-gates）——仅限冒烟/调试用，正式发布禁止"
+fi
+
+# ── ① archive（无签名：沿 project.yml CODE_SIGNING_ALLOWED=NO——Xcode 27 对 App Group
+#      entitlement 索要 profile 会挡构建；真签名在 ③ 手签补回，见下）──
+step "① xcodebuild archive（Release，无签名）"
+rm -rf "$BUILD_DIR/Curator.xcarchive" "$BUILD_DIR/export"
+xcodebuild archive -project Curator.xcodeproj -scheme Curator \
+  -configuration Release \
+  -destination 'generic/platform=macOS' \
+  -archivePath "$BUILD_DIR/Curator.xcarchive" \
+  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUM" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  >"$BUILD_DIR/archive.log" 2>&1 || { grep -E "error:" "$BUILD_DIR/archive.log" | head; die "archive 失败"; }
+
+# ── ② 导出 .app（自 xcarchive Products；无签名产物）──
+step "② 导出 $APP_NAME"
+mkdir -p "$BUILD_DIR/export"
+APP="$BUILD_DIR/export/$APP_NAME"
+cp -R "$BUILD_DIR/Curator.xcarchive/Products/Applications/$APP_NAME" "$APP"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_NUM" "$APP/Contents/Info.plist"
+
+# ── ③ codesign 拨回真签名（手签不需要 profile——绕开 Xcode 27 构建期阻点；
+#      先签内层 .appex 再签主 app，各自携带自身 entitlements）──
+step "③ codesign（${IDENTITY}）"
+APPX="$APP/Contents/PlugIns/ShareExtension.appex"
+[ -d "$APPX" ] || die "未找到嵌入 $APPX"
+codesign --force --sign "$IDENTITY" --entitlements "$ROOT/ShareExtension/ShareExtension.entitlements" "$APPX"
+codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Curator/Curator.entitlements" "$APP"
+codesign --verify --deep --strict "$APP" || die "签名校验失败"
+step "签名校验通过（--deep --strict）✓"
+
+# ── ④ DMG（keep-last 轮换：新 DMG 生成前，既有最新版挪为 previous 保留）──
+step "④ hdiutil DMG（keep-last）"
+PREV="$(ls -t "$BUILD_DIR"/Curator-*.dmg 2>/dev/null | grep -v previous | head -1 || true)"
+if [ -n "$PREV" ]; then mv -f "$PREV" "$BUILD_DIR/Curator.previous.dmg"; echo "保留上一版：$(basename "$PREV") → Curator.previous.dmg"; fi
+DMG="$BUILD_DIR/Curator-$VERSION.dmg"
+rm -f "$DMG"
+hdiutil create -volname "Curator" -srcfolder "$APP" -ov -format UDZO "$DMG" >"$BUILD_DIR/dmg.log" 2>&1 || die "DMG 打包失败"
+
+# ── ⑤ 安装 /Applications（recreate：数据在 ~/Library 不受影响；先退出现有进程）──
+step "⑤ 安装到 /Applications（recreate）"
+killall "Curator" 2>/dev/null || true; sleep 1
+rm -rf "/Applications/$APP_NAME"
+cp -R "$APP" "/Applications/$APP_NAME"
+
+# ── 安装后冒烟：启动自检（退出码 0 + 统计输出 = 健康；deployment-strategy 在案）──
+step "冒烟：--curator-dump-stats --curator-autoquit"
+set +e
+"/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+SMOKE_RC=$?
+set -e
+cat "$BUILD_DIR/smoke.log"
+[ "$SMOKE_RC" -eq 0 ] || die "冒烟失败（退出码 $SMOKE_RC）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
+
+step "发布完成 ✓  DMG=$DMG  版本=$VERSION (build $BUILD_NUM)"

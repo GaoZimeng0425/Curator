@@ -1,0 +1,16 @@
+{
+  "stage": "nfr-design",
+  "unit": "u3-capture-channels",
+  "upstream_ids": ["NFR2.3", "NFR3.4", "NFR4.5", "NFR4.6", "NFR5.2", "NFR6.2", "NFR7.7", "NFR7.8", "NFR7.9"],
+  "coverage": [
+    { "id": "NFR2.3", "status": "OK", "target": "5s TaskGroup 竞速预算：超期 500、无半写由 upsert 原子性保证、重试经 C2 判重收敛（security-design 请求处理预算与解析设计；logical-components C-3）+ 扩展即时失败（C-5）" },
+    { "id": "NFR3.4", "status": "OK", "target": "CGImageSourceCreateThumbnailAtIndex ≤560px 收录时同步生成（security-design 图片写边界设计；C-1）" },
+    { "id": "NFR4.5", "status": "OK", "target": "同卷临时文件 + replaceItem 原子写 + 失败清理零残留（security-design 图片写边界设计；C-1）" },
+    { "id": "NFR4.6", "status": "OK", "target": "缩略图路径独立于原图（thumbnails/ 面失败回落原图，原图完整性不受影响；C-1 故障域）" },
+    { "id": "NFR5.2", "status": "OK", "target": "degraded 收敛三件套：start 失败目录不写、进程内 C2 直调照常、扩展 appNotRunning 即时呈现（security-design 降级与生命周期设计；C-2/C-3/C-5）" },
+    { "id": "NFR6.2", "status": "OK", "target": "失败态映射纯函数单测（T7⑥，logical-components 测试边界节 C-5 行）+ 系统控件承载（C-5 职责）" },
+    { "id": "NFR7.7", "status": "OK", "target": "requiredLocalEndpoint 回环绑定 + submitter 接缝 host 断言 + 零出网符号审计（security-design 回环边界设计；C-3/C-5）" },
+    { "id": "NFR7.8", "status": "OK", "target": "单遍状态机部件白名单 + 未知部件/键忽略留痕 + image 流式 10MB 超限即断（security-design 请求处理预算与解析设计；C-4）" },
+    { "id": "NFR7.9", "status": "OK", "target": "SecRandomCopyBytes 轮换 + 定长摘要 XOR 累加器常量时间比对 + 401 同构函数字节级一致 + channel.json 原子写 0600（security-design 通道准入设计；C-2/C-3）" }
+  ]
+}

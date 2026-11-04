@@ -1,0 +1,26 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-capture-core",
+  "upstream_ids": ["AC1.1.2", "AC1.2.1", "AC1.2.2", "AC1.2.3", "AC1.3.1", "AC1.4.1", "AC1.4.3", "AC1.6.1", "NFR2", "NFR5", "NFR7.3", "NFR7.4", "BR2.1", "BR2.2", "BR2.3", "BR2.4", "BR2.5", "BR2.6", "BR2.7"],
+  "coverage": [
+    { "id": "AC1.1.2", "status": "OK", "target": "Curator/Capture/CaptureTypeInference.swift" },
+    { "id": "AC1.2.1", "status": "OK", "target": "Curator/Capture/MetadataFetcher.swift" },
+    { "id": "AC1.2.2", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC1.2.3", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC1.3.1", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC1.4.1", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC1.4.3", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "AC1.6.1", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "NFR2", "status": "OK", "target": "CuratorTests/MetadataFetcherTests.swift" },
+    { "id": "NFR5", "status": "OK", "target": "Curator/Capture/MetadataFetcher.swift" },
+    { "id": "NFR7.3", "status": "OK", "target": "Curator/Capture/MetadataFetcher.swift" },
+    { "id": "NFR7.4", "status": "OK", "target": "Curator/Capture/MetadataFetcher.swift" },
+    { "id": "BR2.1", "status": "OK", "target": "Curator/Capture/CaptureTypeInference.swift" },
+    { "id": "BR2.2", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "BR2.3", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "BR2.4", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "BR2.5", "status": "OK", "target": "Curator/Capture/MetadataFetcher.swift" },
+    { "id": "BR2.6", "status": "OK", "target": "Curator/Capture/CaptureService.swift" },
+    { "id": "BR2.7", "status": "OK", "target": "Curator/Capture/CaptureService.swift" }
+  ]
+}

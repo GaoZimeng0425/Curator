@@ -1,0 +1,265 @@
+@testable import Curator
+import XCTest
+
+// MARK: - MCP server 契约（双代际握手 + 8 个工具的 markdown 闭环）
+
+//
+// 临时目录 + 桩抓取器：create→get→search→move→update 全路径覆盖；
+// delete 不执行（trashItem 会进真实废纸篓，副作用外排）——只测无效 id / 未找到分支。
+
+@MainActor
+final class WikiMCPServerTests: XCTestCase {
+    private var root: URL!
+    private var server: WikiMCPServer!
+
+    override func setUpWithError() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "curator-mcp-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        root = dir
+        server = WikiMCPServer(root: dir, fetcher: StubMCPFetcher())
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    // MARK: 传输辅助
+
+    private func rpc(_ method: String, params: [String: Any]? = nil, id: Any = 1) async -> [String: Any] {
+        var payload: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method]
+        if let params {
+            payload["params"] = params
+        }
+        let line = String(decoding: try! JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+        let out = await server.handleLine(line)
+        return (try? JSONSerialization.jsonObject(with: Data(out!.utf8)) as? [String: Any]) ?? [:]
+    }
+
+    private func tool(_ name: String, _ arguments: [String: Any], id: Any = 7) async -> [String: Any] {
+        await rpc("tools/call", params: ["name": name, "arguments": arguments], id: id)
+    }
+
+    private func resultDict(_ response: [String: Any]) -> [String: Any] {
+        response["result"] as? [String: Any] ?? [:]
+    }
+
+    private func toolText(_ response: [String: Any]) -> String {
+        let content = resultDict(response)["content"] as? [[String: Any]]
+        return content?.first?["text"] as? String ?? ""
+    }
+
+    private func toolIsError(_ response: [String: Any]) -> Bool {
+        resultDict(response)["isError"] as? Bool ?? false
+    }
+
+    private func modernMeta(_ version: String = "2026-07-28", capabilities: [String: Any]? = [:]) -> [String: Any] {
+        var meta: [String: Any] = ["io.modelcontextprotocol/protocolVersion": version]
+        if let capabilities {
+            meta["io.modelcontextprotocol/clientCapabilities"] = capabilities
+        }
+        return ["_meta": meta]
+    }
+
+    // MARK: 代际握手
+
+    func testInitializeNegotiatesLegacyVersion() async {
+        let response = await rpc("initialize", params: [
+            "protocolVersion": "2025-11-25",
+            "capabilities": [:],
+            "clientInfo": ["name": "test-client", "version": "0.0.1"],
+        ], id: 42)
+        XCTAssertEqual(response["id"] as? Int, 42)
+        let result = resultDict(response)
+        XCTAssertEqual(result["protocolVersion"] as? String, "2025-11-25")
+        XCTAssertEqual((result["capabilities"] as? [String: Any])?.keys.contains("tools"), true)
+        XCTAssertEqual((result["serverInfo"] as? [String: Any])?["name"] as? String, "curator")
+    }
+
+    func testDiscoverReturnsSupportedVersions() async {
+        let response = await rpc("server/discover", params: modernMeta(), id: "discover-1")
+        XCTAssertEqual(response["id"] as? String, "discover-1")
+        let result = resultDict(response)
+        XCTAssertEqual(result["resultType"] as? String, "complete")
+        let supported = result["supportedVersions"] as? [String]
+        XCTAssertEqual(supported, ["2026-07-28", "2025-11-25"])
+        let serverInfo = (result["_meta"] as? [String: Any])?["io.modelcontextprotocol/serverInfo"] as? [String: Any]
+        XCTAssertEqual(serverInfo?["name"] as? String, "curator")
+    }
+
+    func testModernRejectsUnknownProtocolVersion() async {
+        let response = await rpc("server/discover", params: modernMeta("1900-01-01"), id: 9)
+        let error = response["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, -32022)
+        let data = error?["data"] as? [String: Any]
+        XCTAssertEqual(data?["supported"] as? [String], ["2026-07-28", "2025-11-25"])
+        XCTAssertEqual(data?["requested"] as? String, "1900-01-01")
+    }
+
+    func testModernRequiresClientCapabilities() async {
+        let response = await rpc("tools/list", params: ["_meta": [
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        ]], id: 10)
+        let error = response["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, -32602)
+    }
+
+    func testToolsListIsDeterministicEightTools() async {
+        let legacy = await rpc("tools/list", id: 11)
+        let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
+        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete"])
+        let modern = await rpc("tools/list", params: modernMeta(), id: 12)
+        XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
+    }
+
+    func testUnknownToolReturnsInvalidParams() async {
+        let response = await tool("nope", [:])
+        let error = response["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, -32602)
+    }
+
+    func testPing() async {
+        let response = await rpc("ping", id: 13)
+        XCTAssertEqual(response["id"] as? Int, 13)
+        XCTAssertNotNil(response["result"])
+    }
+
+    /// 回归（2026-11-04 线上实况）：旧代际客户端在 _meta 只放 sessionID（无 version），
+    /// 必须按旧代际服务，不得报 -32602「缺 protocolVersion」。
+    func testLegacyClientWithSessionIdOnlyMetaIsServed() async {
+        let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
+        let list = await rpc("tools/list", params: sessionOnly, id: 33)
+        XCTAssertNil(list["error"])
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 8)
+
+        let call = await rpc("tools/call", params: [
+            "name": "tree",
+            "arguments": [:],
+            "_meta": ["ai.opencode/sessionID": "ses_test"],
+        ], id: 34)
+        XCTAssertNil(call["error"])
+        let result = resultDict(call)
+        XCTAssertNotNil(result["content"])
+        XCTAssertNil(result["resultType"], "旧代际不下发 resultType")
+    }
+
+    // MARK: 工具闭环
+
+    func testCreateGetSearchMoveUpdateFlow() async throws {
+        let created = await tool("create", [
+            "url": "https://example.com/ghostty",
+            "title": "Ghostty",
+            "tags": ["terminal"],
+        ])
+        XCTAssertFalse(toolIsError(created))
+        let createText = toolText(created)
+        XCTAssertTrue(createText.contains("_inbox/"), createText)
+        let id = try XCTUnwrap(firstHexId(in: createText))
+
+        // 判重：同 URL 再收录不新建
+        let again = await tool("create", ["url": "https://example.com/ghostty"])
+        XCTAssertTrue(toolText(again).contains("已在库"))
+
+        // get：返回原始 markdown
+        let got = await tool("get", ["id": id])
+        XCTAssertTrue(toolText(got).contains("title: Ghostty"))
+        XCTAssertTrue(toolText(got).contains("tags: [terminal]"))
+
+        // search：能搜到
+        let found = await tool("search", ["query": "Ghostty"])
+        XCTAssertTrue(toolText(found).contains(id))
+
+        // move：归位并自动建目录
+        let moved = await tool("move", ["id": id, "dest_dir": "开发/工具"])
+        XCTAssertFalse(toolIsError(moved))
+        XCTAssertTrue(toolText(moved).contains("开发/工具/"))
+
+        // tree：新目录出现且计数正确
+        let tree = await tool("tree", [:])
+        XCTAssertTrue(toolText(tree).contains("开发/"))
+        XCTAssertTrue(toolText(tree).contains("工具/"))
+
+        // update：tags 整表替换 + starred
+        let updated = await tool("update", ["id": id, "tags": ["swift", "gpu"], "starred": true])
+        XCTAssertFalse(toolIsError(updated))
+        let afterUpdate = await tool("get", ["id": id])
+        XCTAssertTrue(toolText(afterUpdate).contains("tags: [swift, gpu]"))
+        XCTAssertTrue(toolText(afterUpdate).contains("starred: true"))
+
+        // move 拒绝穿越
+        let escape = await tool("move", ["id": id, "dest_dir": "../escape"])
+        XCTAssertTrue(toolIsError(escape))
+        XCTAssertTrue(toolText(escape).contains("invalid_params"))
+    }
+
+    func testCreateRequiresUrlOrTitle() async {
+        let response = await tool("create", [:])
+        XCTAssertTrue(toolIsError(response))
+        XCTAssertTrue(toolText(response).contains("invalid_params"))
+    }
+
+    func testGetNotFoundAndInvalidId() async {
+        let notFound = await tool("get", ["id": "deadbeef"])
+        XCTAssertTrue(toolIsError(notFound))
+        XCTAssertTrue(toolText(notFound).contains("not_found"))
+
+        let invalid = await tool("get", ["id": "zzzz"])
+        XCTAssertTrue(toolIsError(invalid))
+        XCTAssertTrue(toolText(invalid).contains("invalid_id"))
+    }
+
+    func testDeleteRejectsUnknownIdWithoutTrashing() async {
+        let response = await tool("delete", ["id": "deadbeef"])
+        XCTAssertTrue(toolIsError(response))
+        XCTAssertTrue(toolText(response).contains("not_found"))
+    }
+
+    func testMoveRejectsUnknownId() async {
+        let response = await tool("move", ["id": "deadbeef", "dest_dir": "开发"])
+        XCTAssertTrue(toolIsError(response))
+        XCTAssertTrue(toolText(response).contains("not_found"))
+    }
+
+    func testModernToolErrorUsesIsErrorResult() async {
+        let response = await rpc("tools/call", params: [
+            "name": "get",
+            "arguments": ["id": "zzzz"],
+            "_meta": [
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": [:],
+            ],
+        ], id: 21)
+        let result = resultDict(response)
+        XCTAssertEqual(result["isError"] as? Bool, true)
+        XCTAssertEqual(result["resultType"] as? String, "complete")
+        XCTAssertTrue(toolText(response).contains("invalid_id"))
+    }
+
+    func testListInboxAndTreeReflectState() async {
+        _ = await tool("create", ["url": "https://example.com/a", "title": "条目甲"])
+        _ = await tool("create", ["title": "纯手录"])
+        let inbox = await tool("list_inbox", [:])
+        XCTAssertTrue(toolText(inbox).contains("待整理 2 条"))
+        let tree = await tool("tree", [:])
+        XCTAssertTrue(toolText(tree).contains("待整理） — 2 条"))
+    }
+
+    // MARK: 辅助
+
+    private func firstHexId(in text: String) -> String? {
+        guard let match = text.firstMatch(of: /`([0-9a-f]{8})`/) else { return nil }
+        return String(match.1)
+    }
+}
+
+/// 抓取桩：固定可解析产物；网络行为归 MetadataFetcherTests。
+private struct StubMCPFetcher: MetadataFetching {
+    func fetch(_ url: URL) async throws -> FetchedMetadata {
+        FetchedMetadata(
+            title: "Ghostty",
+            siteName: url.host,
+            faviconData: nil,
+            description: "GPU 终端"
+        )
+    }
+}

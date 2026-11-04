@@ -1,0 +1,18 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-capture-core",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/Capture/CaptureTypeInference.swift" },
+    { "path": "Curator/Capture/MetadataFetcher.swift" },
+    { "path": "Curator/Capture/CapturePayload.swift" },
+    { "path": "Curator/Capture/CaptureService.swift" },
+    { "path": "CuratorTests/CaptureTypeInferenceTests.swift" },
+    { "path": "CuratorTests/MetadataFetcherTests.swift" },
+    { "path": "CuratorTests/CapturePortTests.swift" },
+    { "path": "CuratorTests/CaptureServiceTests.swift" },
+    { "path": "Curator/Ports/LibraryCorePort.swift" },
+    { "path": "CuratorTests/LibraryCorePortTests.swift" },
+    { "path": "Curator.xcodeproj/" }
+  ]
+}
