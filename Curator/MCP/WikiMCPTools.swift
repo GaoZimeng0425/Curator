@@ -27,6 +27,7 @@ enum WikiMCPTools {
         case "update": return update(arguments, in: library)
         case "move": return move(arguments, in: library)
         case "propose_move": return proposeMove(arguments, in: library)
+        case "about": return about(arguments, in: library)
         case "delete": return delete(arguments, in: library)
         default:
             return ("unknown tool: \(name)", true)
@@ -271,6 +272,12 @@ enum WikiMCPTools {
             }
         }
         return parts.joined(separator: "/")
+    }
+
+    // MARK: about（整理手册，任何 MCP 对端可读）
+
+    private static func about(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        ("```markdown\n" + AgentManual.aboutMarkdown + "\n```\n_当前资料库根：`\(library.root.path)`_", false)
     }
 
     // MARK: move

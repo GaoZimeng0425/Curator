@@ -98,6 +98,7 @@
 		E02FBDD797A4764B3DF99ED0 /* CuratorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7041B9D2F1723FC2DFB159 /* CuratorApp.swift */; };
 		E120901263CB9A4060C64698 /* WikiMCPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139D63E730F9F8BEC2DB9866 /* WikiMCPServer.swift */; };
 		E3F48A1784D1BD679E08463B /* ToastCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B66E0E33F7DACDFD3CDF438 /* ToastCenter.swift */; };
+		E446DCF3A83C4A7B2B4EBCCE /* AgentManual.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BCEBB66E02CC7760DC5EB2F /* AgentManual.swift */; };
 		E51FD9D899FE476A7AB4EFCE /* ShareFailureReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ECE5AAC4044ED6DA6B60984 /* ShareFailureReason.swift */; };
 		E60AEC86093BFDDD4D5A0CFD /* ImageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3A42686DF6C1D8E91E6058 /* ImageStore.swift */; };
 		E70306EDE834F0D1CFE31556 /* Project.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2F34126692AA9E9F643066 /* Project.swift */; };
@@ -202,6 +203,7 @@
 		75F421E2AF59870F9BF29E99 /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
 		77328B0A918DE54A21A80CA8 /* SiteLogoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteLogoView.swift; sourceTree = "<group>"; };
 		77C48989754A024B7F227C7D /* UserStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserStateStore.swift; sourceTree = "<group>"; };
+		7BCEBB66E02CC7760DC5EB2F /* AgentManual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentManual.swift; sourceTree = "<group>"; };
 		7C1174BA8AA18D006819A96D /* PendingProposalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingProposalStore.swift; sourceTree = "<group>"; };
 		7ECE5AAC4044ED6DA6B60984 /* ShareFailureReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFailureReason.swift; sourceTree = "<group>"; };
 		814DE413C3628136314AFDDF /* ItemDraftSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDraftSource.swift; sourceTree = "<group>"; };
@@ -513,6 +515,7 @@
 		DA4E24BF92F7C3DCE3E0C208 /* MCP */ = {
 			isa = PBXGroup;
 			children = (
+				7BCEBB66E02CC7760DC5EB2F /* AgentManual.swift */,
 				139D63E730F9F8BEC2DB9866 /* WikiMCPServer.swift */,
 				1F77B1423D9E8F4CBFDD312B /* WikiMCPToolDefinitions.swift */,
 				B4532411C89A01F199730AF8 /* WikiMCPTools.swift */,
@@ -671,6 +674,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E446DCF3A83C4A7B2B4EBCCE /* AgentManual.swift in Sources */,
 				33626C4C0D0A1B1C36CF1339 /* AppModel.swift in Sources */,
 				F5A95BF6C18AF1034EFF4CBA /* CapturePayload.swift in Sources */,
 				B91F6488C05ECB5E2234C8D5 /* CaptureServer.swift in Sources */,

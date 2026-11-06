@@ -104,10 +104,10 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertEqual(error?["code"] as? Int, -32602)
     }
 
-    func testToolsListIsDeterministicNineTools() async {
+    func testToolsListIsDeterministicTenTools() async {
         let legacy = await rpc("tools/list", id: 11)
         let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
-        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move"])
+        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move", "about"])
         let modern = await rpc("tools/list", params: modernMeta(), id: 12)
         XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
     }
@@ -130,7 +130,7 @@ final class WikiMCPServerTests: XCTestCase {
         let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
         let list = await rpc("tools/list", params: sessionOnly, id: 33)
         XCTAssertNil(list["error"])
-        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 9)
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 10)
 
         let call = await rpc("tools/call", params: [
             "name": "tree",
@@ -244,6 +244,17 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertTrue(toolText(tree).contains("待整理） — 2 条"))
     }
 
+    // MARK: about 契约
+
+    func testAboutReturnsManual() async {
+        let response = await tool("about", [:])
+        XCTAssertNil(response["error"])
+        let text = resultDict(response)["content"] as? [[String: Any]]
+        let body = (text?.first?["text"] as? String) ?? ""
+        XCTAssertTrue(body.contains("整理手册"), "about 必须返回完整手册")
+        XCTAssertTrue(body.contains("propose_move"), "about 必须点明拿不准→propose_move")
+    }
+
     // MARK: 辅助
 
     private func firstHexId(in text: String) -> String? {
@@ -263,3 +274,4 @@ private struct StubMCPFetcher: MetadataFetching {
         )
     }
 }
+

@@ -7,7 +7,7 @@ enum WikiMCPToolDefinitions {
     static let definitions: [[String: Any]] = [
         searchDefinition, treeDefinition, listInboxDefinition, getDefinition,
         createDefinition, updateDefinition, moveDefinition, deleteDefinition,
-        proposeMoveDefinition,
+        proposeMoveDefinition, aboutDefinition,
     ]
 
     private static let searchDefinition: [String: Any] = [
@@ -33,7 +33,7 @@ enum WikiMCPToolDefinitions {
     private static let listInboxDefinition: [String: Any] = [
         "name": "list_inbox",
         "title": "待整理列表",
-        "description": "列出全部未归位（_inbox/）的条目：id、标题、链接。归位前先看这份清单。",
+        "description": "列出全部未归位（_inbox/）的条目：id、标题、链接。归位前先看这份清单。" + AgentHints.organizeRule,
         "inputSchema": objectSchema(properties: [:], required: []),
     ]
 
@@ -100,7 +100,7 @@ enum WikiMCPToolDefinitions {
     private static let proposeMoveDefinition: [String: Any] = [
         "name": "propose_move",
         "title": "建议归位（不动文件）",
-        "description": "整理未分类时不要直接 move 拿不准的条目——用它提交建议：id + dest_dir（相对资料库根，可建目录）+ 一句话理由。高置信条目可以直接 move；拿不准的提案等人拍板（app 侧栏「待确认」逐条采纳/否决）。采纳 = 实施真 move。",
+        "description": "整理未分类时不要直接 move 拿不准的条目——用它提交建议：id + dest_dir（相对资料库根，可建目录）+ 一句话理由。高置信条目可以直接 move；拿不准的提案等人拍板（app 侧栏「待确认」逐条采纳/否决）。采纳 = 实施真 move。" + AgentHints.organizeRule,
         "inputSchema": objectSchema(
             properties: [
                 "id": ["type": "string", "description": "条目 id，如 a1b2c3d4"],
@@ -109,6 +109,13 @@ enum WikiMCPToolDefinitions {
             ],
             required: ["id", "dest_dir", "reason"]
         ),
+    ]
+
+    private static let aboutDefinition: [String: Any] = [
+        "name": "about",
+        "title": "整理手册（先读这个）",
+        "description": "Curator 的基本使用约定与完整整理流程（任何 agent 接入后应先读）：list_inbox → get(id) → move(高置信)/propose_move(拿不准)。返回 Markdown。\n" + AgentHints.organizeRule,
+        "inputSchema": objectSchema(properties: [:], required: []),
     ]
 
     private static let deleteDefinition: [String: Any] = [
