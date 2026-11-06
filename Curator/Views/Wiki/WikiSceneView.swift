@@ -38,6 +38,10 @@ struct WikiSceneView: View {
         }
         .toolbar {
             ToolbarItemGroup {
+                CuratorMark()
+                    .frame(width: 15, height: 12)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("wiki-curator-mark")
                 Button {
                     openQuickCapture()
                 } label: {
