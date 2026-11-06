@@ -1,6 +1,7 @@
 import Foundation
 
 // MARK: - 链接识别（手录/剪贴板的统一入口）
+
 //
 // 规则：
 // 1. 已是 http(s) URL → 原样；
@@ -15,7 +16,8 @@ nonisolated enum URLFixup {
 
         if let url = URL(string: trimmed),
            let scheme = url.scheme?.lowercased(),
-           scheme == "http" || scheme == "https" {
+           scheme == "http" || scheme == "https"
+        {
             return url
         }
 

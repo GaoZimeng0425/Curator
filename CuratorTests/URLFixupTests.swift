@@ -1,7 +1,8 @@
-import XCTest
 @testable import Curator
+import XCTest
 
 // MARK: - URLFixup 契约：http(s) 原样、裸域名补 https、其余按名称手录
+
 //
 // 误判优于静默丢弃，但显式覆盖边界：路径/查询/锚点、多级子域、IP 不补。
 

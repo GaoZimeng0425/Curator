@@ -49,7 +49,7 @@ extension CaptureError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidImage: "图片不可读或已损坏"
-        case .internalFailure(let detail): "内部错误：\(detail)"
+        case let .internalFailure(detail): "内部错误：\(detail)"
         case .pageNotFound: "页面不存在（404/410），链接已死——未收录"
         }
     }

@@ -25,7 +25,7 @@ struct MarkdownBodyView: View {
             Text(MarkdownBlockParser.inline(text))
                 .font(level <= 1 ? .title3.bold() : (level == 2 ? .headline : .subheadline.bold()))
                 .textSelection(.enabled)
-        case .paragraph(let text):
+        case let .paragraph(text):
             Text(MarkdownBlockParser.inline(text))
                 .font(.callout)
                 .textSelection(.enabled)
@@ -60,7 +60,7 @@ struct MarkdownBodyView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
                 .background(.quinary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        case .quote(let text):
+        case let .quote(text):
             Text(MarkdownBlockParser.inline(text))
                 .font(.callout)
                 .foregroundStyle(.secondary)

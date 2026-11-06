@@ -88,7 +88,7 @@ struct WikiQuickCaptureView: View {
             defer { isSubmitting = false }
             do {
                 let resolvedURL = URLFixup.httpsURL(from: value)
-                let payload: CapturePayload = if let resolvedURL {
+                let payload = if let resolvedURL {
                     CapturePayload(source: .url, value: resolvedURL.absoluteString)
                 } else {
                     CapturePayload(source: .name, value: value)

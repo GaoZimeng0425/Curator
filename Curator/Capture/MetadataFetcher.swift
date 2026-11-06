@@ -103,7 +103,8 @@ final class MetadataFetcher: MetadataFetching {
     /// API 不可用（限流/网络/形状不对）回落通用 HTML 路径——行为不劣于既有口径。
     func fetch(_ url: URL) async throws -> FetchedMetadata {
         if let repo = GitHubRepoDetection.repoRef(from: url),
-           let metadata = try? await fetchGitHubRepo(repo, page: url) {
+           let metadata = try? await fetchGitHubRepo(repo, page: url)
+        {
             return metadata
         }
         return try await fetchGeneric(url)
@@ -285,7 +286,7 @@ nonisolated enum GitHubRepoDetection {
         "about", "apps", "business", "codespaces", "collections", "enterprise", "events",
         "explore", "features", "gist", "issues", "login", "marketplace", "new", "nonprofit",
         "notifications", "open-source", "orgs", "pricing", "pulls", "readme", "security",
-        "settings", "sponsors", "signup", "site", "sso", "topics", "watch"
+        "settings", "sponsors", "signup", "site", "sso", "topics", "watch",
     ]
 
     static func repoRef(from url: URL) -> RepoRef? {
@@ -298,7 +299,9 @@ nonisolated enum GitHubRepoDetection {
         let owner = segments[0].lowercased()
         guard !nonRepoFirstSegments.contains(owner) else { return nil }
         var repo = segments[1]
-        if repo.hasSuffix(".git") { repo.removeLast(4) }
+        if repo.hasSuffix(".git") {
+            repo.removeLast(4)
+        }
         guard !owner.isEmpty, !repo.isEmpty else { return nil }
         return RepoRef(owner: owner, repo: repo)
     }
