@@ -274,4 +274,3 @@ private struct StubMCPFetcher: MetadataFetching {
         )
     }
 }
-
