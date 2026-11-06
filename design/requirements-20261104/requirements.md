@@ -1,5 +1,7 @@
 # Curator 产品需求定稿 v1(2026-11-04)
 
+> **已作废(2026-11-05)——被 `design/requirements-20261105/requirements.md`(v7)取代;frontmatter 规范/导出映射/MCP 8 工具/验收项已被 v7 吸收;「方向整体改写」中砍掉体验轴的部分被 v7 推翻;原文保留作追溯。**
+
 > 取代 DESIGN.md v6(「管制台」)与裸骨架决议——方向整体改写。
 > 依据:`requirements-gap-draft.md`(体感调查)+ 2026-11-04 两轮裁决访谈。
 > 一句话:**Curator 是个人藏品的 LLM-Wiki——一键收进 markdown 文件树,外部 agent 经 MCP 精准查询与整理;应用内不内置 AI。**

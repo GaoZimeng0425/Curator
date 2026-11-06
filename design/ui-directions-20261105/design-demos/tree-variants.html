@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Curator · 目录树组件 · 四种形态</title>
+<style>
+  :root {
+    --bg: #0c0d10; --panel: #14151a; --raised: #1e1f24; --content: #101114;
+    --line: rgba(255,255,255,.055); --line2: rgba(255,255,255,.1);
+    --ink: #d6d8de; --ink2: #a6aab4; --secondary: #7c808b;
+    --amber: #e0b34f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: radial-gradient(140% 140% at 25% 0%, #14161c 0%, #0c0d10 55%);
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    color: var(--ink);
+    padding: 26px 28px; min-height: 100vh; display: flex; gap: 18px;
+    align-items: flex-start; justify-content: center;
+  }
+  .panel { width: 300px; background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 12px; }
+  .ph { font-size: 11px; letter-spacing: .08em; color: var(--amber); font-weight: 700; margin: 2px 2px 2px; }
+  .psub { font-size: 10px; color: var(--secondary); margin: 0 2px 10px; line-height: 1.4; }
+
+  /* 通用行 */
+  .row { display: flex; align-items: center; gap: 7px; height: 27px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--ink2); cursor: pointer; user-select: none; }
+  .row:hover { background: rgba(255,255,255,.04); }
+  .row .n { margin-left: auto; font-family: "SF Mono", Menlo, monospace; font-size: 11px; color: var(--secondary); }
+  .row.parent { font-weight: 600; color: var(--ink); }
+  .kids { overflow: hidden; }
+  .kids.closed { display: none; }
+  .library { font-size: 11px; font-weight: 600; color: var(--secondary); padding: 2px 8px 6px; }
+
+  /* ——— V1 Bear 安静缩进 ——— */
+  .v1 .row.child { padding-left: 26px; }
+  .v1 .row.parent .tw { width: 12px; text-align: center; color: var(--secondary); font-size: 11px; }
+
+  /* ——— V2 guide 竖线 ——— */
+  .v2 .branch { position: relative; }
+  .v2 .branch::before {
+    content: ""; position: absolute; left: 17px; top: 27px; bottom: 2px;
+    width: 1px; background: rgba(255,255,255,.09);
+  }
+  .v2 .row.child { padding-left: 32px; }
+  .v2 .row.parent { }
+
+  /* ——— V3 Things 卡片分组 ——— */
+  .v3 .card { background: var(--raised); border: 1px solid var(--line2); border-radius: 10px; padding: 6px; margin-bottom: 8px; }
+  .v3 .card.sel { border-color: rgba(224,179,79,.35); }
+  .v3 .card-hd { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 6px; }
+  .v3 .card-hd:hover { background: rgba(255,255,255,.04); }
+  .v3 .card-hd .n { margin-left: auto; font-family: "SF Mono", Menlo, monospace; font-size: 11px; color: var(--secondary); }
+  .v3 .kids .row.child { height: 24px; padding-left: 22px; font-size: 12px; }
+
+  /* ——— V4 混搭：更淡 guide + 更小缩进 ——— */
+  .v4 .branch { position: relative; }
+  .v4 .branch::before {
+    content: ""; position: absolute; left: 14px; top: 26px; bottom: 2px;
+    width: 1px; background: rgba(255,255,255,.045);
+  }
+  .v4 .row.child { padding-left: 26px; height: 25px; font-size: 12px; }
+  .v4 .row.parent { font-weight: 600; }
+
+  .legend { font-size: 10px; color: var(--secondary); border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<!-- V1 -->
+<div class="panel v1">
+  <div class="ph">V1 · Bear 超安静缩进</div>
+  <div class="psub">仅缩进 + 行点折叠；无 glyph、无竖线、无卡片</div>
+  <div class="library">资料库</div>
+  <div class="row">全部<span class="n">762</span></div>
+  <div class="row">星标<span class="n">0</span></div>
+  <div class="row">待整理<span class="n">3</span></div>
+  <div class="library" style="margin-top:8px">目录</div>
+  <div class="row">安全隐私<span class="n">80</span></div>
+  <div class="row parent" data-t="v1a">开发<span class="n">153</span></div>
+  <div class="kids" id="v1a">
+    <div class="row child">swift<span class="n">58</span></div>
+    <div class="row child">数据库<span class="n">21</span></div>
+    <div class="row child">基础设施<span class="n">29</span></div>
+  </div>
+  <div class="row parent" data-t="v1b">应用<span class="n">185</span></div>
+  <div class="kids" id="v1b">
+    <div class="row child">Android<span class="n">51</span></div>
+    <div class="row child">macOS<span class="n">134</span></div>
+  </div>
+  <div class="row">影音 · 游戏 · 阅读写作<span class="n">51</span></div>
+  <div class="row parent" data-t="v1c">AI<span class="n">290</span></div>
+  <div class="kids" id="v1c"><div class="row child">Agent<span class="n">130</span></div></div>
+  <div class="legend">计数右对齐 · 父行＝折叠开关 · 选中＝淡琥珀满行（与全选中统一）</div>
+</div>
+
+<!-- V2 -->
+<div class="panel v2">
+  <div class="ph">V2 · 1px 缩进竖 guide 线</div>
+  <div class="psub">竖线从父行串起子行（VS Code 大纲观感），行点折叠，无 glyph</div>
+  <div class="library">资料库</div>
+  <div class="row">全部<span class="n">762</span></div>
+  <div class="row">星标<span class="n">0</span></div>
+  <div class="row">待整理<span class="n">3</span></div>
+  <div class="library" style="margin-top:8px">目录</div>
+  <div class="row">安全隐私<span class="n">80</span></div>
+  <div class="branch">
+    <div class="row parent" data-t="v2a">开发<span class="n">153</span></div>
+    <div class="kids" id="v2a">
+      <div class="row child">swift<span class="n">58</span></div>
+      <div class="row child">数据库<span class="n">21</span></div>
+      <div class="row child">基础设施<span class="n">29</span></div>
+    </div>
+  </div>
+  <div class="branch">
+    <div class="row parent" data-t="v2b">应用<span class="n">185</span></div>
+    <div class="kids" id="v2b">
+      <div class="row child">Android<span class="n">51</span></div>
+      <div class="row child">macOS<span class="n">134</span></div>
+    </div>
+  </div>
+  <div class="row">影音 · 游戏 · 阅读写作<span class="n">51</span></div>
+  <div class="branch">
+    <div class="row parent" data-t="v2c">AI<span class="n">290</span></div>
+    <div class="kids" id="v2c"><div class="row child">Agent<span class="n">130</span></div></div>
+  </div>
+  <div class="legend">竖线仅 ~9% 白 · 选中子行后 guide 线烧入琥珀（可选）</div>
+</div>
+
+<!-- V3 -->
+<div class="panel v3">
+  <div class="ph">V3 · Things 式卡片分组</div>
+  <div class="psub">每组=header 卡片分区；组间 hairline；产品感最强</div>
+  <div class="library">资料库</div>
+  <div class="row">全部<span class="n">762</span></div>
+  <div class="row">星标<span class="n">0</span></div>
+  <div class="row">待整理<span class="n">3</span></div>
+  <div class="library" style="margin-top:8px">目录</div>
+  <div class="card">
+    <div class="card-hd" data-t="v3a">开发<span class="n">153</span></div>
+    <div class="kids" id="v3a">
+      <div class="row child">swift<span class="n">58</span></div>
+      <div class="row child">数据库<span class="n">21</span></div>
+      <div class="row child">基础设施<span class="n">29</span></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-hd" data-t="v3b">应用<span class="n">185</span></div>
+    <div class="kids" id="v3b">
+      <div class="row child">Android<span class="n">51</span></div>
+      <div class="row child">macOS<span class="n">134</span></div>
+    </div>
+  </div>
+  <div class="row">影音 · 游戏 · 阅读写作<span class="n">51</span></div>
+  <div class="card">
+    <div class="card-hd" data-t="v3c">AI<span class="n">290</span></div>
+    <div class="kids" id="v3c"><div class="row child">Agent<span class="n">130</span></div></div>
+  </div>
+  <div class="legend">卡片高度随子项收放 · 可选中单张目录卡过滤</div>
+</div>
+
+<!-- V4 -->
+<div class="panel v4">
+  <div class="ph">V4 · 混搭（淡 guide + 小缩进）</div>
+  <div class="psub">V2 的线调到 4.5% 白、子行缩进 12pt、行高 25——更安静的结构化</div>
+  <div class="library">资料库</div>
+  <div class="row">全部<span class="n">762</span></div>
+  <div class="row">星标<span class="n">0</span></div>
+  <div class="row">待整理<span class="n">3</span></div>
+  <div class="library" style="margin-top:8px">目录</div>
+  <div class="row">安全隐私<span class="n">80</span></div>
+  <div class="branch">
+    <div class="row parent" data-t="v4a">开发<span class="n">153</span></div>
+    <div class="kids" id="v4a">
+      <div class="row child">swift<span class="n">58</span></div>
+      <div class="row child">数据库<span class="n">21</span></div>
+      <div class="row child">基础设施<span class="n">29</span></div>
+    </div>
+  </div>
+  <div class="branch">
+    <div class="row parent" data-t="v4b">应用<span class="n">185</span></div>
+    <div class="kids" id="v4b">
+      <div class="row child">Android<span class="n">51</span></div>
+      <div class="row child">macOS<span class="n">134</span></div>
+    </div>
+  </div>
+  <div class="row">影音 · 游戏 · 阅读写作<span class="n">51</span></div>
+  <div class="branch">
+    <div class="row parent" data-t="v4c">AI<span class="n">290</span></div>
+    <div class="kids" id="v4c"><div class="row child">Agent<span class="n">130</span></div></div>
+  </div>
+  <div class="legend">Bear 的安静 + VS Code 的结构，一条几乎看不见的线</div>
+</div>
+
+<script>
+  document.querySelectorAll('[data-t]').forEach(el => {
+    el.addEventListener('click', () => {
+      const kids = document.getElementById(el.dataset.t);
+      if (kids) kids.classList.toggle('closed');
+    });
+  });
+</script>
+</body>
+</html>
