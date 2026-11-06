@@ -26,6 +26,7 @@ enum WikiMCPTools {
         case "create": return await create(arguments, library: library, capture: capture)
         case "update": return update(arguments, in: library)
         case "move": return move(arguments, in: library)
+        case "propose_move": return proposeMove(arguments, in: library)
         case "delete": return delete(arguments, in: library)
         default:
             return ("unknown tool: \(name)", true)
@@ -201,6 +202,18 @@ enum WikiMCPTools {
             item.starred = starred
             changed.append("starred")
         }
+        if args.keys.contains("status") {
+            let raw = (args["status"] as? String)?.nonEmpty
+            if let raw {
+                guard let parsed = ItemStatus(rawValue: raw) else {
+                    return ("invalid_status: status 只能是 wants / tried / using / abandoned（传空串清除，收到「\(raw)」）", true)
+                }
+                item.status = parsed
+            } else {
+                item.status = nil
+            }
+            changed.append("status")
+        }
         if args.keys.contains("note") {
             item.note = (args["note"] as? String) ?? ""
             changed.append("note")
@@ -210,7 +223,7 @@ enum WikiMCPTools {
             changed.append("url")
         }
         guard !changed.isEmpty else {
-            return ("invalid_params: 未提供任何可更新字段（title/description/tags/starred/note/url）", true)
+            return ("invalid_params: 未提供任何可更新字段（title/description/tags/starred/note/url/status）", true)
         }
         do {
             _ = try library.update(item)
@@ -219,6 +232,45 @@ enum WikiMCPTools {
         } catch {
             return ("io_error: 保存失败 — \(error)", true)
         }
+    }
+
+    // MARK: propose_move（建议归位，不动文件）
+
+    private static func proposeMove(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        guard let rawId = args["id"] as? String else {
+            return ("invalid_params: 缺少 id", true)
+        }
+        guard let id = normalizeId(rawId) else {
+            return ("invalid_id: id 应为 8 位小写 hex，如 a1b2c3d4（收到「\(rawId)」）", true)
+        }
+        guard library.item(id: id) != nil else {
+            return ("not_found: 未找到 id 为 \(id) 的条目", true)
+        }
+        guard let dest = (args["dest_dir"] as? String)?.nonEmpty,
+              let reason = (args["reason"] as? String)?.nonEmpty
+        else {
+            return ("invalid_params: propose_move 需要 dest_dir（建议目录）和 reason（一句话理由）", true)
+        }
+        let safeDest = sanitizeProposedDir(dest)
+        do {
+            try PendingProposalStore.shared.add(id: id, destDir: safeDest, reason: reason)
+            let count = PendingProposalStore.shared.load().count
+            return ("已提交建议 `\(id)` → `\(safeDest)`（待确认 \(count) 条，等人拍板——app 里逐条采纳/否决）", false)
+        } catch {
+            return ("io_error: 无法提交建议 — \(error)", true)
+        }
+    }
+
+    /// 与 FileStore.sanitizedDir 同语义的最小化版：去根斜杠、.、．．、空段
+    private static func sanitizeProposedDir(_ raw: String) -> String {
+        var parts: [String] = []
+        for component in raw.split(separator: "/").map(String.init) {
+            switch component {
+            case "", ".", "..": continue
+            default: parts.append(component)
+            }
+        }
+        return parts.joined(separator: "/")
     }
 
     // MARK: move

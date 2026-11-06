@@ -30,6 +30,9 @@ nonisolated enum FrontmatterCodec {
         lines.append("type: \(item.type.rawValue)")
         lines.append("tags: \(yamlFlowList(item.tags))")
         lines.append("starred: \(item.starred ? "true" : "false")")
+        if let status = item.status {
+            lines.append("status: \(status.rawValue)")
+        }
         lines.append("created: \(makeISO8601().string(from: item.created))")
         lines.append("source: \(item.source.rawValue)")
         if let description = item.description, !description.isEmpty {
@@ -69,13 +72,25 @@ nonisolated enum FrontmatterCodec {
             body.removeFirst()
         }
 
+        var statusExtra: FrontmatterExtra?
+        let parsedStatus: ItemStatus? = {
+            let records = splitTopLevel(frontmatterText)
+            guard let field = records.first(where: { $0.key == "status" }),
+                  let raw = scalar(field) else { return nil }
+            let parsed = ItemStatus(rawValue: raw)
+            if parsed == nil {
+                statusExtra = FrontmatterExtra(lines: field.rawLines)
+            }
+            return parsed
+        }()
         let records = splitTopLevel(frontmatterText)
         // 已知键入 values（重复键打入 extra 不猜）；未知键全部原样进 extra，保持原文相对顺序
         let knownOrder = [
-            "id", "title", "url", "site", "type", "tags", "starred", "created",
+            "id", "title", "url", "site", "type", "tags", "starred", "status", "created",
             "source", "description", "image", "combo", "note",
         ]
-        let knownSet = Set(knownOrder)
+        var knownSet = Set(knownOrder)
+        knownSet.insert("status")
         var values: [String: ParsedField] = [:]
         var extras: [FrontmatterExtra] = []
         for record in records {
@@ -109,6 +124,9 @@ nonisolated enum FrontmatterCodec {
             throw CodecError.invalidValue(key: "source", detail: sourceRaw)
         }
 
+        if let statusExtra {
+            extras.append(statusExtra)
+        }
         return WikiItem(
             id: id,
             title: title,
@@ -123,6 +141,7 @@ nonisolated enum FrontmatterCodec {
             image: values["image"].flatMap(nonEmptyScalar),
             combo: values["combo"].map(list) ?? [],
             note: values["note"].map(literalOrScalar) ?? "",
+            status: parsedStatus,
             body: body,
             path: path,
             extra: extras

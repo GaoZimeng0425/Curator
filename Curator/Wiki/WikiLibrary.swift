@@ -19,6 +19,12 @@ final class WikiLibrary {
     private(set) var failures: [(path: String, reason: String)] = []
     /// 首次扫描是否已完成（驱动列表 loading 态；空态只在 loaded 后呈现）。
     private(set) var hasLoaded = false
+    /// 数据版本：items 每次被真正改写 +1，用于视图层/查询层 memo 判失效
+    private var version: UInt64 = 0
+    /// 文件树 stat 指纹（路径+mtime+size）；无变化时整跳 refresh 的解析
+    private var fingerprint: [DirectoryFingerprint.Key]?
+    /// agent 提交的建议归位（待确认清单）；refresh() 时从磁盘拉齐
+    private(set) var pendingProposals: [Proposal] = []
 
     var scope: WikiQuery.Scope = .all
     var query: String = ""
@@ -45,10 +51,21 @@ final class WikiLibrary {
     // MARK: 读
 
     func refresh() {
+        let loaded = PendingProposalStore.shared.load()
+        if loaded != pendingProposals {
+            pendingProposals = loaded
+        }
+        // stat-only 指纹：无文件变化整跳——否则每 2s 全量解析 761 个 md，点击被它堵住
+        let fp = DirectoryFingerprint.capture(root: root)
+        if fp == fingerprint, hasLoaded {
+            return
+        }
+        fingerprint = fp
         let result = fileStore.scan()
         // 内容无变化不替换 items——避免每个轮询周期都触发 NSTableView 全量重载（重入警告/性能）
         if result.items != items {
             items = result.items
+            version &+= 1
         }
         failures = result.failures
         hasLoaded = true
@@ -82,16 +99,58 @@ final class WikiLibrary {
     }
 
     var filtered: [WikiItem] {
-        WikiQuery.filtered(items, scope: scope, query: query)
+        let key = "\(scope)|\(query)"
+        if filteredMemoVersion == version, filteredMemoKey == key {
+            return filteredMemo
+        }
+        let computed = WikiQuery.filtered(items, scope: scope, query: query)
+        filteredMemo = computed
+        filteredMemoKey = key
+        filteredMemoVersion = version
+        return computed
+    }
+
+    private var filteredMemoVersion: UInt64?
+    private var filteredMemoKey: String = ""
+    private var filteredMemo: [WikiItem] = []
+
+    /// 键盘 ↑↓ 导航：选中项在当前过滤结果内移动 offset 步（越界钳制）
+    func moveSelection(by offset: Int) {
+        let list = filtered
+        guard !list.isEmpty else {
+            selectedID = nil
+            return
+        }
+        let current = selectedID.flatMap { id in list.firstIndex { $0.id == id } }
+        let newIndex: Int = if let current {
+            min(max(current + offset, 0), list.count - 1)
+        } else {
+            offset >= 0 ? 0 : list.count - 1
+        }
+        selectedID = list[newIndex].id
     }
 
     var tree: [WikiTree.Node] {
-        WikiTree.build(from: items)
+        if treeMemoVersion != version {
+            treeMemo = WikiTree.build(from: items)
+            treeMemoVersion = version
+        }
+        return treeMemo
     }
 
+    private var treeMemoVersion: UInt64?
+    private var treeMemo: [WikiTree.Node] = []
+
     var topTags: [(tag: String, count: Int)] {
-        WikiQuery.topTags(items, limit: 12)
+        if topTagsMemoVersion != version {
+            topTagsMemo = WikiQuery.topTags(items, limit: 12)
+            topTagsMemoVersion = version
+        }
+        return topTagsMemo
     }
+
+    private var topTagsMemoVersion: UInt64?
+    private var topTagsMemo: [(tag: String, count: Int)] = []
 
     var allTagCounts: [(tag: String, count: Int)] {
         WikiQuery.tagCounts(items)
@@ -115,6 +174,7 @@ final class WikiLibrary {
     func create(_ draft: WikiItem, preferredDirectory dir: String? = "_inbox") throws -> WikiItem {
         let saved = try fileStore.create(draft, preferredDirectory: dir)
         items.insert(saved, at: 0)
+        version &+= 1
         return saved
     }
 
@@ -123,6 +183,7 @@ final class WikiLibrary {
         let saved = try fileStore.update(item)
         if let index = items.firstIndex(where: { $0.id == saved.id }) {
             items[index] = saved
+            version &+= 1
         }
         return saved
     }
@@ -139,6 +200,7 @@ final class WikiLibrary {
     func move(id: String, toDirectory dir: String) throws -> WikiItem {
         guard let item = item(id: id) else { throw FileStoreError.notFound(id) }
         let moved = try fileStore.move(item, toDirectory: dir)
+        version &+= 1
         refresh()
         return moved
     }
@@ -151,6 +213,7 @@ final class WikiLibrary {
             selectedID = nil
         }
         items.removeAll { $0.id == id }
+        version &+= 1
     }
 
     /// 文本类字段整体替换（失焦自动保存走这条）。
@@ -182,6 +245,41 @@ final class WikiLibrary {
         if let starred {
             item.starred = starred
         }
+        return try update(item)
+    }
+
+    /// 采纳一条建议：真 move + 从待确认移除
+    func adoptProposal(_ proposal: Proposal) throws -> WikiItem {
+        let moved = try move(id: proposal.id, toDirectory: proposal.destDir)
+        try? PendingProposalStore.shared.remove(id: proposal.id)
+        pendingProposals.removeAll { $0.id == proposal.id }
+        return moved
+    }
+
+    /// 否决一条建议：只从待确认移除，不动文件
+    func rejectProposal(_ proposal: Proposal) {
+        try? PendingProposalStore.shared.remove(id: proposal.id)
+        pendingProposals.removeAll { $0.id == proposal.id }
+    }
+
+    /// 采纳全部建议；返回 (成功数, 失败数)
+    func adoptAllProposals() -> (applied: Int, failed: Int) {
+        var ok = 0, bad = 0
+        for proposal in pendingProposals {
+            do {
+                _ = try adoptProposal(proposal)
+                ok += 1
+            } catch {
+                bad += 1
+            }
+        }
+        return (ok, bad)
+    }
+
+    /// 状态四段（详情分段设置；nil = 清除）
+    func setStatus(id: String, status: ItemStatus?) throws -> WikiItem {
+        guard var item = item(id: id) else { throw FileStoreError.notFound(id) }
+        item.status = status
         return try update(item)
     }
 

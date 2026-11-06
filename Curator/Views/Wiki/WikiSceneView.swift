@@ -12,10 +12,23 @@ struct WikiSceneView: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(ToastCenter.self) private var toast
     @Environment(\.linkOpener) private var linkOpener
+    @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
 
     @FocusState private var searchFocused: Bool
 
+    private var density: Design.Density {
+        Design.Density.resolve(densityRaw)
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            mainSplit
+            StatusBarView()
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var mainSplit: some View {
         NavigationSplitView {
             WikiSidebarView()
         } content: {
@@ -58,6 +71,7 @@ struct WikiSceneView: View {
         }
         .animation(.easeOut(duration: 0.2), value: toast.message)
         .background(SceneKeyboardShortcuts(searchFocused: $searchFocused))
+        .environment(\.designDensity, density)
         .task {
             // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新
             try? await Task.sleep(for: .milliseconds(150))
@@ -114,6 +128,7 @@ private struct SceneKeyboardShortcuts: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(\.linkOpener) private var linkOpener
     @FocusState.Binding var searchFocused: Bool
+    @State private var monitor: Any?
 
     var body: some View {
         Group {
@@ -128,6 +143,35 @@ private struct SceneKeyboardShortcuts: View {
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
+        .onAppear { installKeyMonitor() }
+        .onDisappear { removeKeyMonitor() }
+    }
+
+    private func installKeyMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if searchFocused {
+                return event
+            }
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return event }
+            switch event.charactersIgnoringModifiers {
+            case "\u{F700}": // ↑
+                library.moveSelection(by: -1)
+                return nil
+            case "\u{F701}": // ↓
+                library.moveSelection(by: 1)
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
     }
 
     private func catcher(

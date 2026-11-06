@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 
+// MARK: - 状态四段（详情可选分段，R2 裁决；存量 frontmatter 无此键 = 未设置）
+
+nonisolated enum ItemStatus: String, CaseIterable, Codable, Sendable {
+    case wants
+    case tried
+    case using
+    case abandoned
+
+    var title: String {
+        switch self {
+        case .wants: "想试"
+        case .tried: "已装"
+        case .using: "在用"
+        case .abandoned: "放弃"
+        }
+    }
+}
+
 // MARK: - 条目来源（存量归一：report → migration）
 
 nonisolated enum WikiSource: String, Codable, CaseIterable {
@@ -43,6 +61,8 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
     var combo: [String]
     /// 用户笔记（frontmatter literal block），空 = 无。
     var note: String
+    /// 状态四段（详情分段设置；nil = 未设置）。
+    var status: ItemStatus?
     /// 正文 markdown（原样保留，不重写）。
     var body: String
     /// 相对根的路径；写入前为空，加载后填充。
@@ -76,6 +96,7 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         image: String? = nil,
         combo: [String] = [],
         note: String = "",
+        status: ItemStatus? = nil,
         body: String = "",
         path: String = "",
         extra: [FrontmatterExtra] = []
@@ -93,6 +114,7 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         self.image = image
         self.combo = combo
         self.note = note
+        self.status = status
         self.body = body
         self.path = path
         self.extra = extra

@@ -94,7 +94,7 @@ struct WikiDetailView: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        .background(.background)
+        .background(Design.Palette.background)
     }
 
     private func detailHost(for item: WikiItem) -> String? {
@@ -107,17 +107,17 @@ struct WikiDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(item.type.title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .font(Design.Font.monoCaption.weight(.semibold))
+                    .foregroundStyle(Design.Palette.inkSecondary)
+                    .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(.quinary, in: Capsule())
+                    .background(Design.Palette.raised, in: Capsule())
                 Spacer()
                 Button {
                     _ = try? library.toggleStar(id: item.id)
                 } label: {
                     Image(systemName: item.starred ? "star.fill" : "star")
-                        .foregroundStyle(item.starred ? .yellow : .secondary)
+                        .foregroundStyle(item.starred ? Design.Palette.star : Design.Palette.inkTertiary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("wiki-detail-star")
@@ -145,11 +145,10 @@ struct WikiDetailView: View {
                 Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Text((item.path as NSString).deletingLastPathComponent.nonEmpty ?? "资料库根目录")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                BreadcrumbPath(path: (item.path as NSString).deletingLastPathComponent)
                     .help(item.path)
+
+                StatusSegmentRow(item: item)
             }
 
             HStack(spacing: 10) {
@@ -281,7 +280,7 @@ struct WikiDetailView: View {
                 .foregroundStyle(.tertiary)
             content()
                 .padding(8)
-                .background(.quinary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(Design.Palette.panel, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 
@@ -342,5 +341,85 @@ private extension String {
     var nonEmpty: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+// MARK: - 面包屑（mono；每段可点导航到对应目录过滤）
+
+private struct BreadcrumbPath: View {
+    @Environment(WikiLibrary.self) private var library
+    let path: String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            segmentButton("全部", path: nil)
+            ForEach(Array(components.enumerated()), id: \.offset) { index, component in
+                Text("/")
+                    .foregroundStyle(Design.Palette.inkTertiary.opacity(0.6))
+                segmentButton(component, path: components[...index].joined(separator: "/"),
+                              isLast: index == components.count - 1)
+            }
+        }
+        .font(Design.Font.monoCaption)
+        .lineLimit(1)
+    }
+
+    private var components: [String] {
+        path.split(separator: "/").map(String.init)
+    }
+
+    private func segmentButton(_ label: String, path: String?, isLast: Bool = false) -> some View {
+        Button {
+            library.scope = path.map(WikiQuery.Scope.directory) ?? .all
+        } label: {
+            Text(label)
+                .foregroundStyle(isLast ? Design.Palette.accent : Design.Palette.inkSecondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("wiki-breadcrumb-\(label)")
+    }
+}
+
+// MARK: - 状态四段（R2：详情分段；点同段清除）
+
+private struct StatusSegmentRow: View {
+    @Environment(WikiLibrary.self) private var library
+    let item: WikiItem
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(ItemStatus.allCases, id: \.self) { status in
+                Button {
+                    try? library.setStatus(id: item.id, status: item.status == status ? nil : status)
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(tint(for: status))
+                            .frame(width: 6, height: 6)
+                        Text(status.title)
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .background(item.status == status ? tint(for: status).opacity(0.18) : .clear)
+                    .foregroundStyle(item.status == status ? tint(for: status) : Design.Palette.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wiki-status-\(status.rawValue)")
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
+            .stroke(Design.Palette.hairlineStrong, lineWidth: 1))
+        .accessibilityIdentifier("wiki-status-segments")
+    }
+
+    private func tint(for status: ItemStatus) -> SwiftUI.Color {
+        switch status {
+        case .wants: Design.Palette.statusWants
+        case .tried: Design.Palette.statusTried
+        case .using: Design.Palette.statusUsing
+        case .abandoned: Design.Palette.statusAbandoned
+        }
     }
 }

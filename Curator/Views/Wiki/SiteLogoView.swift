@@ -24,11 +24,16 @@ struct SiteLogoView: View {
     private var logo: some View {
         Group {
             if let url = cachedURL, let image = NSImage(contentsOf: url) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                        .fill(Color(red: 0.93, green: 0.93, blue: 0.95))
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.18)
+                        .clipShape(RoundedRectangle(cornerRadius: size * 0.15, style: .continuous))
+                }
+                .frame(width: size, height: size)
             } else {
                 monogram
             }
@@ -47,22 +52,12 @@ struct SiteLogoView: View {
     private var monogram: some View {
         let letter = host?.first.map { String($0).uppercased() } ?? "?"
         return RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-            .fill(Self.color(for: host ?? ""))
+            .fill(Design.Palette.monogramFill)
             .frame(width: size, height: size)
             .overlay(
                 Text(letter)
                     .font(.system(size: size * 0.56, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.secondary)
             )
-    }
-
-    /// host → 稳定色相（同一域名永远同色）
-    static func color(for host: String) -> Color {
-        var hash: UInt64 = 5381
-        for byte in host.lowercased().utf8 {
-            hash = hash &* 33 &+ UInt64(byte)
-        }
-        let hue = Double(hash % 360) / 360.0
-        return Color(hue: hue, saturation: 0.48, brightness: 0.55)
     }
 }

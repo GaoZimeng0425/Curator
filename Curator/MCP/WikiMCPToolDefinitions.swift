@@ -7,6 +7,7 @@ enum WikiMCPToolDefinitions {
     static let definitions: [[String: Any]] = [
         searchDefinition, treeDefinition, listInboxDefinition, getDefinition,
         createDefinition, updateDefinition, moveDefinition, deleteDefinition,
+        proposeMoveDefinition,
     ]
 
     private static let searchDefinition: [String: Any] = [
@@ -67,7 +68,7 @@ enum WikiMCPToolDefinitions {
     private static let updateDefinition: [String: Any] = [
         "name": "update",
         "title": "更新条目",
-        "description": "补丁式更新：只更新提供的字段；tags 整表替换；url 修改不重算 id。不提供的字段保持原值。",
+        "description": "补丁式更新：只更新提供的字段；tags 整表替换；url 修改不重算 id；status 传空串可清除。不提供的字段保持原值。",
         "inputSchema": objectSchema(
             properties: [
                 "id": ["type": "string", "description": "条目 id"],
@@ -75,6 +76,7 @@ enum WikiMCPToolDefinitions {
                 "description": ["type": "string", "description": "传空串可清除描述"],
                 "tags": stringArraySchema("完整标签表（替换，不是追加）"),
                 "starred": ["type": "boolean", "description": "星标/取消星标"],
+                "status": ["type": "string", "description": "状态四段 wants/tried/using/abandoned；传空串清除", "enum": ["wants", "tried", "using", "abandoned", ""]],
                 "note": ["type": "string", "description": "用户笔记（多行；传空串清除）"],
                 "url": ["type": "string", "description": "修正链接；id 不变"],
             ],
@@ -92,6 +94,20 @@ enum WikiMCPToolDefinitions {
                 "dest_dir": ["type": "string", "description": "目标目录，如 「开发/工具」「设计/灵感」，顶层不允许 .."],
             ],
             required: ["id", "dest_dir"]
+        ),
+    ]
+
+    private static let proposeMoveDefinition: [String: Any] = [
+        "name": "propose_move",
+        "title": "建议归位（不动文件）",
+        "description": "整理未分类时不要直接 move 拿不准的条目——用它提交建议：id + dest_dir（相对资料库根，可建目录）+ 一句话理由。高置信条目可以直接 move；拿不准的提案等人拍板（app 侧栏「待确认」逐条采纳/否决）。采纳 = 实施真 move。",
+        "inputSchema": objectSchema(
+            properties: [
+                "id": ["type": "string", "description": "条目 id，如 a1b2c3d4"],
+                "dest_dir": ["type": "string", "description": "建议目录（相对根，如 「开发/数据库」；可含中文）"],
+                "reason": ["type": "string", "description": "一句话理由（人审用）"],
+            ],
+            required: ["id", "dest_dir", "reason"]
         ),
     ]
 

@@ -6,9 +6,31 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(GlobalHotkeyCenter.self) private var hotkeyCenter
+    @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
+
+    private var densityBinding: Binding<Design.Density> {
+        Binding(
+            get: { Design.Density.resolve(densityRaw) },
+            set: { densityRaw = $0.rawValue }
+        )
+    }
 
     var body: some View {
         Form {
+            Section("外观") {
+                LabeledContent("列表密度") {
+                    Picker("列表密度", selection: densityBinding) {
+                        ForEach(Design.Density.allCases, id: \.self) { density in
+                            Text(density.title).tag(density)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 160)
+                    .labelsHidden()
+                    .accessibilityIdentifier("settings-density-picker")
+                }
+            }
+
             Section("资料库") {
                 LabeledContent("目录") {
                     Text(library.root.path)

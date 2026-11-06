@@ -130,3 +130,90 @@ final class WikiFrontmatterCodecTests: XCTestCase {
         XCTAssertEqual(decoded.note, "纯文本一行")
     }
 }
+
+// MARK: - status 四段（R2）
+
+extension WikiFrontmatterCodecTests {
+    func testStatusRoundTrip() throws {
+        let item = WikiItem(
+            id: "a1b2c3d4", title: "Rippled", type: .product, created: Date(timeIntervalSince1970: 1_760_000_000),
+            status: .using
+        )
+        let text = FrontmatterCodec.encode(item)
+        XCTAssertTrue(text.contains("status: using"))
+        let decoded = try FrontmatterCodec.decode(text, path: "开发/数据库/rippled-a1b2c3d4.md")
+        XCTAssertEqual(decoded.status, .using)
+    }
+
+    func testUnknownStatusSurvivesRoundTrip() throws {
+        let raw = """
+        ---
+        id: a1b2c3d4
+        title: Something
+        type: product
+        starred: false
+        status: crystallizing
+        created: 2026-11-05T07:20:11Z
+        source: manual
+        ---
+        body text
+        """
+        let decoded = try FrontmatterCodec.decode(raw, path: "_inbox/x-a1b2c3d4.md")
+        XCTAssertNil(decoded.status) // 未知值容忍为 nil
+        let reEncoded = FrontmatterCodec.encode(decoded)
+        XCTAssertTrue(reEncoded.contains("status: crystallizing"), "未知键原文保留，不丢数据")
+    }
+
+    func testStatusAbsentDecodesAsNil() throws {
+        let item = WikiItem(
+            id: "a1b2c3d4", title: "No Status", type: .article, created: Date(timeIntervalSince1970: 1_760_000_000)
+        )
+        let text = FrontmatterCodec.encode(item)
+        XCTAssertFalse(text.contains("status:"))
+        let decoded = try FrontmatterCodec.decode(text, path: "x/a1b2c3d4.md")
+        XCTAssertNil(decoded.status)
+    }
+}
+
+// MARK: - Proposal 存储（agent 建议归位）
+
+final class PendingProposalStoreTests: XCTestCase {
+    private func fixtureStore() -> (PendingProposalStore, URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "pending-proposals-\\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (PendingProposalStore(fileURL: dir.appending(path: "pending.jsonl")), dir)
+    }
+
+    func testAddAndLoadRoundTrip() throws {
+        let (store, dir) = fixtureStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try store.add(id: "a1b2c3d4", destDir: "开发/数据库", reason: "XRP Ledger 节点")
+        try store.add(id: "e5f6a7b8", destDir: "应用/macOS", reason: "菜单栏工具")
+        let proposals = store.load()
+        XCTAssertEqual(proposals.count, 2)
+        XCTAssertEqual(proposals[0].destDir, "开发/数据库")
+        XCTAssertEqual(proposals[1].reason, "菜单栏工具")
+    }
+
+    func testCorruptLinesAreSkipped() throws {
+        let (store, dir) = fixtureStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let good = #"{"id":"a1b2c3d4","destDir":"开发","reason":"x","proposedAt":"2026-11-05T08:00:00Z"}"#
+        try ("garbage line\n" + good + "\n{broken").write(
+            to: dir.appending(path: "pending.jsonl"), atomically: true, encoding: .utf8
+        )
+        let proposals = store.load()
+        XCTAssertEqual(proposals.count, 1)
+        XCTAssertEqual(proposals[0].id, "a1b2c3d4")
+    }
+
+    func testRemoveDropsMatchingId() throws {
+        let (store, dir) = fixtureStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try store.add(id: "a1b2c3d4", destDir: "开发/数据库", reason: "")
+        try store.add(id: "e5f6a7b8", destDir: "应用/macOS", reason: "")
+        try store.remove(id: "a1b2c3d4")
+        XCTAssertEqual(store.load().map(\.id), ["e5f6a7b8"])
+    }
+}

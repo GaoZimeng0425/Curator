@@ -104,10 +104,10 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertEqual(error?["code"] as? Int, -32602)
     }
 
-    func testToolsListIsDeterministicEightTools() async {
+    func testToolsListIsDeterministicNineTools() async {
         let legacy = await rpc("tools/list", id: 11)
         let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
-        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete"])
+        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move"])
         let modern = await rpc("tools/list", params: modernMeta(), id: 12)
         XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
     }
@@ -130,7 +130,7 @@ final class WikiMCPServerTests: XCTestCase {
         let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
         let list = await rpc("tools/list", params: sessionOnly, id: 33)
         XCTAssertNil(list["error"])
-        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 8)
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 9)
 
         let call = await rpc("tools/call", params: [
             "name": "tree",
