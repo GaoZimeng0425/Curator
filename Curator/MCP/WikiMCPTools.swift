@@ -43,16 +43,21 @@ enum WikiMCPTools {
             return ("invalid_params: query 不能为空", true)
         }
         let limit = min(max(1, (args["limit"] as? Int) ?? 20), 100)
+        let terms = WikiQuery.terms(of: query)
         let hits = WikiQuery.filtered(library.items, scope: .all, query: query).prefix(limit)
         guard !hits.isEmpty else {
             return ("未找到匹配「\(query)」的条目。", false)
         }
-        var lines = ["共 \(hits.count) 条（query: \(query)）："]
+        var lines = ["共 \(hits.count) 条（query: \(query)，多词 AND · 标题100/标签60/链接40/描述30/正文10，分高在前）："]
         for item in hits {
             let summary = item.description?.nonEmpty
                 ?? item.body.split(separator: "\n").first.map(String.init)
                 ?? ""
-            lines.append("- `\(item.id)` · \(item.path) · **\(item.title)** — \(truncate(summary, 80))")
+            let annotation = terms.map { term in
+                "\(term):\(WikiQuery.bestField(item, term: term)?.label ?? "?")"
+            }.joined(separator: " ")
+            let score = WikiQuery.score(item, terms: terms) ?? 0
+            lines.append("- `\(item.id)` · \(item.path) · **\(item.title)** — \(truncate(summary, 80))（\(annotation) · \(score)分）")
         }
         return (lines.joined(separator: "\n"), false)
     }

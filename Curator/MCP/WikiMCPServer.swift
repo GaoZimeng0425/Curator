@@ -4,7 +4,8 @@ import Foundation
 
 //
 // 现代代际（2026-07-28 起）：每请求在 params._meta 里带 protocolVersion +
-// clientCapabilities，server/discover 必实现；结果带 resultType: "complete"。
+// clientCapabilities，server/discover 必实现；结果带 resultType: "complete"；
+// 列表类结果（tools/list）另须带缓存提示 ttlMs + cacheScope，缺则对端整表拒收。
 // 旧代际（2025-11-25 及以前，initialize 握手）：不带 _meta 的请求一律按旧代际服务。
 // 判定规则：initialize → 旧代际；params._meta 存在 → 现代代际（严格校验）；否则 → 旧代际。
 // stdin 每行一条消息；id 原样回显；通知不回。全部响应一行 JSON。
@@ -105,10 +106,7 @@ final class WikiMCPServer {
         case "ping":
             return successResponse(id: id, result: isModern ? ["resultType": "complete"] : [:])
         case "tools/list":
-            return successResponse(
-                id: id,
-                result: isModern ? ["resultType": "complete", "tools": WikiMCPToolDefinitions.definitions, "_meta": serverInfoMeta] : ["tools": WikiMCPToolDefinitions.definitions]
-            )
+            return toolsListResponse(id: id, modern: isModern)
         case "tools/call":
             return await toolsCall(id: id, params: params, modern: isModern)
         case "notifications/initialized", "notifications/cancelled":
@@ -177,6 +175,22 @@ final class WikiMCPServer {
             "capabilities": ["tools": [:]],
             "_meta": serverInfoMeta,
             "instructions": "Curator = 个人藏品库（markdown 文件树）。整理流程：先 list_inbox 看待整理，search/get 读条目，move 归位到目录；create 收录新条目；不确定时先 tree 了解层级；delete 会进废纸篓。",
+            "cacheScope": "public",
+            "ttlMs": 3_600_000,
+        ])
+    }
+
+    /// 现代代际的 tools/list 必带缓存提示：缺 ttlMs / cacheScope 时 ZCode 判
+    /// `Invalid result for tools/list` 整表拒收（2026-11-06 线上实况）。
+    /// 工具表随构建固定、不因调用方而异，与 discover 同取 public / 1h。
+    private func toolsListResponse(id: Any?, modern: Bool) -> String {
+        guard modern else {
+            return successResponse(id: id, result: ["tools": WikiMCPToolDefinitions.definitions])
+        }
+        return successResponse(id: id, result: [
+            "resultType": "complete",
+            "tools": WikiMCPToolDefinitions.definitions,
+            "_meta": serverInfoMeta,
             "cacheScope": "public",
             "ttlMs": 3_600_000,
         ])

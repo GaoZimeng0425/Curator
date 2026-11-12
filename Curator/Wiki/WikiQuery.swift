@@ -22,39 +22,104 @@ nonisolated enum WikiQuery {
         return parent == dir || parent.hasPrefix(dir + "/")
     }
 
-    /// 搜索：小写子串匹配标题/描述/正文/标签/URL。空查询 = 不限。
+    // MARK: 搜索（多词 AND · 字段加权 · 分高在前）
+
+    /// 词命中字段 → 权重与展示名。标题最重（条目本身就是它），正文最轻（README 噪声大头）。
+    enum SearchField: String {
+        case title
+        case tag
+        case url
+        case description
+        case body
+
+        var weight: Int {
+            switch self {
+            case .title: 100
+            case .tag: 60
+            case .url: 40
+            case .description: 30
+            case .body: 10
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .title: "标题"
+            case .tag: "标签"
+            case .url: "链接"
+            case .description: "描述"
+            case .body: "正文"
+            }
+        }
+    }
+
+    /// query 按空白拆词（小写）；整段 CJK 词组仍是一个词=一个子串。
+    static func terms(of query: String) -> [String] {
+        query.lowercased()
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+            .filter { !$0.isEmpty }
+    }
+
+    /// 词在条目里命中的最高权重字段；未命中 = nil。
+    static func bestField(_ item: WikiItem, term: String) -> SearchField? {
+        if item.title.lowercased().contains(term) { return .title }
+        if item.tags.contains(where: { $0.lowercased().contains(term) }) { return .tag }
+        if item.url?.lowercased().contains(term) == true { return .url }
+        if item.description?.lowercased().contains(term) == true { return .description }
+        if item.body.lowercased().contains(term) { return .body }
+        return nil
+    }
+
+    /// 多词 AND 加权总分：每词取最高命中字段计分求和；任一词未命中 → nil。
+    /// 单词即退化为「子串命中 + 字段权重」，与旧口径兼容。
+    static func score(_ item: WikiItem, terms: [String]) -> Int? {
+        guard !terms.isEmpty else { return 0 }
+        var total = 0
+        for term in terms {
+            guard let field = bestField(item, term: term) else { return nil }
+            total += field.weight
+        }
+        return total
+    }
+
+    /// 是否命中（兼容口径）：所有词都命中。
     static func searchMatches(_ item: WikiItem, query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return true }
-        if item.title.lowercased().contains(q) {
-            return true
-        }
-        if item.description?.lowercased().contains(q) == true {
-            return true
-        }
-        if item.body.lowercased().contains(q) {
-            return true
-        }
-        if item.url?.lowercased().contains(q) == true {
-            return true
-        }
-        if item.tags.contains(where: { $0.lowercased().contains(q) }) {
-            return true
-        }
-        return false
+        let terms = terms(of: query)
+        guard !terms.isEmpty else { return true }
+        return score(item, terms: terms) != nil
     }
 
     static func filtered(_ items: [WikiItem], scope: Scope, query: String) -> [WikiItem] {
-        items.filter { item in
-            let inScope: Bool = switch scope {
+        func inScope(_ item: WikiItem) -> Bool {
+            switch scope {
             case .all: true
             case .starred: item.starred
             case .inbox: item.path.hasPrefix("_inbox/") || item.path == "_inbox"
             case let .directory(dir): directoryMatches(item.path, directory: dir)
             case let .tag(tag): item.tags.contains(tag)
             }
-            return inScope && searchMatches(item, query: query)
         }
+        let scoped = items.filter(inScope)
+        let terms = terms(of: query)
+        guard !terms.isEmpty else { return scoped }
+
+        // 分高在前；同分保持原序（收录时间倒序）——index 提供稳定锚
+        struct Scored {
+            let index: Int
+            let item: WikiItem
+            let score: Int
+        }
+        var scored: [Scored] = []
+        for (index, item) in scoped.enumerated() {
+            if let score = score(item, terms: terms) {
+                scored.append(Scored(index: index, item: item, score: score))
+            }
+        }
+        scored.sort { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score > rhs.score : lhs.index < rhs.index
+        }
+        return scored.map(\.item)
     }
 
     /// 高频标签（侧栏）：按出现次数降序，再按名升序；"全部"入口由 UI 另给。

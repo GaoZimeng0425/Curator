@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - 三栏 Wiki（主界面唯一形态）
@@ -36,22 +37,6 @@ struct WikiSceneView: View {
         } detail: {
             WikiDetailView()
         }
-        .toolbar {
-            ToolbarItemGroup {
-                CuratorMark()
-                    .frame(width: 15, height: 12)
-                    .padding(.horizontal, 4)
-                    .accessibilityIdentifier("wiki-curator-mark")
-                Button {
-                    openQuickCapture()
-                } label: {
-                    Label("收录", systemImage: "plus.circle.fill")
-                }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-                .help("打开快捷收录浮层，剪贴板链接自动预填")
-                .accessibilityIdentifier("wiki-add-button")
-            }
-        }
         .onDrop(of: [.url, .image], isTargeted: nil) { providers in
             handleDrop(providers)
         }
@@ -61,19 +46,16 @@ struct WikiSceneView: View {
         )) {
             WikiQuickCaptureView()
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottomTrailing) {
             if let message = toast.message {
-                Text(message)
-                    .font(.callout)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .accessibilityIdentifier("wiki-toast")
+                ToastView(message: message, kind: toast.kind)
+                    .padding(Design.Spacing.lg)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: toast.message)
+        .animation(Design.Motion.toast, value: toast.message)
+        .animation(Design.Motion.toast, value: toast.kind)
         .background(SceneKeyboardShortcuts(searchFocused: $searchFocused))
         .environment(\.designDensity, density)
         .task {
@@ -91,59 +73,47 @@ struct WikiSceneView: View {
         .accessibilityIdentifier("wiki-scene")
     }
 
-    // MARK: 收录入口
-
-    /// 工具栏「＋收录」/ ⌘⇧C：永远开最小浮层——剪贴板链接由 requestBegin 预填，
-    /// 可全选替换、可 Esc 取消，不再按剪贴板静默直收（行为恒定可见）。
-    private func openQuickCapture() {
-        quickCapture.requestBegin()
-    }
-
     /// 拖拽投放（URL 优先、图片次之；全失败 toast 报原因）。
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard WikiDropSupport.accepts(providers: providers) else { return false }
         Task {
             guard let payload = await WikiDropSupport.loadPayload(from: providers) else {
-                toast.show("无法识别拖入的内容")
+                toast.show("无法识别拖入的内容", kind: .error)
                 return
             }
             do {
                 switch try await captureService.submit(payload) {
                 case let .created(item, degraded):
                     toast.show(degraded
-                        ? "已收下《\(item.title)》，未获取到网页标题（可在详情就地改）"
-                        : "已收下 → 待整理（\(library.inboxCount)）· 《\(item.title)》")
+                        ? "已收下《\(item.title)》· 标题未抓到"
+                        : "已收下《\(item.title)》")
                 case let .existing(item):
-                    toast.show("已在库：《\(item.title)》")
+                    toast.show("已在库《\(item.title)》", kind: .info)
                     library.selectedID = item.id
                 }
             } catch {
-                toast.show("收录失败：\(error)")
+                toast.show("收录失败：\(error)", kind: .error)
             }
         }
         return true
     }
 }
 
-// MARK: - 场景级快捷键（⌘F / ↩）
+// MARK: - 场景级快捷键（⌘F / ↩ / ↑↓）
 
 /// 零尺寸快捷键承载；与收录按钮的快捷键不重叠。
+/// ↑↓ 走 NSEvent 本地 monitor（D1a：不占焦点，鼠标点击不被吞）；
+/// 文本框编辑中一律放行，保证光标移动/回车换行照常。
 private struct SceneKeyboardShortcuts: View {
     @Environment(WikiLibrary.self) private var library
+    @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @FocusState.Binding var searchFocused: Bool
     @State private var monitor: Any?
 
     var body: some View {
-        Group {
-            catcher("聚焦搜索（⌘F）", key: "f", modifiers: .command) {
-                searchFocused = true
-            }
-            catcher("打开选中条目原链接（↩）", key: .return, modifiers: []) {
-                if let url = library.selection?.url.flatMap(URL.init(string:)) {
-                    linkOpener.open(url)
-                }
-            }
+        catcher("聚焦搜索（⌘F）", key: "f", modifiers: .command) {
+            searchFocused = true
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
@@ -154,16 +124,18 @@ private struct SceneKeyboardShortcuts: View {
     private func installKeyMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if searchFocused {
-                return event
-            }
-            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return event }
+            let hasModifiers = !event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
+            guard !quickCapture.isPresented, !searchFocused, !isTextEditing, !hasModifiers else { return event }
             switch event.charactersIgnoringModifiers {
             case "\u{F700}": // ↑
                 library.moveSelection(by: -1)
                 return nil
             case "\u{F701}": // ↓
                 library.moveSelection(by: 1)
+                return nil
+            case "\r": // ↩
+                guard let url = library.selection?.url.flatMap(URL.init(string:)) else { return event }
+                linkOpener.open(url)
                 return nil
             default:
                 return event
@@ -176,6 +148,12 @@ private struct SceneKeyboardShortcuts: View {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+    }
+
+    /// 当前键盘焦点是否落在可编辑文本上：放行方向键与回车，避免抢走编辑操作。
+    private var isTextEditing: Bool {
+        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
+        return responder is NSTextView || responder is NSTextField
     }
 
     private func catcher(

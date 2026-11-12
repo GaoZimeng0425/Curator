@@ -18,7 +18,7 @@ final class DesignDensityTests: XCTestCase {
 
     func testCompact_isTighterThanRegular() {
         XCTAssertLessThan(Design.Density.compact.listRowVerticalPadding, Design.Density.regular.listRowVerticalPadding)
-        XCTAssertLessThan(Design.Density.compact.listRowMinHeight, Design.Density.regular.listRowMinHeight)
+        XCTAssertLessThan(Design.Density.compact.cardMinHeight, Design.Density.regular.cardMinHeight)
         XCTAssertLessThan(Design.Density.compact.sidebarRowVerticalPadding, Design.Density.regular.sidebarRowVerticalPadding)
     }
 

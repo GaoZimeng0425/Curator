@@ -15,7 +15,7 @@
 
 ## 1. 基线事实(2026-11-05 实查,不推翻)
 
-- 资料库根 `~/Curator/`:`_inbox/`、`images/`、7 个内容组(`AI·含Agent`/`开发`/`应用{macOS,Android}`/`安全隐私`/`影音`/`游戏`/`阅读写作`);共 **762 个 .md**,`_inbox` 余 3 条(迁移主体完成)。
+- 资料库根 `~/Curator/`:`_inbox/`、`images/`、7 个内容组(`AI·含Agent`/`开发`/`应用{macOS,Android}`/`安全隐私`/`影音`/`游戏`/`阅读写作`);共 **762 个 .md**,`_inbox` 余 3 条(迁移主体完成)。(2026-11-07 复核:918 个 .md,`_inbox` 0 条)
 - 存储层:`Wiki/`(WikiItem/FileStore/FrontmatterCodec/WikiLibrary/WikiQuery/WikiTree/WikiExporter/WikiCaptureService);`LibraryStore`(三本手册只读镜像)与 SwiftData 存量为迁移源,**待退役**(见 §7-R4)。
 - 收录链:扩展/热键(⌘⇧C)/分享/拖拽 + **浮层常开 + 剪贴板预填**(11-04 已落地);GitHub API 富收录(title/正文 README/og:description)、404/410 拒收不落壳条目(已落地);判重 = canonicalKey。
 - 阅览:三栏 Wiki(树/星标/待整理 | 列表 | MD 预览+块级渲染,已落地);正文块级 Markdown 渲染(已落地,f0720a4)。
@@ -93,6 +93,10 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 - 侧栏不再有资料库五分区/KINDS;类型=筛选(⌘F 上下文),不是分区。
 - 收录成功 = 不打断:toast「已收下 → 待整理 n」。
 
+> **2026-11-07 修订(去卡片化)**:列表不再使用卡片式行(raised 底/描边/阴影),改为**满宽平铺行**;
+> hover 只改整行 tint,选中整行铺琥珀 16%,meta 行跨满整行并与行内边距对齐。其余结构不变。
+> 落地清单见 `design/hallmark-20261106/change-list-20261107.md`。
+
 ### 5.3 底部状态栏(v6 砍项拿回,2026-11-05)
 
 - 最底一条细栏(高 ~24pt,发丝线分隔):左「选中 n / 共 N」mono 计数;右 ⌘⇧C 收录 · ⌘F 搜索 · ↑↓ 选择 · ↩ 打开 常驻提示。
@@ -101,7 +105,7 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 ### 5.5 交互纪律（2026-11-06 追加）
 
 - **D1a macOS 焦点陷阱**：SwiftUI `.focusable()` 在 macOS 会吞掉鼠标点击（点击先被取焦点消费，子行收不到事件）。
-  列表键盘导航不走焦点机制——NSEvent 本地 monitor（无修饰键 ↑↓ → `moveSelection`）；列表卡片用 `Button` 首发类命中测试。
+  列表键盘导航不走焦点机制——NSEvent 本地 monitor（无修饰键 ↑↓ → `moveSelection`）；列表行用 `Button` 首发类命中测试。
   由 2026-11-06 实况促出（hover 生效、点击不生效）。
 
 - **D1 点击热区 = 视觉填充区**：任何会变色 hover/选中的区域，每个像素都必须响应点击。
@@ -130,7 +134,7 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 
 1. 扩展/热键/分享/拖拽 一键收下,全程无字段;重复 URL→「已在库」。
 2. 收录 toast 轻提示;`_inbox` 计数 +1。
-3. ~/Curator 762 条全部可读;迁移完整性复核通过(数量/随机抽查 10 条)。
+3. ~/Curator 762 条全部可读;迁移完整性复核通过(数量/随机抽查 10 条)。2026-11-07 复核为 918 条。
 4. 三栏 Wiki:树选中过滤正确;搜索实时;↩ 打开;⌫ 入废纸篓;就地编辑失焦写回;**面包屑显示归属**。
 5. Design token 层落地:视图零魔法数;密度切换 compact/regular 一处生效。
 5a. 底部状态栏常显:左「选中 n / 共 N」、右键盘提示;随选择实时更新。
@@ -169,3 +173,4 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 | 2026-11-05 | 网状图(全库图/双链网/标签共现网)暂不做,沉入 U4 之后再评估 | 本文 §11 |
 | 2026-11-05 | UI 主方向裁决 = **B 精密暗色**(Linear 灰阶+琥珀锚点);三条骨架修订:目录主导(标签折叠一行)/列表卡片行/content 区最大;选中态=全场整行铺色(弃用左侧指示条);目录树=V2(1px 竖 guide 线+点行折叠,无 chevron glyph);mock 修订见 `design/ui-directions-20261105/`(spec/directions/thumbs/dir-a/b/d-rams/raycast + direction-approved.md) | 本文 §5/§11 |
 | 2026-11-06 | 交互纪律 D1(热区=填充区)写入 §5.5;侧栏所有自绘行统一展开+contentShape | 本文 §5.5 |
+| 2026-11-07 | **去卡片化**:列表改满宽平铺行(无 raised 底/描边/阴影,选中整行铺色);侧栏 44pt 行 + V2 树;详情三层头部;空态/骨架/错误/toast/浮层/设置统一 token | `design/hallmark-20261106/change-list-20261107.md` |

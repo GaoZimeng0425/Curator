@@ -59,11 +59,17 @@ final nonisolated class LogoStore: @unchecked Sendable {
 
     // MARK: 读（同步）
 
+    /// 落盘/认账的最小字节数：真实 favicon 动辄数百字节，残片（如 4B 文本壳）
+    /// 不算有效缓存——否则会永远挡住惰性补抓。
+    private static let minimumValidBytes = 64
+
     func cachedLogoURL(host: String) -> URL? {
         let base = root.appending(path: Self.sanitizedHost(host))
         for ext in ["png", "ico", "jpg", "jpeg", "gif", "webp"] {
             let url = base.appendingPathExtension(ext)
-            if FileManager.default.fileExists(atPath: url.path) {
+            if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,
+               size >= Self.minimumValidBytes
+            {
                 return url
             }
         }
@@ -89,7 +95,7 @@ final nonisolated class LogoStore: @unchecked Sendable {
 
     @discardableResult
     func store(host: String, data: Data) -> URL? {
-        guard let ext = Self.sniffImageExtension(data) else { return nil }
+        guard data.count >= Self.minimumValidBytes, let ext = Self.sniffImageExtension(data) else { return nil }
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let base = root.appending(path: Self.sanitizedHost(host))

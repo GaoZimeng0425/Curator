@@ -9,9 +9,9 @@ import XCTest
 final class WikiLogoStoreTests: XCTestCase {
     private var cacheRoot: URL!
 
-    private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + [UInt8](repeating: 0, count: 32))
-    private let ico = Data([0x00, 0x00, 0x01, 0x00] + [UInt8](repeating: 0, count: 32))
-    private let html = Data("<html><body>404</body></html>".utf8)
+    private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + [UInt8](repeating: 0, count: 88))
+    private let ico = Data([0x00, 0x00, 0x01, 0x00] + [UInt8](repeating: 0, count: 92))
+    private let html = Data("<html><body>404 page padding padding padding padding</body></html>".utf8)
 
     override func setUpWithError() throws {
         let dir = FileManager.default.temporaryDirectory
@@ -92,6 +92,18 @@ final class WikiLogoStoreTests: XCTestCase {
         XCTAssertNil(store.cachedLogoURL(host: "example.com"))
         let count = await counter.count
         XCTAssertEqual(count, 1)
+    }
+
+    func testTinyCorruptCacheIsIgnoredAndRefetched() async {
+        // 残片缓存（收录期写坏的 4B 文本壳）不算数：读路径忽略，补抓覆盖
+        try! Data("junk".utf8).write(to: cacheRoot.appending(path: "example.com.png"))
+        let store = LogoStore(root: cacheRoot) { _ in self.png }
+        XCTAssertNil(store.cachedLogoURL(host: "example.com"), "残片不应被当成有效缓存")
+
+        let fetched = await store.ensure(host: "example.com")
+        XCTAssertNotNil(fetched)
+        XCTAssertEqual(store.cachedLogoURL(host: "example.com")?.pathExtension, "png")
+        XCTAssertNil(store.store(host: "tiny.com", data: Data([0x89, 0x50, 0x4E, 0x47])), "小于门槛的图不落盘")
     }
 }
 

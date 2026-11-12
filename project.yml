@@ -25,6 +25,11 @@ packages:
   Pulse:
     url: https://github.com/kean/Pulse
     from: "1.0.0"
+  # 为什么引 swift-cmark：README 正文大量混写原生 HTML（徽章/居中/表格/details），
+  # 用 GitHub 同款 cmark-gfm 转 HTML 交 WKWebView 呈现，还原度与 GitHub 一致。
+  swift-cmark:
+    url: https://github.com/swiftlang/swift-cmark
+    from: "0.9.0"
 targets:
   Curator:
     type: application
@@ -41,6 +46,10 @@ targets:
         product: Pulse
       - package: Pulse
         product: PulseUI
+      - package: swift-cmark
+        product: cmark-gfm
+      - package: swift-cmark
+        product: cmark-gfm-extensions
       # 嵌入分享扩展（app-extension 依赖自动进 PlugIns，AC1.5.1 分享菜单入口）
       - target: ShareExtension
     # App Group（T5 前提）：主应用保持非沙盒（回环监听不需要沙盒授权），
@@ -54,7 +63,7 @@ targets:
       path: Curator/Info.plist
       properties:
         CFBundleDisplayName: Curator
-        CFBundleIconName: AppIcon
+        CFBundleIconFile: AppIcon
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSMinimumSystemVersion: "15.0"

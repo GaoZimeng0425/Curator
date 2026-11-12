@@ -143,6 +143,21 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertNil(result["resultType"], "旧代际不下发 resultType")
     }
 
+    /// 回归（2026-11-06 线上实况）：ZCode 走现代代际，tools/list 结果缺 ttlMs / cacheScope
+    /// 即整表拒收（Invalid result for tools/list）——现代代际必带缓存提示，旧代际不下发。
+    func testModernToolsListCarriesCacheHints() async {
+        let modern = await rpc("tools/list", params: modernMeta(), id: 14)
+        let modernResult = resultDict(modern)
+        XCTAssertEqual(modernResult["cacheScope"] as? String, "public")
+        XCTAssertEqual(modernResult["ttlMs"] as? Int, 3_600_000)
+        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 10)
+
+        let legacy = await rpc("tools/list", id: 15)
+        let legacyResult = resultDict(legacy)
+        XCTAssertNil(legacyResult["ttlMs"], "旧代际不下发缓存提示")
+        XCTAssertNil(legacyResult["cacheScope"], "旧代际不下发缓存提示")
+    }
+
     // MARK: 工具闭环
 
     func testCreateGetSearchMoveUpdateFlow() async throws {

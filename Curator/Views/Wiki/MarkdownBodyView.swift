@@ -1,256 +1,168 @@
+import AppKit
 import SwiftUI
+import WebKit
 
-// MARK: - 正文轻量块级 Markdown 渲染（零依赖）
+// MARK: - 正文渲染：GitHub 同款 HTML 交 WKWebView
 
-/// `AttributedString(markdown:)` 只有行内语义（加粗/链接/行内码），块级结构
-/// （标题字号、列表圆点、代码块等宽、引用条）`Text` 不会视觉呈现——
-/// 这里做一遍块级预扫描逐块套样式，行内样式仍交给 AttributedString；
-/// 解析不出的行原样兜底，永不丢字。
+//
+// README 混写的原生 HTML（徽章/居中/表格/details/明暗 picture）原样呈现（转换见 MarkdownHTML）。
+// WebView 高度随内容撑开（量高脚本回报），滚动交给外层详情 ScrollView；
+// 正文里点出的链接一律交系统浏览器，相对链接按条目原链接补全。
+
 struct MarkdownBodyView: View {
     let markdown: String
+    /// 条目原链接：README 里的相对路径（docs/x.png、README.zh-CN.md）按它解析
+    var sourceURL: String?
+
+    @Environment(\.linkOpener) private var linkOpener
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(MarkdownBlockParser.parse(markdown).enumerated()), id: \.offset) { _, block in
-                view(for: block)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        MarkdownWebView(
+            markdown: markdown,
+            baseURL: MarkdownHTML.baseURL(for: sourceURL),
+            onHeightChange: { contentHeight = $0 },
+            onOpenLink: { linkOpener.open($0) }
+        )
+        // 首帧给 1pt：WebKit 先按列宽排版，量出真实高度再撑开，不出现空白占位
+        .frame(height: max(contentHeight, 1))
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("wiki-detail-body")
+    }
+}
+
+// MARK: - WKWebView 桥
+
+private struct MarkdownWebView: NSViewRepresentable {
+    let markdown: String
+    let baseURL: URL?
+    let onHeightChange: (CGFloat) -> Void
+    let onOpenLink: (URL) -> Void
+
+    func makeCoordinator() -> MarkdownWebCoordinator {
+        MarkdownWebCoordinator()
     }
 
-    @ViewBuilder
-    private func view(for block: MarkdownBlockParser.Block) -> some View {
-        switch block {
-        case let .heading(level, text):
-            Text(MarkdownBlockParser.inline(text))
-                .font(level <= 1 ? .title3.bold() : (level == 2 ? .headline : .subheadline.bold()))
-                .textSelection(.enabled)
-        case let .paragraph(text):
-            Text(MarkdownBlockParser.inline(text))
-                .font(.callout)
-                .textSelection(.enabled)
-        case let .bullet(items):
-            // 缩进折成 padding：每 2 空格一层，嵌套列表视觉上退一层
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("•")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Text(MarkdownBlockParser.inline(item.text))
-                        .font(.callout)
-                        .textSelection(.enabled)
-                }
-                .padding(.leading, CGFloat(item.indent) * 14)
-            }
-        case let .ordered(items):
-            ForEach(Array(items.enumerated()), id: \.offset) { index, text in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(index + 1).")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Text(MarkdownBlockParser.inline(text))
-                        .font(.callout)
-                        .textSelection(.enabled)
-                }
-            }
-        case let .code(_, lines):
-            Text(lines.joined(separator: "\n"))
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(.quinary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        case let .quote(text):
-            Text(MarkdownBlockParser.inline(text))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .padding(.leading, 8)
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(.tertiary)
-                        .frame(width: 3)
-                }
-        case .divider:
-            Divider()
+    func makeNSView(context: Context) -> MarkdownBodyWebView {
+        MarkdownBodyWebView.make(coordinator: context.coordinator)
+    }
+
+    func updateNSView(_ webView: MarkdownBodyWebView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onHeightChange = onHeightChange
+        coordinator.onOpenLink = onOpenLink
+        coordinator.load(markdown: markdown, baseURL: baseURL, into: webView)
+    }
+
+    static func dismantleNSView(_ webView: MarkdownBodyWebView, coordinator _: MarkdownWebCoordinator) {
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+}
+
+/// 委托面：按内容去重加载、量高回报、导航裁决（裁决口径见 MarkdownHTML.navigationDecision）。
+final class MarkdownWebCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    var onHeightChange: (CGFloat) -> Void = { _ in }
+    var onOpenLink: (URL) -> Void = { _ in }
+
+    private var loadedMarkdown: String?
+    private var baseURL: URL?
+    /// 自己发起的首载尚未放行：此时的主框架导航就是 loadHTMLString 本身
+    private var awaitingDocumentLoad = false
+
+    func load(markdown: String, baseURL: URL?, into webView: WKWebView) {
+        guard markdown != loadedMarkdown || baseURL != self.baseURL else { return }
+        loadedMarkdown = markdown
+        self.baseURL = baseURL
+        awaitingDocumentLoad = true
+        let fragment = MarkdownHTML.fragment(from: markdown, base: baseURL)
+        webView.loadHTMLString(MarkdownHTML.document(body: fragment), baseURL: baseURL)
+    }
+
+    func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == MarkdownHTML.heightMessageName, let height = message.body as? NSNumber else { return }
+        onHeightChange(CGFloat(truncating: height))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let decision = MarkdownHTML.navigationDecision(
+            url: navigationAction.request.url,
+            isLinkActivation: navigationAction.navigationType == .linkActivated,
+            isPendingDocumentLoad: awaitingDocumentLoad && navigationAction.targetFrame?.isMainFrame == true,
+            documentURL: webView.url,
+            base: baseURL
+        )
+        switch decision {
+        case .allow:
+            awaitingDocumentLoad = false
+            return .allow
+        case .cancel:
+            return .cancel
+        case let .openExternally(url):
+            onOpenLink(url)
+            return .cancel
         }
     }
 }
 
-// MARK: - 块级扫描器
+/// 正文 WebView：高度 = 内容高度、自身不滚动，滚轮整体交还外层详情页；
+/// 右键菜单去掉在这里打不开或无意义的项（新窗口/下载/重新载入）。
+final class MarkdownBodyWebView: WKWebView {
+    static func make(coordinator: MarkdownWebCoordinator) -> MarkdownBodyWebView {
+        let configuration = WKWebViewConfiguration()
+        // 内容 JS 关闭：README 里的脚本一行不跑；量高脚本属应用注入（WKUserScript），照常运行
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let controller = configuration.userContentController
+        controller.addUserScript(WKUserScript(
+            source: MarkdownHTML.heightReportingScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        controller.add(coordinator, contentWorld: .defaultClient, name: MarkdownHTML.heightMessageName)
 
-/// 纯函数扫描：覆盖 README 高频块（标题/无序有序列表/围栏代码/引用/分隔线/段落），
-/// 不追求 CommonMark 全集——解析不出的行按段落原样保留。口径可单测。
-nonisolated enum MarkdownBlockParser {
-    /// 无序项：text + 缩进层级（元组不能合成 Equatable，落成小结构体）。
-    struct BulletItem: Equatable {
-        let text: String
-        let indent: Int
+        let webView = MarkdownBodyWebView(frame: .zero, configuration: configuration)
+        webView.navigationDelegate = coordinator
+        // 暗色外观：<picture> 的 prefers-color-scheme 选暗色源，与应用固定暗色一致
+        webView.appearance = NSAppearance(named: .darkAqua)
+        webView.underPageBackgroundColor = NSColor(Design.Palette.background)
+        return webView
     }
 
-    enum Block: Equatable {
-        case heading(level: Int, text: String)
-        case paragraph(String)
-        case bullet(items: [BulletItem])
-        case ordered(items: [String])
-        case code(language: String?, lines: [String])
-        case quote(String)
-        case divider
+    override func scrollWheel(with event: NSEvent) {
+        nextResponder?.scrollWheel(with: event)
     }
 
-    /// 行内解析：粗体/链接/行内码交给 AttributedString（行内语义），失败原样兜底。
-    static func inline(_ raw: String) -> AttributedString {
-        (try? AttributedString(markdown: raw)) ?? AttributedString(raw)
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        var previousKept: NSMenuItem?
+        for item in menu.items {
+            let hidden = Self.hiddenMenuItems.contains(item.identifier?.rawValue ?? "")
+            // 删项后不留首部或连续的分隔线
+            let redundantSeparator = item.isSeparatorItem && (previousKept?.isSeparatorItem ?? true)
+            if hidden || redundantSeparator {
+                menu.removeItem(item)
+            } else {
+                previousKept = item
+            }
+        }
+        if let last = menu.items.last, last.isSeparatorItem {
+            menu.removeItem(last)
+        }
+        super.willOpenMenu(menu, with: event)
     }
 
-    static func parse(_ markdown: String) -> [Block] {
-        var blocks: [Block] = []
-        var paragraph: [String] = []
-        var bullets: [BulletItem] = []
-        var ordered: [String] = []
-        var quoteLines: [String] = []
-
-        func flushParagraph() {
-            guard !paragraph.isEmpty else { return }
-            blocks.append(.paragraph(paragraph.joined(separator: "\n")))
-            paragraph = []
-        }
-
-        func flushBullets() {
-            guard !bullets.isEmpty else { return }
-            blocks.append(.bullet(items: bullets))
-            bullets = []
-        }
-
-        func flushOrdered() {
-            guard !ordered.isEmpty else { return }
-            blocks.append(.ordered(items: ordered))
-            ordered = []
-        }
-
-        func flushQuote() {
-            guard !quoteLines.isEmpty else { return }
-            blocks.append(.quote(quoteLines.joined(separator: "\n")))
-            quoteLines = []
-        }
-
-        func flushListsAndQuote() {
-            flushBullets(); flushOrdered(); flushQuote()
-        }
-
-        func flushAll() {
-            flushParagraph(); flushListsAndQuote()
-        }
-
-        var isFenced = false
-        var fenceMarker = "```"
-        var codeLanguage: String?
-        var codeLines: [String] = []
-
-        for rawLine in markdown.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-            let indent = rawLine.prefix { $0 == " " }.count
-
-            // 围栏代码：内部行原样收集（不再解释任何标记）
-            if isFenced {
-                if trimmed.hasPrefix(fenceMarker), trimmed.allSatisfy({ Array(fenceMarker).contains($0) }) {
-                    blocks.append(.code(language: codeLanguage, lines: codeLines))
-                    isFenced = false
-                    codeLines = []
-                    codeLanguage = nil
-                } else {
-                    codeLines.append(rawLine)
-                }
-                continue
-            }
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                flushAll()
-                isFenced = true
-                fenceMarker = String(trimmed.prefix(3))
-                let language = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
-                codeLanguage = language.isEmpty ? nil : language
-                continue
-            }
-
-            if let heading = headingLevel(trimmed) {
-                flushAll()
-                blocks.append(.heading(level: heading.0, text: heading.1))
-                continue
-            }
-            if isDivider(trimmed) {
-                flushAll()
-                blocks.append(.divider)
-                continue
-            }
-            if trimmed.hasPrefix(">") {
-                flushParagraph(); flushBullets(); flushOrdered()
-                quoteLines.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-                continue
-            }
-            if let bullet = bulletItem(trimmed) {
-                flushParagraph(); flushOrdered(); flushQuote()
-                bullets.append(BulletItem(text: bullet, indent: indent / 2))
-                continue
-            }
-            if let orderedItem = orderedItemText(trimmed) {
-                flushParagraph(); flushBullets(); flushQuote()
-                ordered.append(orderedItem)
-                continue
-            }
-            if trimmed.isEmpty {
-                flushAll()
-                continue
-            }
-            flushListsAndQuote()
-            paragraph.append(rawLine)
-        }
-
-        // 未闭合的围栏按代码块收尾；残余段落/列表照常落块
-        if isFenced {
-            blocks.append(.code(language: codeLanguage, lines: codeLines))
-        }
-        flushAll()
-        return blocks
-    }
-
-    // MARK: 私有
-
-    /// `#{1..6} 标题`；# 后必须跟空白，`#tag` 这类行内话题不算标题。
-    private static func headingLevel(_ line: String) -> (Int, String)? {
-        guard line.first == "#" else { return nil }
-        let hashes = line.prefix { $0 == "#" }.count
-        guard hashes <= 6 else { return nil }
-        let rest = line.dropFirst(hashes)
-        guard rest.first == " " || rest.first == "\t" else { return nil }
-        let text = rest.dropFirst().trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : (hashes, text)
-    }
-
-    /// `- ` / `* ` / `+ ` 开头的无序项；`---`/`* * *` 已被分隔线先行截走。
-    private static func bulletItem(_ line: String) -> String? {
-        for marker in ["- ", "* ", "+ "] where line.hasPrefix(marker) {
-            let text = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
-            return text.isEmpty ? nil : text
-        }
-        return nil
-    }
-
-    /// `1. ` / `2) ` 形态的有序项。
-    private static func orderedItemText(_ line: String) -> String? {
-        let digits = line.prefix { $0.isNumber }
-        guard !digits.isEmpty, digits.count <= 9 else { return nil }
-        let after = line.dropFirst(digits.count)
-        guard after.first == "." || after.first == ")" else { return nil }
-        let rest = after.dropFirst()
-        guard rest.first == " " || rest.first == "\t" else { return nil }
-        let text = rest.dropFirst().trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : text
-    }
-
-    /// 三个及以上同类 `-`/`*`/`_`（允许空格间隔）= 分隔线；须在无序项判定前检查。
-    private static func isDivider(_ line: String) -> Bool {
-        let compact = line.filter { !$0.isWhitespace }
-        guard compact.count >= 3, let first = compact.first, ["-", "*", "_"].contains(first) else { return false }
-        return compact.allSatisfy { $0 == first }
-    }
+    private static let hiddenMenuItems: Set<String> = [
+        "WKMenuItemIdentifierReload",
+        "WKMenuItemIdentifierGoBack",
+        "WKMenuItemIdentifierGoForward",
+        "WKMenuItemIdentifierOpenLink",
+        "WKMenuItemIdentifierOpenLinkInNewWindow",
+        "WKMenuItemIdentifierDownloadLinkedFile",
+        "WKMenuItemIdentifierOpenImageInNewWindow",
+        "WKMenuItemIdentifierDownloadImage",
+        "WKMenuItemIdentifierOpenFrameInNewWindow",
+        "WKMenuItemIdentifierOpenMediaInNewWindow",
+        "WKMenuItemIdentifierDownloadMedia",
+    ]
 }

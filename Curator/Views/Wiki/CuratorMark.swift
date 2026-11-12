@@ -4,16 +4,18 @@ import SwiftUI
 
 //
 // 三个琥珀胶囊 = 收集/归置的「货架」，冷石墨底。只用形状绘制，无图片依赖；
-// 尺寸随 frame 缩放，配不同上下文。
+// 尺寸随调用方 frame 缩放，toolbar 15×12、空态 40×32 共用同一稿。
 
 struct CuratorMark: View {
     var body: some View {
-        VStack(spacing: 3) {
-            Capsule().fill(Design.Palette.accent)
-            Capsule().fill(Design.Palette.accent)
-            Capsule().fill(Design.Palette.accent)
+        GeometryReader { proxy in
+            VStack(spacing: proxy.size.height * Design.Metrics.markSpacingRatio) {
+                Capsule().fill(Design.Palette.accent)
+                Capsule().fill(Design.Palette.accent)
+                Capsule().fill(Design.Palette.accent)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .frame(width: 15, height: 12)
         .accessibilityLabel("Curator")
     }
 }
