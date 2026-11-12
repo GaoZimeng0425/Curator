@@ -22,7 +22,6 @@ struct PendingConfirmSheet: View {
         }
         .frame(minWidth: Design.Metrics.sheetMinWidth, minHeight: Design.Metrics.sheetMinHeight)
         .background(Design.Palette.background)
-        .preferredColorScheme(.dark)
     }
 
     private var header: some View {
@@ -83,7 +82,6 @@ struct PendingConfirmSheet: View {
                 .padding(.horizontal, Design.Spacing.xl)
                 .padding(.vertical, Design.Spacing.md)
             }
-            .scrollIndicators(.never)
             .accessibilityIdentifier("wiki-pending-list")
         }
     }

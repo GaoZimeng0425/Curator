@@ -29,7 +29,6 @@ struct WikiQuickCaptureView: View {
         .padding(Design.Spacing.xl)
         .frame(width: Design.Metrics.captureWidth)
         .background(Design.Palette.background)
-        .preferredColorScheme(.dark)
         .onAppear {
             text = quickCapture.seed
             focused = true

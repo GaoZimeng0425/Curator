@@ -93,6 +93,7 @@
 		B91F6488C05ECB5E2234C8D5 /* CaptureServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A01841692D68D16117FFAA /* CaptureServer.swift */; };
 		BA2027DF8379299D151D14A2 /* WikiQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85CEFD64FDAC10C9BBA1B7AD /* WikiQuery.swift */; };
 		C27221912A4CE8EDF29E84D4 /* Pulse in Frameworks */ = {isa = PBXBuildFile; productRef = BFBEB968648C6734D6965820 /* Pulse */; };
+		C343CF8FA9B725B01456DC23 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD1AF51802FCBCBA156992E8 /* Assets.xcassets */; };
 		CE381DA3DE0509B5F7116048 /* MarkdownHTMLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2538E7A1DAA8F1354CA3C8B /* MarkdownHTMLTests.swift */; };
 		CF5ADAFB8BA0FE4E84F5B274 /* ShareSubmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2223407564C889E10EFE3884 /* ShareSubmission.swift */; };
 		D151928B831DBEB9E9636595 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = D3D264DFF918CDF52784617F /* AppIcon.icns */; };
@@ -239,6 +240,7 @@
 		A80BDE3B76DF064FE46B0A1B /* CuratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CuratorTests.swift; sourceTree = "<group>"; };
 		A88CA7D2AB7EF95F273F502B /* WikiFrontmatterCodecTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiFrontmatterCodecTests.swift; sourceTree = "<group>"; };
 		AAFC7EDAD91BA790BF3DE344 /* URLFixup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLFixup.swift; sourceTree = "<group>"; };
+		AD1AF51802FCBCBA156992E8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AEE00BE594ACB6AD38C4C179 /* CaptureTypeInferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTypeInferenceTests.swift; sourceTree = "<group>"; };
 		B2284A9963EF37E1F7E48068 /* LibraryItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryItem.swift; sourceTree = "<group>"; };
 		B4532411C89A01F199730AF8 /* WikiMCPTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiMCPTools.swift; sourceTree = "<group>"; };
@@ -508,6 +510,7 @@
 			isa = PBXGroup;
 			children = (
 				D3D264DFF918CDF52784617F /* AppIcon.icns */,
+				AD1AF51802FCBCBA156992E8 /* Assets.xcassets */,
 				2F62FECF3778A97BD263396E /* Curator.entitlements */,
 				6D443ECDDBF46DCFD9FEADED /* Info.plist */,
 				471CEE27CAADC44D81246116 /* App */,
@@ -663,6 +666,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D151928B831DBEB9E9636595 /* AppIcon.icns in Resources */,
+				C343CF8FA9B725B01456DC23 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -927,6 +931,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Curator/Curator.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Curator/Info.plist;
@@ -1020,6 +1025,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Curator/Curator.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = Curator/Info.plist;

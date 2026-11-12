@@ -84,7 +84,6 @@ struct WikiSidebarView: View {
             .padding(.horizontal, density.sidebarHorizontalPadding)
             .padding(.vertical, Design.Spacing.lg)
         }
-        .scrollIndicators(.never)
         // 侧栏底：NSVisualEffectView 直控——比系统默认 sidebar 材质更透一档
         // （underWindowBackground + behindWindow，桌面壁纸明显透入）
         .background(SidebarVibrancyBackground())

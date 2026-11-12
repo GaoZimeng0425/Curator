@@ -73,6 +73,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.curator.Curator
         COMBINE_HIDPI_IMAGES: "YES"
+        # 琥珀 AccentColor：系统强调色=多色时 Curator 控件显琥珀（浅深双档），
+        # 用户在系统设置里选了别的颜色则跟随系统——原生规则
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   # 分享扩展（NSExtension 分享目标，US1.5）：独立进程，与主应用唯一通信面 =
   # channel.json（读）+ 回环 HTTP（POST）；沙盒按 App Store 分发形态开，
   # 回环 client 是唯一授权的网络面（NFR7.7——沙盒内连接 127.0.0.1 需显式授权）。

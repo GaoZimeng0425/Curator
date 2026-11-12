@@ -26,7 +26,6 @@ struct WikiSceneView: View {
             mainSplit
             StatusBarView()
         }
-        .preferredColorScheme(.dark)
     }
 
     private var mainSplit: some View {

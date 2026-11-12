@@ -124,9 +124,10 @@ final class MarkdownBodyWebView: WKWebView {
 
         let webView = MarkdownBodyWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = coordinator
-        // 暗色外观：<picture> 的 prefers-color-scheme 选暗色源，与应用固定暗色一致
-        webView.appearance = NSAppearance(named: .darkAqua)
-        webView.underPageBackgroundColor = NSColor(Design.Palette.background)
+        // 原生质感：透明底跟随详情列动态底色；明暗交 CSS prefers-color-scheme 双外观，
+        // <picture> 的明暗源与窗口外观同步选择
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.underPageBackgroundColor = .clear
         return webView
     }
 

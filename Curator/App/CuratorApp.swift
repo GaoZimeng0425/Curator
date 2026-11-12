@@ -94,11 +94,7 @@ struct CuratorApp: App {
                     hotkeyCenter.start()
                     startCaptureChannelIfNeeded()
                     handleLaunchArguments()
-                    // 工具栏/窗口默认采样桌面底图——重色壁纸会把窗口染暖，强制不透明中性底
-                    for window in NSApp.windows where window.title == "Curator" {
-                        window.isOpaque = true
-                        window.backgroundColor = NSColor.windowBackgroundColor
-                    }
+                    // 原生质感：窗口不再强制不透明——侧栏材质透桌面，随系统浅/深切换
                 }
         }
         .defaultSize(width: 1280, height: 760)

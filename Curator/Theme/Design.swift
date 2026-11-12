@@ -1,10 +1,12 @@
+import AppKit
 import SwiftUI
 
-// MARK: - Curator 设计令牌 · B 精密暗色（2026-11-06 重写）
+// MARK: - Curator 设计令牌 · 自绘设计 + 原生机制（2026-11-12 起）
 
 //
 // 单一来源：颜色 / 字阶 / 间距 / 圆角 / 尺寸 / 动效全部住在这里，视图层零魔法数。
-// 四阶冷墨 + 琥珀唯一强调；选中态 = 整行铺色，无边框、无阴影、无左右指示条。
+// 设计语言沿用 B 方向（冷墨四阶 + 琥珀唯一强调、选中整行铺色），但按原生规矩执行：
+// 颜色全部是浅深双套动态色（跟随系统外观）、窗口材质透窗、滚动指示器可见。
 // 密度是配置不是常量：compact / regular 统一驱动行高、行距、行内边距与侧栏节奏。
 
 nonisolated enum Design {
@@ -105,65 +107,123 @@ nonisolated enum Design {
         }
     }
 
-    // MARK: 调色板 · 冷墨四阶 + 琥珀锚点
+    // MARK: 调色板 · 冷墨四阶 + 琥珀锚点（浅深双套动态色）
 
     nonisolated enum Palette {
-        /// 内容区背景 #101114
-        static let background = SwiftUI.Color(red: 0.063, green: 0.067, blue: 0.078)
-        /// 侧栏面 #14151a
-        static let sidebar = SwiftUI.Color(red: 0.086, green: 0.090, blue: 0.114)
-        /// 列表栏面 #17181c
-        static let panel = SwiftUI.Color(red: 0.102, green: 0.106, blue: 0.129)
-        /// 实起面 #1e1f24（输入框/代码块/浮层）
-        static let raised = SwiftUI.Color(red: 0.133, green: 0.137, blue: 0.161)
-        /// raised 上的 hover 亮一档（设置行/浮层行）
-        static let raisedHover = SwiftUI.Color(red: 0.169, green: 0.173, blue: 0.200)
+        /// 浅深双色数值对：单一来源——SwiftUI 动态色与 Markdown 正文 CSS 同用这组值。
+        /// 深色沿用冷墨系；浅色是对应的暖纸系（原生质感 = 跟随系统外观）。
+        nonisolated struct Pair: Sendable {
+            let light: UInt32
+            let dark: UInt32
+            var lightAlpha: Double = 1
+            var darkAlpha: Double = 1
 
-        /// 行 hover：只改整行 tint，不加边框
+            /// 动态色：系统切浅/深自动取对应一侧（NSColor dynamicProvider）。
+            var color: SwiftUI.Color {
+                SwiftUI.Color(nsColor: NSColor(name: nil) { appearance in
+                    let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    let hex = isDark ? self.dark : self.light
+                    let alpha = isDark ? self.darkAlpha : self.lightAlpha
+                    return NSColor(
+                        srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                        green: CGFloat((hex >> 8) & 0xFF) / 255,
+                        blue: CGFloat(hex & 0xFF) / 255,
+                        alpha: CGFloat(alpha)
+                    )
+                })
+            }
+        }
+
+        /// 双色数值（视图 token 与 MarkdownHTML CSS 的共同来源）
+        nonisolated enum PairValues {
+            /// 内容区：暖纸 / 冷墨
+            static let background = Pair(light: 0xF7F6F2, dark: 0x101114)
+            /// 侧栏面
+            static let sidebar = Pair(light: 0xEDECE7, dark: 0x14151A)
+            /// 列表栏面
+            static let panel = Pair(light: 0xFBFAF8, dark: 0x17181C)
+            /// 实起面（输入框/代码块/浮层）
+            static let raised = Pair(light: 0xFFFFFF, dark: 0x1E1F24)
+            /// raised 上的 hover：浅色沉一档 / 深色亮一档
+            static let raisedHover = Pair(light: 0xF1EFE9, dark: 0x2B2D36)
+
+            /// 主字
+            static let ink = Pair(light: 0x26262C, dark: 0xD6D8DE)
+            /// 次字
+            static let inkSecondary = Pair(light: 0x545460, dark: 0xB5B9C2)
+            /// 三级字
+            static let inkTertiary = Pair(light: 0x8A8A94, dark: 0x8A8E99)
+
+            /// 1px 结构发丝线（浅色墨基 / 深色白基）
+            static let hairline = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.055)
+            static let hairlineStrong = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.18, darkAlpha: 0.14)
+            /// 树 guide 线
+            static let guide = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.09)
+
+            /// 琥珀——唯一强调色（浅色加深一档保对比）
+            static let accent = Pair(light: 0xB8860B, dark: 0xE0B34F)
+
+            /// 状态四段：只用于详情分段与 LED，不铺大面积（浅色各加深一档）
+            static let statusWants = Pair(light: 0x2F6CB3, dark: 0x65ADED)
+            static let statusTried = Pair(light: 0x7C5BC7, dark: 0xBEA0EE)
+            static let statusUsing = Pair(light: 0x2F9E63, dark: 0x4BC084)
+            static let statusAbandoned = Pair(light: 0x7A7E88, dark: 0x989CA7)
+
+            /// 危险/错误
+            static let danger = Pair(light: 0xC0392B, dark: 0xE06F65)
+            /// 错误文案（浅色=红面上的深红 / 深色=红面上的浅字）
+            static let errorText = Pair(light: 0x7A1F18, dark: 0xF4CAC4)
+            /// 站点 logo 统一芯片底
+            static let logoChip = Pair(light: 0xECECEF, dark: 0xEDEDF2)
+        }
+
+        // 视图 token：名字不变，全部换成动态色
+        static let background = PairValues.background.color
+        static let sidebar = PairValues.sidebar.color
+        static let panel = PairValues.panel.color
+        static let raised = PairValues.raised.color
+        static let raisedHover = PairValues.raisedHover.color
+
+        /// 行 hover：只改整行 tint，不加边框（原生质感=hover 降级，C3 收敛）
         static let hover = accent.opacity(0.06)
         /// 行选中：琥珀 16%，全场统一铺满整行
         static let selection = accent.opacity(0.16)
 
-        /// 1px 结构发丝线
-        static let hairline = SwiftUI.Color.white.opacity(0.055)
-        static let hairlineStrong = SwiftUI.Color.white.opacity(0.14)
         /// 选中态不描边；该 token 仅供状态分段/焦点环等极少数描边场景
         static let focus = accent
 
-        /// 主字 #D6D8DE
-        static let ink = SwiftUI.Color(red: 0.839, green: 0.847, blue: 0.871)
-        /// 次字
-        static let inkSecondary = SwiftUI.Color(red: 0.710, green: 0.725, blue: 0.761)
-        /// 三级字
-        static let inkTertiary = SwiftUI.Color(red: 0.541, green: 0.557, blue: 0.600)
+        /// 1px 结构发丝线（浅色墨基 / 深色白基）
+        static let hairline = PairValues.hairline.color
+        static let hairlineStrong = PairValues.hairlineStrong.color
 
-        /// 琥珀 #E0B34F——唯一强调色
-        static let accent = SwiftUI.Color(red: 0.878, green: 0.702, blue: 0.310)
-        /// 琥珀底上的深字
+        static let ink = PairValues.ink.color
+        static let inkSecondary = PairValues.inkSecondary.color
+        static let inkTertiary = PairValues.inkTertiary.color
+
+        /// 琥珀——唯一强调色
+        static let accent = PairValues.accent.color
+        /// 琥珀底上的深字（两态通用）
         static let accentInk = SwiftUI.Color(red: 0.10, green: 0.085, blue: 0.02)
         /// 琥珀底上的字（语义别名）
         static let badgeText = accentInk
         static let star = accent
 
-        /// 树 guide 线
-        static let guide = SwiftUI.Color.white.opacity(0.09)
+        static let guide = PairValues.guide.color
 
-        /// 状态四段：只用于详情分段与 LED，不铺大面积
-        static let statusWants = SwiftUI.Color(red: 0.396, green: 0.678, blue: 0.929)
-        static let statusTried = SwiftUI.Color(red: 0.745, green: 0.627, blue: 0.933)
-        static let statusUsing = SwiftUI.Color(red: 0.294, green: 0.753, blue: 0.518)
-        static let statusAbandoned = SwiftUI.Color(red: 0.596, green: 0.612, blue: 0.655)
+        static let statusWants = PairValues.statusWants.color
+        static let statusTried = PairValues.statusTried.color
+        static let statusUsing = PairValues.statusUsing.color
+        static let statusAbandoned = PairValues.statusAbandoned.color
 
-        /// 危险/错误
-        static let danger = SwiftUI.Color(red: 0.878, green: 0.435, blue: 0.396)
-        static let errorText = SwiftUI.Color(red: 0.957, green: 0.792, blue: 0.769)
+        static let danger = PairValues.danger.color
+        static let errorText = PairValues.errorText.color
         static let errorBackground = danger.opacity(0.12)
         static let errorBorder = danger.opacity(0.55)
 
         /// 视频/设计图等本地图片的占位底
         static let imagePlaceholder = raised
         /// 站点 logo 统一芯片：浅中性底保证与多数站点深色 logo 有对比
-        static let logoChip = SwiftUI.Color(red: 0.93, green: 0.93, blue: 0.95)
+        static let logoChip = PairValues.logoChip.color
         /// 芯片上的兜底字母（深字，同芯片组件外观）
         static let logoChipInk = SwiftUI.Color(red: 0.24, green: 0.25, blue: 0.28)
     }
@@ -197,12 +257,13 @@ nonisolated enum Design {
         static let monoCaption = SwiftUI.Font.system(size: 11, design: .monospaced)
         static let monoDigit = SwiftUI.Font.system(size: 12, design: .monospaced).monospacedDigit()
 
-        /// 正文 Markdown 字阶：正文由 WebView 渲染，CSS 直取这组数值（SwiftUI.Font 不暴露字号）
-        static let markdownH1Size: CGFloat = 21
-        static let markdownH2Size: CGFloat = 17
-        static let markdownH3Size: CGFloat = 15
-        static let markdownBodySize: CGFloat = 14
-        static let markdownLineHeight: CGFloat = 1.65
+        /// 正文 Markdown 字阶：正文由 WebView 渲染，CSS 直取这组数值（SwiftUI.Font 不暴露字号）。
+        /// 对齐系统正文密度（13pt 档），标题按原生标题层级递缩
+        static let markdownH1Size: CGFloat = 19
+        static let markdownH2Size: CGFloat = 16
+        static let markdownH3Size: CGFloat = 14
+        static let markdownBodySize: CGFloat = 13
+        static let markdownLineHeight: CGFloat = 1.6
         static let codeSize: CGFloat = 12
         static let code = SwiftUI.Font.system(size: codeSize, design: .monospaced)
     }

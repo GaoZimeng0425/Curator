@@ -33,10 +33,8 @@ struct SettingsView: View {
             .padding(Design.Spacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.never)
         .frame(width: Design.Metrics.settingsWidth, height: Design.Metrics.settingsHeight)
         .background(Design.Palette.background)
-        .preferredColorScheme(.dark)
         .onDisappear { copyResetTask?.cancel() }
     }
 

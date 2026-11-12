@@ -180,7 +180,6 @@ struct WikiListView: View {
                 .padding(.horizontal, density.listRowHorizontalPadding)
                 .padding(.vertical, Design.Spacing.lg)
             }
-            .scrollIndicators(.never)
             .onChange(of: library.selectedID) { _, newID in
                 guard let newID else { return }
                 // 滚进可视区只服务键盘 ↑↓ 选中的场景
@@ -509,7 +508,6 @@ private struct ListSkeletonView: View {
             .padding(.horizontal, density.listRowHorizontalPadding)
             .padding(.vertical, Design.Spacing.lg)
         }
-        .scrollIndicators(.never)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("正在加载条目")
         .accessibilityIdentifier("wiki-list-loading")
