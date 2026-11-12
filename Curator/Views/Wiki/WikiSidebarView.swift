@@ -84,14 +84,8 @@ struct WikiSidebarView: View {
             .padding(.horizontal, density.sidebarHorizontalPadding)
             .padding(.vertical, Design.Spacing.lg)
         }
-        // 侧栏底：NSVisualEffectView 直控——比系统默认 sidebar 材质更透一档
-        // （underWindowBackground + behindWindow，桌面壁纸明显透入）
-        .background(SidebarVibrancyBackground())
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Design.Palette.hairline)
-                .frame(width: Design.Metrics.hairlineWidth)
-        }
+        // 侧栏底=系统 sidebar 材质（NavigationSplitView 自带）：工具栏与滚动区同一种材质，
+        // 不会有横缝，也随窗口焦点正常变灰——不再自铺 NSVisualEffectView
         .sheet(isPresented: $showPendingConfirm) {
             PendingConfirmSheet()
         }
@@ -471,22 +465,7 @@ private func rowBackground(hovering: Bool, selected: Bool, active: Bool = true) 
         )
 }
 
-// MARK: - 侧栏透明底（NSVisualEffectView 包装）
+// MARK: -（已撤）侧栏透明底
 
-/// 系统 sidebar 材质偏含蓄；这里直控材质取更透的 `underWindowBackground`
-/// + behind-window 混合 + 强制 active（窗口失焦也不褪成灰板）。
-private struct SidebarVibrancyBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .underWindowBackground
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = .underWindowBackground
-        view.blendingMode = .behindWindow
-        view.state = .active
-    }
-}
+/// 2026-11-12 移除：自铺 underWindowBackground 材质只盖住滚动区，工具栏条仍是系统材质，
+/// 两种材质横缝刺眼；且强制 active 导致窗口失焦时上下不一致。系统 sidebar 材质整列统一。

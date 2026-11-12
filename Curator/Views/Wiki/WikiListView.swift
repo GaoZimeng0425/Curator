@@ -31,11 +31,7 @@ struct WikiListView: View {
             list
         }
         .background(Design.Palette.panel)
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(Design.Palette.hairline)
-                .frame(width: Design.Metrics.hairlineWidth)
-        }
+        // 列分隔线交给 NavigationSplitView 系统分隔条，不再自画竖发丝线
         .onAppear { installDeleteMonitor() }
         .onDisappear { removeDeleteMonitor() }
         .confirmationDialog(
