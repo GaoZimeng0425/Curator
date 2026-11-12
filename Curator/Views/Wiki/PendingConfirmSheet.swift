@@ -9,8 +9,10 @@ import SwiftUI
 
 struct PendingConfirmSheet: View {
     @Environment(WikiLibrary.self) private var library
-    @Environment(ToastCenter.self) private var toast
     @Environment(\.dismiss) private var dismiss
+
+    /// 采纳失败走系统弹窗（原 toast 的错误分支）
+    @State private var adoptErrorText: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +24,17 @@ struct PendingConfirmSheet: View {
         }
         .frame(minWidth: Design.Metrics.sheetMinWidth, minHeight: Design.Metrics.sheetMinHeight)
         .background(Design.Palette.background)
+        .alert(
+            "采纳失败",
+            isPresented: Binding(
+                get: { adoptErrorText != nil },
+                set: { if !$0 { adoptErrorText = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(adoptErrorText ?? "")
+        }
     }
 
     private var header: some View {
@@ -76,7 +89,7 @@ struct PendingConfirmSheet: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(library.pendingProposals, id: \.id) { proposal in
-                        ProposalRow(proposal: proposal)
+                        ProposalRow(proposal: proposal) { adoptErrorText = $0 }
                     }
                 }
                 .padding(.horizontal, Design.Spacing.xl)
@@ -86,12 +99,11 @@ struct PendingConfirmSheet: View {
         }
     }
 
+    /// 一键采纳：成功静默（建议行消失即反馈），失败弹系统 alert。
     private func adoptAll() {
         let result = library.adoptAllProposals()
         if result.failed > 0 {
-            toast.show("已归位 \(result.applied) 条，\(result.failed) 条失败", kind: .error)
-        } else {
-            toast.show("已归位 \(result.applied) 条")
+            adoptErrorText = "已归位 \(result.applied) 条，\(result.failed) 条失败"
         }
         dismiss()
     }
@@ -101,10 +113,10 @@ struct PendingConfirmSheet: View {
 
 private struct ProposalRow: View {
     @Environment(WikiLibrary.self) private var library
-    @Environment(ToastCenter.self) private var toast
     @State private var hovering = false
 
     let proposal: Proposal
+    let onFailure: (String) -> Void
 
     private var whatItem: WikiItem? {
         library.item(id: proposal.id)
@@ -189,17 +201,16 @@ private struct ProposalRow: View {
         .accessibilityIdentifier("wiki-proposal-row-\(proposal.id)")
     }
 
+    /// 采纳成功静默（行消失即反馈），失败上抛给浮层弹 alert。
     private func adopt() {
         do {
-            let moved = try library.adoptProposal(proposal)
-            toast.show("已归位 → \(moved.path)")
+            _ = try library.adoptProposal(proposal)
         } catch {
-            toast.show("采纳失败：\(error)", kind: .error)
+            onFailure("采纳失败：\(error.localizedDescription)")
         }
     }
 
     private func reject() {
         library.rejectProposal(proposal)
-        toast.show("已否决，留在待整理", kind: .info)
     }
 }

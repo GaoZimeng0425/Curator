@@ -12,12 +12,13 @@ struct WikiQuickCaptureView: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
-    @Environment(ToastCenter.self) private var toast
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
     @State private var errorText: String?
     @State private var isSubmitting = false
+    /// 连续收录模式下的就地成功反馈（非连续模式直接关浮层，不提示）
+    @State private var lastCaptured: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -96,6 +97,13 @@ struct WikiQuickCaptureView: View {
                     .foregroundStyle(Design.Palette.inkTertiary)
                     .lineLimit(2)
                     .truncationMode(.middle)
+            }
+
+            if let lastCaptured {
+                Label(lastCaptured, systemImage: "checkmark")
+                    .font(Design.Font.caption)
+                    .foregroundStyle(Design.Palette.statusUsing)
+                    .lineLimit(1)
             }
 
             if let errorText {
@@ -189,11 +197,14 @@ struct WikiQuickCaptureView: View {
                 }
                 switch try await captureService.submit(payload) {
                 case let .created(item, degraded):
-                    toast.show(degraded
-                        ? "已收下《\(item.title)》· 标题未抓到"
-                        : "已收下《\(item.title)》")
+                    // 非连续模式直接关浮层（待整理角标 +1 即反馈）；连续模式就地亮一行 ✓
+                    if continuous {
+                        lastCaptured = degraded
+                            ? "已收下《\(item.title)》· 标题未抓到"
+                            : "已收下《\(item.title)》"
+                    }
                 case let .existing(item):
-                    toast.show("已在库《\(item.title)》", kind: .info)
+                    revealExisting(item)
                 }
                 if continuous {
                     text = ""
@@ -205,5 +216,15 @@ struct WikiQuickCaptureView: View {
                 errorText = "收录失败：\(error.localizedDescription)"
             }
         }
+    }
+
+    /// 已在库：关浮层直接选中该条；被当前筛选挡住时先回「全部」。
+    private func revealExisting(_ item: WikiItem) {
+        dismiss()
+        library.scope = .all
+        if !library.filtered.contains(where: { $0.id == item.id }) {
+            library.query = ""
+        }
+        library.selectedID = item.id
     }
 }

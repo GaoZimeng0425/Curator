@@ -33,7 +33,6 @@
 		379CD509CA7BE21018FA0E84 /* Source.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1D24C806C308418113A703 /* Source.swift */; };
 		39283E68B8F96A997DA7A36D /* MigrationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0394105F894446B60B8AB7BD /* MigrationState.swift */; };
 		3B27100455029E30E99B5665 /* ph-2026-09-27.md in Resources */ = {isa = PBXBuildFile; fileRef = DA3AA2725150A6BF3EB8B19E /* ph-2026-09-27.md */; };
-		3F31C35070229A72ECE2656B /* StatusBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF94A04C8680EB6216D6A244 /* StatusBarView.swift */; };
 		40061EE76E2AD5898A3165F7 /* UserMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5256BED6CBB1BCC7C5BB7A7E /* UserMark.swift */; };
 		40503167BA0E123BAD594B41 /* DirectoryFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34DB07F8D21046DEE4090651 /* DirectoryFingerprint.swift */; };
 		40922287635C131B4ADA88C3 /* HotkeyCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0BCBE97D8F89BF8E05E4DB /* HotkeyCenterTests.swift */; };
@@ -102,7 +101,6 @@
 		DCE30DFAFF3EDD7E8FD052F7 /* Migration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8928614DED6672FB43A970CC /* Migration.swift */; };
 		E02FBDD797A4764B3DF99ED0 /* CuratorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7041B9D2F1723FC2DFB159 /* CuratorApp.swift */; };
 		E120901263CB9A4060C64698 /* WikiMCPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139D63E730F9F8BEC2DB9866 /* WikiMCPServer.swift */; };
-		E3F48A1784D1BD679E08463B /* ToastCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B66E0E33F7DACDFD3CDF438 /* ToastCenter.swift */; };
 		E446DCF3A83C4A7B2B4EBCCE /* AgentManual.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BCEBB66E02CC7760DC5EB2F /* AgentManual.swift */; };
 		E51FD9D899FE476A7AB4EFCE /* ShareFailureReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ECE5AAC4044ED6DA6B60984 /* ShareFailureReason.swift */; };
 		E60AEC86093BFDDD4D5A0CFD /* ImageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3A42686DF6C1D8E91E6058 /* ImageStore.swift */; };
@@ -169,7 +167,6 @@
 		15F26275127213E511E5FF93 /* QuickCaptureCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureCenter.swift; sourceTree = "<group>"; };
 		17F0C3D16479BB0998AA90AB /* MarkdownBodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBodyView.swift; sourceTree = "<group>"; };
 		18347F73B53A13850E7CE618 /* DailyReportParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyReportParser.swift; sourceTree = "<group>"; };
-		1B66E0E33F7DACDFD3CDF438 /* ToastCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastCenter.swift; sourceTree = "<group>"; };
 		1F77B1423D9E8F4CBFDD312B /* WikiMCPToolDefinitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiMCPToolDefinitions.swift; sourceTree = "<group>"; };
 		2223407564C889E10EFE3884 /* ShareSubmission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSubmission.swift; sourceTree = "<group>"; };
 		23DE39AD9D6AAD4C88D5C35F /* ShareSubmissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSubmissionTests.swift; sourceTree = "<group>"; };
@@ -246,7 +243,6 @@
 		B4532411C89A01F199730AF8 /* WikiMCPTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiMCPTools.swift; sourceTree = "<group>"; };
 		BF0125A429812D43EBDAD3B7 /* ChannelDirectoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelDirectoryStore.swift; sourceTree = "<group>"; };
 		BF6B0B1E2260FBA384610B9B /* macos-2026-09-24.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "macos-2026-09-24.md"; sourceTree = "<group>"; };
-		BF94A04C8680EB6216D6A244 /* StatusBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBarView.swift; sourceTree = "<group>"; };
 		C17D9230ECA257A95C04BC5E /* WikiExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiExportTests.swift; sourceTree = "<group>"; };
 		C6F0D9604E521C350ABFD533 /* WikiItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiItem.swift; sourceTree = "<group>"; };
 		CCA8E210C7184D57575396DC /* MultipartParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultipartParser.swift; sourceTree = "<group>"; };
@@ -459,8 +455,6 @@
 				347DF098D8C5CFEBC6AC3EE2 /* PendingConfirmSheet.swift */,
 				15F26275127213E511E5FF93 /* QuickCaptureCenter.swift */,
 				77328B0A918DE54A21A80CA8 /* SiteLogoView.swift */,
-				BF94A04C8680EB6216D6A244 /* StatusBarView.swift */,
-				1B66E0E33F7DACDFD3CDF438 /* ToastCenter.swift */,
 				91A6E1AE0F3903E783996FF5 /* WikiDetailView.swift */,
 				A72B27BC835DAEE4C2DD6C6B /* WikiDropSupport.swift */,
 				D64B46EC20FD5F6E49C02F8C /* WikiListView.swift */,
@@ -754,8 +748,6 @@
 				CF5ADAFB8BA0FE4E84F5B274 /* ShareSubmission.swift in Sources */,
 				ED27DAFD117DF0430979D922 /* SiteLogoView.swift in Sources */,
 				379CD509CA7BE21018FA0E84 /* Source.swift in Sources */,
-				3F31C35070229A72ECE2656B /* StatusBarView.swift in Sources */,
-				E3F48A1784D1BD679E08463B /* ToastCenter.swift in Sources */,
 				0027FE0444C74EA56D109C5C /* URLFixup.swift in Sources */,
 				113B67A58CA7CFD8CB842404 /* URLNormalizer.swift in Sources */,
 				40061EE76E2AD5898A3165F7 /* UserMark.swift in Sources */,

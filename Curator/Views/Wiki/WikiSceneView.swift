@@ -6,26 +6,34 @@ import SwiftUI
 //
 // 侧栏（目录树/星标/待整理/标签） | 条目列表 | Markdown 预览（可编辑）
 // 外部存储变更（agent 归位）通过 2s 轮询 + 窗口激活刷新拉齐。
+// 原生反馈面（2026-11-12）：底部状态栏与 toast 退役——计数进窗口副标题（Mail 式），
+// 快捷键进菜单栏（CuratorApp.commands）；收录成功靠「待整理」角标 +1 /
+// 已在库直接选中，失败走系统 alert。
+
+extension Notification.Name {
+    /// 菜单栏「搜索 ⌘F」→ 场景层聚焦搜索框
+    static let curatorFocusSearch = Notification.Name("curatorFocusSearch")
+}
 
 struct WikiSceneView: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
-    @Environment(ToastCenter.self) private var toast
+    @Environment(MainWindowPresenter.self) private var mainWindowPresenter
     @Environment(\.linkOpener) private var linkOpener
     @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
 
     @FocusState private var searchFocused: Bool
+    /// 拖拽收录失败等场景的系统弹窗（原 toast 的错误分支收编于此）
+    @State private var captureErrorText: String?
 
     private var density: Design.Density {
         Design.Density.resolve(densityRaw)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            mainSplit
-            StatusBarView()
-        }
+        mainSplit
+            .environment(\.designDensity, density)
     }
 
     private var mainSplit: some View {
@@ -36,6 +44,8 @@ struct WikiSceneView: View {
         } detail: {
             WikiDetailView()
         }
+        .navigationTitle(scopeTitle)
+        .navigationSubtitle("共 \(library.filtered.count) 条")
         .onDrop(of: [.url, .image], isTargeted: nil) { providers in
             handleDrop(providers)
         }
@@ -45,18 +55,22 @@ struct WikiSceneView: View {
         )) {
             WikiQuickCaptureView()
         }
-        .overlay(alignment: .bottomTrailing) {
-            if let message = toast.message {
-                ToastView(message: message, kind: toast.kind)
-                    .padding(Design.Spacing.lg)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
-        }
-        .animation(Design.Motion.toast, value: toast.message)
-        .animation(Design.Motion.toast, value: toast.kind)
         .background(SceneKeyboardShortcuts(searchFocused: $searchFocused))
-        .environment(\.designDensity, density)
+        .background(MainWindowReporter())
+        .onReceive(NotificationCenter.default.publisher(for: .curatorFocusSearch)) { _ in
+            searchFocused = true
+        }
+        .alert(
+            "收录失败",
+            isPresented: Binding(
+                get: { captureErrorText != nil },
+                set: { if !$0 { captureErrorText = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(captureErrorText ?? "")
+        }
         .task {
             // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新
             try? await Task.sleep(for: .milliseconds(150))
@@ -72,35 +86,71 @@ struct WikiSceneView: View {
         .accessibilityIdentifier("wiki-scene")
     }
 
-    /// 拖拽投放（URL 优先、图片次之；全失败 toast 报原因）。
+    /// 窗口标题 = 当前范围（Mail 式：范围名 + 副标题计数）
+    private var scopeTitle: String {
+        switch library.scope {
+        case .all: "全部"
+        case .starred: "星标"
+        case .inbox: "待整理"
+        case let .directory(path):
+            path.split(separator: "/").last.map(String.init) ?? "根目录"
+        case let .tag(tag): "#\(tag)"
+        }
+    }
+
+    /// 拖拽投放（URL 优先、图片次之）：成功静默（待整理角标 +1 / 已在库选中），
+    /// 失败走系统 alert。
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard WikiDropSupport.accepts(providers: providers) else { return false }
         Task {
             guard let payload = await WikiDropSupport.loadPayload(from: providers) else {
-                toast.show("无法识别拖入的内容", kind: .error)
+                captureErrorText = "无法识别拖入的内容"
                 return
             }
             do {
                 switch try await captureService.submit(payload) {
-                case let .created(item, degraded):
-                    toast.show(degraded
-                        ? "已收下《\(item.title)》· 标题未抓到"
-                        : "已收下《\(item.title)》")
+                case .created:
+                    break // 「待整理」计数 +1 即反馈
                 case let .existing(item):
-                    toast.show("已在库《\(item.title)》", kind: .info)
-                    library.selectedID = item.id
+                    reveal(item)
                 }
             } catch {
-                toast.show("收录失败：\(error)", kind: .error)
+                captureErrorText = "收录失败：\(error.localizedDescription)"
             }
         }
         return true
     }
+
+    /// 已在库：直接选中该条；若被当前筛选挡住，先回到「全部」。
+    private func reveal(_ item: WikiItem) {
+        library.scope = .all
+        if !library.filtered.contains(where: { $0.id == item.id }) {
+            library.query = ""
+        }
+        library.selectedID = item.id
+    }
 }
 
-// MARK: - 场景级快捷键（⌘F / ↩ / ↑↓）
+// MARK: - 主窗口弱引用（热键置前用；不再按窗口标题查找）
 
-/// 零尺寸快捷键承载；与收录按钮的快捷键不重叠。
+private struct MainWindowReporter: NSViewRepresentable {
+    @Environment(MainWindowPresenter.self) private var presenter
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        Task { @MainActor in
+            presenter.mainWindow = view.window
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        presenter.mainWindow = view.window
+    }
+}
+
+// MARK: - 场景级快捷键（↑↓ / ↩；⌘F、⌘⇧C 已入菜单栏）
+
 /// ↑↓ 走 NSEvent 本地 monitor（D1a：不占焦点，鼠标点击不被吞）；
 /// 文本框编辑中一律放行，保证光标移动/回车换行照常。
 private struct SceneKeyboardShortcuts: View {
@@ -111,13 +161,11 @@ private struct SceneKeyboardShortcuts: View {
     @State private var monitor: Any?
 
     var body: some View {
-        catcher("聚焦搜索（⌘F）", key: "f", modifiers: .command) {
-            searchFocused = true
-        }
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
-        .onAppear { installKeyMonitor() }
-        .onDisappear { removeKeyMonitor() }
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onAppear { installKeyMonitor() }
+            .onDisappear { removeKeyMonitor() }
     }
 
     private func installKeyMonitor() {
@@ -153,16 +201,5 @@ private struct SceneKeyboardShortcuts: View {
     private var isTextEditing: Bool {
         guard let responder = NSApp.keyWindow?.firstResponder else { return false }
         return responder is NSTextView || responder is NSTextField
-    }
-
-    private func catcher(
-        _ label: String,
-        key: KeyEquivalent,
-        modifiers: EventModifiers,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(label, action: action)
-            .keyboardShortcut(key, modifiers: modifiers)
-            .hidden()
     }
 }

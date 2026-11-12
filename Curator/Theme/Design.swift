@@ -188,6 +188,8 @@ nonisolated enum Design {
         static let hover = accent.opacity(0.06)
         /// 行选中：琥珀 16%，全场统一铺满整行
         static let selection = accent.opacity(0.16)
+        /// 窗口失焦时的选中色：系统「未强调选中」原生灰（Finder/Mail 同款行为）
+        static let selectionInactive = SwiftUI.Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
 
         /// 选中态不描边；该 token 仅供状态分段/焦点环等极少数描边场景
         static let focus = accent

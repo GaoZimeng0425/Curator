@@ -575,6 +575,7 @@ private struct WikiElementRow: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(\.designDensity) private var density
     @Environment(\.linkOpener) private var linkOpener
+    @Environment(\.controlActiveState) private var activeState
     @State private var hovering = false
 
     let item: WikiItem
@@ -672,6 +673,12 @@ private struct WikiElementRow: View {
         .background(cardShape.fill(cardFill))
         .overlay(cardShape.stroke(cardBorder, lineWidth: Design.Metrics.hairlineWidth))
         .onHover { hovering = $0 }
+        // 双击 = 打开原链接（原生列表习惯；单击仍是选中）
+        .onTapGesture(count: 2) {
+            if let url = item.url.flatMap(URL.init(string:)) {
+                onOpen(url)
+            }
+        }
         .contextMenu {
             if let url = item.url.flatMap(URL.init(string:)) {
                 Button("打开原链接") { onOpen(url) }
@@ -730,13 +737,18 @@ private struct WikiElementRow: View {
     }
 
     private var cardFill: SwiftUI.Color {
-        if selected { return Design.Palette.selection }
-        return hovering ? Design.Palette.raisedHover : Design.Palette.raised
+        if selected { return isActive ? Design.Palette.selection : Design.Palette.selectionInactive }
+        return hovering && isActive ? Design.Palette.raisedHover : Design.Palette.raised
     }
 
     private var cardBorder: SwiftUI.Color {
         if selected { return Design.Palette.accent.opacity(0.5) }
-        return hovering ? Design.Palette.hairlineStrong : Design.Palette.hairline
+        return hovering && isActive ? Design.Palette.hairlineStrong : Design.Palette.hairline
+    }
+
+    /// 窗口失焦：选中退成系统未强调灰、hover 消隐（原生行为）
+    private var isActive: Bool {
+        activeState != .inactive
     }
 
     private var starButton: some View {

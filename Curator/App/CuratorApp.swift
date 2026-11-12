@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - 主窗口呈现协调（热键必须把 Curator 带到前台）
@@ -9,15 +10,17 @@ import SwiftUI
 final class MainWindowPresenter {
     /// 主场景注册的重开动作（openWindow(id: "main")）。
     var reopenMain: (() -> Void)?
+    /// 主窗口弱引用（场景侧 MainWindowReporter 写入）——不再按标题查找。
+    weak var mainWindow: NSWindow?
 
     /// 前置主窗口：activate → 有窗口就置前，没有（被关掉）就重开。
     /// activate/窗口查找注入位：单测断言「激活先于置前/重开」的顺序与分支。
     func bringAppForward(
         activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) },
-        findMainWindow: () -> NSWindow? = { NSApp.windows.first(where: { $0.title == "Curator" }) }
+        findMainWindow: (() -> NSWindow?)? = nil
     ) {
         activate()
-        if let window = findMainWindow() {
+        if let window = findMainWindow?() ?? mainWindow {
             window.makeKeyAndOrderFront(nil)
         } else {
             reopenMain?()
@@ -37,7 +40,6 @@ struct CuratorApp: App {
     @State private var captureServer: CaptureServer
     /// ⌘⇧C：剪贴板 URL 直接收下；否则最小浮层（QuickCaptureCenter）。
     @State private var quickCapture = QuickCaptureCenter()
-    @State private var toast = ToastCenter()
     @State private var mainWindowPresenter = MainWindowPresenter()
 
     init() {
@@ -53,9 +55,7 @@ struct CuratorApp: App {
         let presenter = MainWindowPresenter()
         _mainWindowPresenter = State(initialValue: presenter)
         let quickCapture = QuickCaptureCenter()
-        let toast = ToastCenter()
         _quickCapture = State(initialValue: quickCapture)
-        _toast = State(initialValue: toast)
         // 热键全同步（NFR2.1）：先 bringAppForward（activate + 主窗口置前/重开），
         // 再开快捷收录浮层（剪贴板预填在 requestBegin 内，与工具栏＋行为一致）
         _hotkeyCenter = State(initialValue: GlobalHotkeyCenter(
@@ -87,7 +87,6 @@ struct CuratorApp: App {
                 .environment(library)
                 .environment(captureService)
                 .environment(quickCapture)
-                .environment(toast)
                 .environment(mainWindowPresenter)
                 .frame(minWidth: 1080, minHeight: 640)
                 .task {
@@ -98,6 +97,51 @@ struct CuratorApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 760)
+        .commands {
+            // 文件菜单：收录…（快捷键从工具栏按钮迁到菜单栏；工具栏按钮保留）
+            CommandGroup(after: .newItem) {
+                Button("收录链接…") {
+                    mainWindowPresenter.bringAppForward()
+                    quickCapture.requestBegin()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            }
+            // 编辑菜单：搜索（场景层监听 curatorFocusSearch 聚焦搜索框）
+            CommandGroup(after: .textEditing) {
+                Divider()
+                Button("搜索") {
+                    NotificationCenter.default.post(name: .curatorFocusSearch, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: .command)
+            }
+            // 条目菜单：对当前选中条目的动作（原底部状态栏键帽提示的正式归宿）
+            CommandMenu("条目") {
+                Button("打开原链接") {
+                    if let url = library.selection?.url.flatMap(URL.init(string:)) {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .disabled(library.selection?.url == nil)
+
+                Button("拷贝链接") {
+                    if let url = library.selection?.url.flatMap(URL.init(string:)) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    }
+                }
+                .disabled(library.selection?.url == nil)
+
+                Divider()
+
+                Button(library.selection?.starred == true ? "取消星标" : "星标") {
+                    if let item = library.selection {
+                        _ = try? library.toggleStar(id: item.id)
+                    }
+                }
+                .disabled(library.selection == nil)
+            }
+        }
         Settings {
             SettingsView()
                 .environment(library)

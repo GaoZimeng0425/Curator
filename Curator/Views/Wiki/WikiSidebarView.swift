@@ -179,6 +179,7 @@ private struct SidebarSectionHeader: View {
 private struct ScopeRow: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(\.designDensity) private var density
+    @Environment(\.controlActiveState) private var activeState
     @State private var hovering = false
 
     let symbol: String
@@ -219,7 +220,7 @@ private struct ScopeRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected))
+        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
         .accessibilityLabel("\(title)，\(count) 条")
         .accessibilityValue(selected ? "已选中" : "")
         .accessibilityIdentifier(accessibilityID)
@@ -230,6 +231,7 @@ private struct ScopeRow: View {
 
 private struct PendingRow: View {
     @Environment(\.designDensity) private var density
+    @Environment(\.controlActiveState) private var activeState
     @State private var hovering = false
 
     let count: Int
@@ -259,7 +261,7 @@ private struct PendingRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: false))
+        .background(rowBackground(hovering: hovering, selected: false, active: activeState != .inactive))
         .accessibilityLabel("待确认，\(count) 条")
         .accessibilityIdentifier("wiki-scope-待确认")
     }
@@ -270,6 +272,7 @@ private struct PendingRow: View {
 private struct TagRow: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(\.designDensity) private var density
+    @Environment(\.controlActiveState) private var activeState
     @State private var hovering = false
 
     let entry: (tag: String, count: Int)
@@ -298,7 +301,7 @@ private struct TagRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected))
+        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
         .accessibilityLabel("#\(entry.tag)，\(entry.count) 条")
         .accessibilityValue(selected ? "已选中" : "")
         .accessibilityIdentifier("wiki-scope-tag-\(entry.tag)")
@@ -310,6 +313,7 @@ private struct TagRow: View {
 private struct DirectoryNodeRow: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(\.designDensity) private var density
+    @Environment(\.controlActiveState) private var activeState
     @State private var expanded = true
     @State private var hovering = false
 
@@ -352,7 +356,7 @@ private struct DirectoryNodeRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected))
+        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
         .accessibilityLabel("\(node.name)，\(node.count) 条")
         .accessibilityValue(accessibilityValue)
         .accessibilityIdentifier("wiki-dir-\(node.path)")
@@ -456,11 +460,15 @@ private struct SidebarCount: View {
     }
 }
 
-// MARK: - 共用行背景（整行铺色，无边框）
+// MARK: - 共用行背景（整行铺色；窗口失焦时选中退成系统未强调灰、hover 消隐）
 
-private func rowBackground(hovering: Bool, selected: Bool) -> some View {
+private func rowBackground(hovering: Bool, selected: Bool, active: Bool = true) -> some View {
     RoundedRectangle(cornerRadius: Design.Radius.row, style: .continuous)
-        .fill(selected ? Design.Palette.selection : (hovering ? Design.Palette.hover : .clear))
+        .fill(
+            selected
+                ? (active ? Design.Palette.selection : Design.Palette.selectionInactive)
+                : (hovering && active ? Design.Palette.hover : .clear)
+        )
 }
 
 // MARK: - 侧栏透明底（NSVisualEffectView 包装）

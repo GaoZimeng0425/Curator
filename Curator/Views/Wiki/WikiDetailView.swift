@@ -10,7 +10,6 @@ import SwiftUI
 
 struct WikiDetailView: View {
     @Environment(WikiLibrary.self) private var library
-    @Environment(ToastCenter.self) private var toast
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.designDensity) private var density
@@ -25,6 +24,8 @@ struct WikiDetailView: View {
     @State private var draftBody = ""
     @State private var saveTask: Task<Void, Never>?
     @State private var pendingDelete: WikiItem?
+    /// 就地保存失败走系统弹窗（原 toast 的错误分支）
+    @State private var saveErrorText: String?
 
     var body: some View {
         Group {
@@ -74,7 +75,6 @@ struct WikiDetailView: View {
                 } label: {
                     Label("收录", systemImage: "plus.circle.fill")
                 }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
                 .help("打开快捷收录浮层，剪贴板链接自动预填")
                 .accessibilityIdentifier("wiki-add-button")
             }
@@ -96,12 +96,22 @@ struct WikiDetailView: View {
                     flush()
                     try? library.delete(id: item.id)
                     pendingDelete = nil
-                    toast.show("已移至废纸篓")
                 }
             }
             Button("取消", role: .cancel) { pendingDelete = nil }
         } message: {
             Text("文件会移入系统废纸篓，可恢复。")
+        }
+        .alert(
+            "保存失败",
+            isPresented: Binding(
+                get: { saveErrorText != nil },
+                set: { if !$0 { saveErrorText = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(saveErrorText ?? "")
         }
     }
 
@@ -267,7 +277,6 @@ struct WikiDetailView: View {
 
                     Button {
                         linkOpener.copy(url.absoluteString)
-                        toast.show("链接已拷贝", kind: .info)
                     } label: {
                         Label("拷贝链接", systemImage: "link")
                     }
@@ -491,7 +500,7 @@ extension WikiDetailView {
                 body: draftBody
             )
         } catch {
-            toast.show("保存失败：\(error)", kind: .error)
+            saveErrorText = error.localizedDescription
         }
     }
 }
