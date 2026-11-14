@@ -1,91 +1,77 @@
 import AppKit
 import SwiftUI
 
-// MARK: - 侧栏（目录主导 · 44pt 行 · 1px guide 树）
+// MARK: - 侧栏（系统 List 骨架 · 自定行内容 · 无常显三角）
 
 //
-// 分组标题是句式二级标题（14pt / 600），不做大写宽距 micro 字母装饰。
-// 所有行都是 full-width 可点（D1）：整行铺 hover / 选中色，内容居左，计数右对齐且留位。
-// 目录树保留 V2：1px 竖 guide 线 + 点行折叠，无 chevron glyph；子级每层缩进 12pt。
+// 2026-11-14 样板：行为与尺寸交给系统 sidebar List（选中胶囊、失焦变灰、↑↓ 键、行高跟随
+// 「系统设置 › 外观 › 侧栏图标大小」、悬停不铺色），视觉只在行内容上做取舍：
+// - 分组标题自绘（系统折叠箭头比标题字还大，不协调）：标题保持系统分组标题字号，
+//   箭头缩到比标题小一档、与目录行箭头同尺寸，只在悬停时浮现，且右缘让出滚动条；
+// - 不用 OutlineGroup——它的左侧常显三角是用户明确不要的；
+// - 行内容自排（图标尺寸与图文间距由令牌决定，不吃系统 Label 的图标槽）；
+// - 目录树自己平铺展开：缩进表达层级，折叠箭头同样只在悬停行时出现在右侧；
+// - 计数用系统 `.badge`，0 自动隐藏；只有「待整理 / 待确认」染强调色，其余一律系统次级灰。
 
 struct WikiSidebarView: View {
     @Environment(WikiLibrary.self) private var library
-    @Environment(\.designDensity) private var density
 
     @State private var showFailures = false
-    @State private var showTags = false
     @State private var showPendingConfirm = false
+    @State private var directoriesExpanded = true
+    @State private var tagsExpanded = false
+    /// 折叠的目录路径；默认全部展开（与旧侧栏一致），刷新时节点按 path 认领状态
+    @State private var collapsedDirectories: Set<String> = []
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ScopeRow(
+        List(selection: scopeSelection) {
+            Section {
+                scopeRow(
+                    "全部",
                     symbol: "tray.full",
-                    tint: Design.Palette.inkTertiary,
-                    title: "全部",
-                    count: library.totalCount,
+                    tint: Design.Palette.scopeAll,
                     scope: .all,
-                    accessibilityID: "wiki-scope-全部"
+                    count: library.totalCount
                 )
-                ScopeRow(
+                scopeRow(
+                    "星标",
                     symbol: "star",
                     tint: Design.Palette.star,
-                    title: "星标",
-                    count: library.starredCount,
                     scope: .starred,
-                    accessibilityID: "wiki-scope-星标"
+                    count: library.starredCount
                 )
-                ScopeRow(
+                scopeRow(
+                    "待整理",
                     symbol: "tray.and.arrow.down",
-                    tint: library.inboxCount > 0 ? Design.Palette.accent : Design.Palette.inkTertiary,
-                    title: "待整理",
-                    count: library.inboxCount,
+                    tint: Design.Palette.scopeInbox,
                     scope: .inbox,
-                    badge: library.inboxCount > 0,
-                    accessibilityID: "wiki-scope-待整理"
+                    count: library.inboxCount
                 )
                 if !library.pendingProposals.isEmpty {
-                    PendingRow(count: library.pendingProposals.count) {
-                        showPendingConfirm = true
-                    }
-                }
-
-                SidebarSectionHeader("目录")
-
-                if library.tree.isEmpty {
-                    Text("让 agent 整理「待整理」后，目录会出现在这里")
-                        .font(Design.Font.caption)
-                        .foregroundStyle(Design.Palette.inkTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Design.Metrics.sidebarChildIndent)
-                        .padding(.vertical, Design.Spacing.sm)
-                } else {
-                    ForEach(library.tree) { node in
-                        DirectoryNodeRow(node: node, depth: 0)
-                    }
-                }
-
-                if !library.failures.isEmpty {
-                    FailureRow(count: library.failures.count) { showFailures = true }
-                }
-
-                SidebarSectionHeader(
-                    "标签",
-                    isExpanded: showTags,
-                    action: { showTags.toggle() }
-                )
-
-                if showTags {
-                    ForEach(library.topTags, id: \.tag) { entry in
-                        TagRow(entry: entry)
-                    }
+                    pendingRow(count: library.pendingProposals.count)
                 }
             }
-            .padding(.horizontal, density.sidebarHorizontalPadding)
-            .padding(.vertical, Design.Spacing.lg)
+
+            Section {
+                if directoriesExpanded {
+                    directoryRows
+                }
+            } header: {
+                SidebarSectionHeader(title: "目录", isExpanded: $directoriesExpanded)
+            }
+            .collapsible(false)
+
+            Section {
+                if tagsExpanded {
+                    tagRows
+                }
+            } header: {
+                SidebarSectionHeader(title: "标签", isExpanded: $tagsExpanded)
+            }
+            .collapsible(false)
         }
-        // 侧栏底=系统 sidebar 材质（NavigationSplitView 自带）：工具栏与滚动区同一种材质，
-        // 不会有横缝，也随窗口焦点正常变灰——不再自铺 NSVisualEffectView
+        .listStyle(.sidebar)
+        // 底=系统 sidebar 材质（NavigationSplitView 自带）：工具栏与滚动区同一种材质，随窗口焦点变灰
         .sheet(isPresented: $showPendingConfirm) {
             PendingConfirmSheet()
         }
@@ -102,6 +88,138 @@ struct WikiSidebarView: View {
         )
     }
 
+    // MARK: 分组内容
+
+    @ViewBuilder
+    private var directoryRows: some View {
+        if library.tree.isEmpty {
+            Text("让 agent 整理「待整理」后，目录会出现在这里")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .selectionDisabled()
+        } else {
+            ForEach(visibleDirectories, id: \.node.path) { entry in
+                DirectoryRow(
+                    node: entry.node,
+                    depth: entry.depth,
+                    isExpanded: !collapsedDirectories.contains(entry.node.path),
+                    toggle: { toggleDirectory(entry.node.path) }
+                )
+                .tag(WikiQuery.Scope.directory(entry.node.path))
+            }
+        }
+        if !library.failures.isEmpty {
+            failureRow(count: library.failures.count)
+        }
+    }
+
+    private var tagRows: some View {
+        ForEach(library.topTags, id: \.tag) { entry in
+            SidebarRowLabel(title: entry.tag, symbol: "number")
+                .badge(entry.count)
+                .tag(WikiQuery.Scope.tag(entry.tag))
+                .accessibilityLabel("#\(entry.tag)，\(entry.count) 条")
+                .accessibilityIdentifier("wiki-scope-tag-\(entry.tag)")
+        }
+    }
+
+    // MARK: 选中 ↔ 资料库范围
+
+    /// List 的选中直接映射 `library.scope`；不可选的动作行（待确认 / 解析失败）不带 tag，
+    /// 点击它们不会把选中清成 nil——nil 一律忽略，范围永远有值。
+    private var scopeSelection: Binding<WikiQuery.Scope?> {
+        Binding(
+            get: { library.scope },
+            set: { newValue in
+                if let newValue {
+                    library.scope = newValue
+                }
+            }
+        )
+    }
+
+    // MARK: 行
+
+    private func scopeRow(
+        _ title: String,
+        symbol: String,
+        tint: Color,
+        scope: WikiQuery.Scope,
+        count: Int
+    ) -> some View {
+        SidebarRowLabel(title: title, symbol: symbol, tint: tint)
+            .badge(badgeText(count, highlighted: scope == .inbox))
+            .tag(scope)
+            .accessibilityLabel("\(title)，\(count) 条")
+            .accessibilityIdentifier("wiki-scope-\(title)")
+    }
+
+    private func pendingRow(count: Int) -> some View {
+        Button {
+            showPendingConfirm = true
+        } label: {
+            SidebarRowLabel(title: "待确认", symbol: "questionmark.bubble", tint: Design.Palette.accent)
+                .badge(badgeText(count, highlighted: true))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("待确认，\(count) 条")
+        .accessibilityIdentifier("wiki-scope-待确认")
+    }
+
+    private func failureRow(count: Int) -> some View {
+        Button {
+            showFailures = true
+        } label: {
+            SidebarRowLabel(
+                title: "\(count) 个文件无法解析",
+                symbol: "exclamationmark.triangle.fill",
+                tint: Design.Palette.danger
+            )
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(count) 个文件无法解析，查看详情")
+        .accessibilityIdentifier("wiki-parse-failures")
+    }
+
+    /// 只有需要处理的计数（待整理 / 待确认）染强调色；0 返回 nil 让系统隐藏角标。
+    private func badgeText(_ count: Int, highlighted: Bool) -> Text? {
+        guard count > 0 else { return nil }
+        let text = Text("\(count)")
+        return highlighted ? text.foregroundStyle(.tint) : text
+    }
+
+    // MARK: 目录树平铺
+
+    private struct DirectoryEntry {
+        let node: WikiTree.Node
+        let depth: Int
+    }
+
+    /// 前序遍历把树压平成可见行；折叠节点的子孙不出现。
+    private var visibleDirectories: [DirectoryEntry] {
+        var result: [DirectoryEntry] = []
+        func walk(_ nodes: [WikiTree.Node], depth: Int) {
+            for node in nodes {
+                result.append(DirectoryEntry(node: node, depth: depth))
+                if !collapsedDirectories.contains(node.path) {
+                    walk(node.children, depth: depth + 1)
+                }
+            }
+        }
+        walk(library.tree, depth: 0)
+        return result
+    }
+
+    private func toggleDirectory(_ path: String) {
+        if collapsedDirectories.contains(path) {
+            collapsedDirectories = collapsedDirectories.subtracting([path])
+        } else {
+            collapsedDirectories = collapsedDirectories.union([path])
+        }
+    }
+
     private func failureDetail() -> String {
         let shown = library.failures.prefix(10)
         var lines = shown.map { "\($0.path) — \($0.reason)" }
@@ -113,359 +231,116 @@ struct WikiSidebarView: View {
     }
 }
 
-// MARK: - 分组标题（micro 标签：与可点行差整一档——11pt 三级灰、无铺色；组间 24pt）
+// MARK: - 目录行（缩进表层级；折叠箭头只在悬停时于右侧浮现）
 
-private struct SidebarSectionHeader: View {
-    @Environment(\.designDensity) private var density
-    @State private var hovering = false
-
-    let title: String
-    var isFirst = false
-    var isExpanded: Bool?
-    var action: (() -> Void)?
-
-    init(_ title: String, isFirst: Bool = false, isExpanded: Bool? = nil, action: (() -> Void)? = nil) {
-        self.title = title
-        self.isFirst = isFirst
-        self.isExpanded = isExpanded
-        self.action = action
-    }
-
-    var body: some View {
-        Group {
-            if let action {
-                Button(action: action) {
-                    content
-                }
-                .buttonStyle(.plain)
-                .onHover { hovering = $0 }
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("wiki-section-\(title)")
-            } else {
-                content
-            }
-        }
-        .padding(.top, isFirst ? 0 : density.sidebarSectionGap)
-    }
-
-    private var content: some View {
-        HStack(spacing: Design.Spacing.sm) {
-            Text(title)
-                .font(Design.Font.micro)
-                .foregroundStyle(Design.Palette.inkTertiary)
-            Spacer(minLength: 0)
-            if let isExpanded {
-                // 可折叠组的交互暗示只留给 chevron：hover 变亮、不铺整行色
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: Design.Metrics.chevronSize, weight: .semibold))
-                    .foregroundStyle(hovering ? Design.Palette.inkSecondary : Design.Palette.inkTertiary)
-            }
-        }
-        .padding(.horizontal, Design.Metrics.sidebarChildIndent)
-        .frame(height: Design.Metrics.sectionHeaderHeight)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle()) // 可折叠组整行仍是点击目标，只是外观不铺色
-    }
-}
-
-// MARK: - 资料库入口行（全行铺色；计数右对齐留位）
-
-private struct ScopeRow: View {
-    @Environment(WikiLibrary.self) private var library
-    @Environment(\.designDensity) private var density
-    @Environment(\.controlActiveState) private var activeState
-    @State private var hovering = false
-
-    let symbol: String
-    let tint: SwiftUI.Color
-    let title: String
-    let count: Int
-    let scope: WikiQuery.Scope
-    var badge = false
-    let accessibilityID: String
-
-    private var selected: Bool {
-        library.scope == scope
-    }
-
-    var body: some View {
-        Button {
-            library.scope = scope
-        } label: {
-            HStack(spacing: Design.Spacing.sm) {
-                Image(systemName: symbol)
-                    .font(.system(size: Design.Metrics.sidebarIconSize))
-                    .foregroundStyle(selected ? Design.Palette.accent : tint)
-                    .frame(width: Design.Metrics.sidebarIconWidth)
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(title)
-                        .font(Design.Font.sidebarRow)
-                        .foregroundStyle(selected ? Design.Palette.ink : Design.Palette.inkSecondary)
-                        .lineLimit(1)
-                    Spacer(minLength: Design.Spacing.sm)
-                    SidebarCount(count: count, badge: badge, selected: selected)
-                }
-            }
-            .padding(.leading, Design.Metrics.sidebarChildIndent)
-            .padding(.trailing, Design.Spacing.sm)
-            .frame(height: density.sidebarRowMinHeight)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
-        .accessibilityLabel("\(title)，\(count) 条")
-        .accessibilityValue(selected ? "已选中" : "")
-        .accessibilityIdentifier(accessibilityID)
-    }
-}
-
-// MARK: - 待确认行（琥珀角标；点击打开确认清单）
-
-private struct PendingRow: View {
-    @Environment(\.designDensity) private var density
-    @Environment(\.controlActiveState) private var activeState
-    @State private var hovering = false
-
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Design.Spacing.sm) {
-                Image(systemName: "questionmark.bubble")
-                    .font(.system(size: Design.Metrics.sidebarIconSize))
-                    .foregroundStyle(Design.Palette.accent)
-                    .frame(width: Design.Metrics.sidebarIconWidth)
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("待确认")
-                        .font(Design.Font.sidebarRow)
-                        .foregroundStyle(Design.Palette.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: Design.Spacing.sm)
-                    SidebarCount(count: count, badge: true, selected: false)
-                }
-            }
-            .padding(.leading, Design.Metrics.sidebarChildIndent)
-            .padding(.trailing, Design.Spacing.sm)
-            .frame(height: density.sidebarRowMinHeight)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: false, active: activeState != .inactive))
-        .accessibilityLabel("待确认，\(count) 条")
-        .accessibilityIdentifier("wiki-scope-待确认")
-    }
-}
-
-// MARK: - 标签行（紧凑；真实计数）
-
-private struct TagRow: View {
-    @Environment(WikiLibrary.self) private var library
-    @Environment(\.designDensity) private var density
-    @Environment(\.controlActiveState) private var activeState
-    @State private var hovering = false
-
-    let entry: (tag: String, count: Int)
-
-    private var selected: Bool {
-        library.scope == .tag(entry.tag)
-    }
-
-    var body: some View {
-        Button {
-            library.scope = .tag(entry.tag)
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text("#\(entry.tag)")
-                    .font(Design.Font.sidebarRow)
-                    .foregroundStyle(selected ? Design.Palette.ink : Design.Palette.inkSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: Design.Spacing.sm)
-                SidebarCount(count: entry.count, badge: false, selected: selected)
-            }
-            .padding(.leading, Design.Metrics.sidebarChildIndent)
-            .padding(.trailing, Design.Spacing.sm)
-            .frame(height: density.sidebarRowMinHeight)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
-        .accessibilityLabel("#\(entry.tag)，\(entry.count) 条")
-        .accessibilityValue(selected ? "已选中" : "")
-        .accessibilityIdentifier("wiki-scope-tag-\(entry.tag)")
-    }
-}
-
-// MARK: - 目录节点（V2 guide 线 + 点行折叠）
-
-private struct DirectoryNodeRow: View {
-    @Environment(WikiLibrary.self) private var library
-    @Environment(\.designDensity) private var density
-    @Environment(\.controlActiveState) private var activeState
-    @State private var expanded = true
+private struct DirectoryRow: View {
     @State private var hovering = false
 
     let node: WikiTree.Node
     let depth: Int
+    let isExpanded: Bool
+    let toggle: () -> Void
 
-    private var selected: Bool {
-        library.scope == .directory(node.path)
+    private var hasChildren: Bool {
+        !node.children.isEmpty
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row
-            if expanded, !node.children.isEmpty {
-                children
+        HStack(spacing: 0) {
+            SidebarRowLabel(title: node.name, symbol: "folder")
+                .padding(.leading, CGFloat(depth) * Design.Metrics.treeIndentStep)
+            Spacer(minLength: Design.Spacing.xs)
+            if hasChildren {
+                // 位置常驻、可见性随悬停：箭头出现时行内容不跳动
+                Button(action: toggle) {
+                    SidebarChevron(isExpanded: isExpanded)
+                }
+                .buttonStyle(.borderless)
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .accessibilityLabel(isExpanded ? "折叠 \(node.name)" : "展开 \(node.name)")
             }
+        }
+        .badge(node.count)
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(node.name)，\(node.count) 条")
+        .accessibilityValue(hasChildren ? (isExpanded ? "已展开" : "已折叠") : "")
+        .accessibilityAction(named: isExpanded ? "折叠" : "展开", toggle)
+        .accessibilityIdentifier("wiki-dir-\(node.path)")
+    }
+}
+
+// MARK: - 侧栏行内容（图标尺寸 / 图文间距由令牌决定；入口行各自上色，其余随系统强调色）
+
+private struct SidebarRowLabel: View {
+    let title: String
+    let symbol: String
+    var tint: Color?
+
+    var body: some View {
+        HStack(spacing: Design.Metrics.sidebarIconGap) {
+            icon
+                .font(.system(size: Design.Metrics.sidebarIconSize, weight: .medium))
+                .frame(width: Design.Metrics.sidebarIconWidth)
+            Text(title)
+                .lineLimit(1)
         }
     }
 
-    private var row: some View {
+    @ViewBuilder
+    private var icon: some View {
+        if let tint {
+            Image(systemName: symbol).foregroundStyle(tint)
+        } else {
+            Image(systemName: symbol).foregroundStyle(.tint)
+        }
+    }
+}
+
+// MARK: - 分组标题（系统分组标题字号、次级灰加粗；悬停时右侧浮现折叠箭头，整行可点）
+
+private struct SidebarSectionHeader: View {
+    @State private var hovering = false
+
+    let title: String
+    @Binding var isExpanded: Bool
+
+    var body: some View {
         Button {
-            library.scope = .directory(node.path)
-            if !node.children.isEmpty {
-                expanded.toggle()
-            }
+            isExpanded.toggle()
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(node.name)
-                    .font(Design.Font.sidebarRow)
-                    .foregroundStyle(selected ? Design.Palette.ink : Design.Palette.inkSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: Design.Spacing.sm)
-                SidebarCount(count: node.count, badge: false, selected: selected)
+            HStack(spacing: 0) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: Design.Spacing.xs)
+                SidebarChevron(isExpanded: isExpanded)
+                    .opacity(hovering ? 1 : 0)
             }
-            .padding(.leading, CGFloat(depth) * Design.Metrics.treeIndentStep + Design.Metrics.sidebarChildIndent)
-            .padding(.trailing, Design.Spacing.sm)
-            .frame(height: density.sidebarRowMinHeight)
-            .frame(maxWidth: .infinity)
+            // 右缘让出滚动条宽度（DESIGN.md「滚动条永远留位」）：叠加式滚动条浮现时不压住箭头
+            .padding(.trailing, Design.Metrics.scrollerGutter)
+            .padding(.bottom, Design.Metrics.sidebarHeaderBottomGap)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .background(rowBackground(hovering: hovering, selected: selected, active: activeState != .inactive))
-        .accessibilityLabel("\(node.name)，\(node.count) 条")
-        .accessibilityValue(accessibilityValue)
-        .accessibilityIdentifier("wiki-dir-\(node.path)")
-    }
-
-    private var children: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(node.children) { child in
-                DirectoryNodeRow(node: child, depth: depth + 1)
-            }
-        }
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Design.Palette.guide)
-                .frame(width: Design.Metrics.hairlineWidth)
-                .padding(.vertical, Design.Metrics.treeGuideTopPadding)
-                .offset(x: CGFloat(depth) * Design.Metrics.treeIndentStep
-                    + Design.Metrics.sidebarChildIndent
-                    + Design.Metrics.treeGuideOffset)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private var accessibilityValue: String {
-        if node.children.isEmpty {
-            return selected ? "已选中" : ""
-        }
-        if selected {
-            return expanded ? "已展开，已选中" : "已折叠，已选中"
-        }
-        return expanded ? "已展开" : "已折叠"
+        .accessibilityLabel(title)
+        .accessibilityValue(isExpanded ? "已展开" : "已折叠")
+        .accessibilityIdentifier("wiki-section-\(title)")
     }
 }
 
-// MARK: - 解析失败入口（深红描边 + 深红底浅色文案）
+// MARK: - 折叠箭头（分组标题与目录行共用同一尺寸，比正文小一档）
 
-private struct FailureRow: View {
-    let count: Int
-    let action: () -> Void
+private struct SidebarChevron: View {
+    let isExpanded: Bool
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: Design.Spacing.sm) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: Design.Metrics.rowIconSize))
-                    .foregroundStyle(Design.Palette.danger)
-                Text("\(count) 个文件无法解析")
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.errorText)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Design.Spacing.md)
-            .frame(height: Design.Metrics.buttonHeight)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                    .fill(Design.Palette.errorBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                    .stroke(Design.Palette.errorBorder, lineWidth: Design.Metrics.hairlineWidth)
-            )
+        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+            .font(.system(size: Design.Metrics.chevronSize, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .frame(width: Design.Metrics.chevronHitSize, height: Design.Metrics.chevronHitSize)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.top, Design.Spacing.lg)
-        .accessibilityLabel("\(count) 个文件无法解析，查看详情")
-        .accessibilityIdentifier("wiki-parse-failures")
     }
 }
-
-// MARK: - 计数 / 角标（0 灰显但留位）
-
-private struct SidebarCount: View {
-    let count: Int
-    let badge: Bool
-    let selected: Bool
-
-    var body: some View {
-        if badge, count > 0 {
-            Text("\(count)")
-                .font(Design.Font.sidebarCount.weight(.semibold))
-                .foregroundStyle(Design.Palette.accentInk)
-                .padding(.horizontal, Design.Metrics.badgeHorizontalPadding)
-                .frame(minWidth: Design.Metrics.badgeMinWidth, minHeight: Design.Metrics.badgeHeight)
-                .background(Design.Palette.accent, in: Capsule())
-        } else {
-            Text("\(count)")
-                .font(Design.Font.sidebarCount)
-                .foregroundStyle(countColor)
-                .frame(minWidth: Design.Metrics.countMinWidth, alignment: .trailing)
-        }
-    }
-
-    private var countColor: SwiftUI.Color {
-        if count == 0 {
-            return Design.Palette.inkTertiary.opacity(Design.Metrics.zeroCountOpacity)
-        }
-        return selected ? Design.Palette.accent : Design.Palette.inkTertiary
-    }
-}
-
-// MARK: - 共用行背景（整行铺色；窗口失焦时选中退成系统未强调灰、hover 消隐）
-
-private func rowBackground(hovering: Bool, selected: Bool, active: Bool = true) -> some View {
-    RoundedRectangle(cornerRadius: Design.Radius.row, style: .continuous)
-        .fill(
-            selected
-                ? (active ? Design.Palette.selection : Design.Palette.selectionInactive)
-                : (hovering && active ? Design.Palette.hover : .clear)
-        )
-}
-
-// MARK: -（已撤）侧栏透明底
-
-/// 2026-11-12 移除：自铺 underWindowBackground 材质只盖住滚动区，工具栏条仍是系统材质，
-/// 两种材质横缝刺眼；且强制 active 导致窗口失焦时上下不一致。系统 sidebar 材质整列统一。

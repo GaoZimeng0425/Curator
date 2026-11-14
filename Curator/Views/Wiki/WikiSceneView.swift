@@ -172,7 +172,8 @@ private struct SceneKeyboardShortcuts: View {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let hasModifiers = !event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
-            guard !quickCapture.isPresented, !searchFocused, !isTextEditing, !hasModifiers else { return event }
+            guard !quickCapture.isPresented, !searchFocused, !isTextEditing, !isNativeListFocused, !hasModifiers
+            else { return event }
             switch event.charactersIgnoringModifiers {
             case "\u{F700}": // ↑
                 library.moveSelection(by: -1)
@@ -201,5 +202,11 @@ private struct SceneKeyboardShortcuts: View {
     private var isTextEditing: Bool {
         guard let responder = NSApp.keyWindow?.firstResponder else { return false }
         return responder is NSTextView || responder is NSTextField
+    }
+
+    /// 焦点在系统 List（NSTableView / NSOutlineView）上时放行 ↑↓↩，交给它自己导航。
+    /// 目前只有侧栏是系统 List；中栏换成系统 List 后，这层监听的 ↑↓ 可整体撤掉。
+    private var isNativeListFocused: Bool {
+        NSApp.keyWindow?.firstResponder is NSTableView
     }
 }

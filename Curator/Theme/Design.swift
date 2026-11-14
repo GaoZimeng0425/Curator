@@ -169,6 +169,10 @@ nonisolated enum Design {
             static let statusUsing = Pair(light: 0x2F9E63, dark: 0x4BC084)
             static let statusAbandoned = Pair(light: 0x7A7E88, dark: 0x989CA7)
 
+            /// 侧栏入口图标：低饱和灰蓝 / 灰绿，和琥珀星标同一明度档，不抢正文
+            static let scopeAll = Pair(light: 0x6B7F96, dark: 0x93A6BC)
+            static let scopeInbox = Pair(light: 0x6E8C80, dark: 0x96B3A7)
+
             /// 危险/错误
             static let danger = Pair(light: 0xC0392B, dark: 0xE06F65)
             /// 错误文案（浅色=红面上的深红 / 深色=红面上的浅字）
@@ -216,6 +220,8 @@ nonisolated enum Design {
         static let statusTried = PairValues.statusTried.color
         static let statusUsing = PairValues.statusUsing.color
         static let statusAbandoned = PairValues.statusAbandoned.color
+        static let scopeAll = PairValues.scopeAll.color
+        static let scopeInbox = PairValues.scopeInbox.color
 
         static let danger = PairValues.danger.color
         static let errorText = PairValues.errorText.color
@@ -304,16 +310,25 @@ nonisolated enum Design {
         static let keyCapGap: CGFloat = 4
         static let sectionHeaderHeight: CGFloat = 22
         static let chevronSize: CGFloat = 9
+        /// 侧栏目录行悬停箭头的命中区
+        static let chevronHitSize: CGFloat = 16
         static let zeroCountOpacity: Double = 0.55
         /// 面包屑 / meta 分隔符的弱化透明度
         static let metaSeparatorOpacity: Double = 0.6
 
         /// 侧栏一级入口与目录首级缩进
         static let sidebarChildIndent: CGFloat = 12
-        static let sidebarIconSize: CGFloat = 15
-        static let sidebarIconWidth: CGFloat = 18
-        /// 目录树子层每级缩进
-        static let treeIndentStep: CGFloat = 12
+        static let sidebarIconSize: CGFloat = 11.5
+        static let sidebarIconWidth: CGFloat = 16
+        /// 侧栏图标与文字间距
+        static let sidebarIconGap: CGFloat = 9
+        /// 滚动区右缘留给滚动条的宽度：传统常显滚动条 15pt + 1pt 余量。
+        /// 叠加式滚动条平时隐藏、滚动时浮现，同样按这个宽度留位（DESIGN.md「滚动条永远留位」）
+        static let scrollerGutter: CGFloat = 16
+        /// 侧栏分组标题与首项的间距
+        static let sidebarHeaderBottomGap: CGFloat = 6
+        /// 目录树子层每级缩进（带文件夹图标的系统侧栏行，16 才读得出层级）
+        static let treeIndentStep: CGFloat = 16
         /// guide 线相对子级缩进的偏移：0 = 与父级文字起始边平齐
         static let treeGuideOffset: CGFloat = 0
         static let treeGuideTopPadding: CGFloat = 4

@@ -43,3 +43,6 @@ extension/coverage/
 .archify/
 .aidlc-engine/
 .zcode/
+
+# 本地 Debug 编译产物（xcodebuild -derivedDataPath build/DerivedData）
+build/
