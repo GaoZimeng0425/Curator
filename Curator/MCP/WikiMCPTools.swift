@@ -3,8 +3,8 @@ import Foundation
 // MARK: - 8 个 MCP 工具的定义与实现（markdown 进、markdown 出）
 
 //
-// 判重沿用 canonicalKey；写全部经 FileStore 原子落盘 + refresh 拉齐内存投影。
-// create/update/move/delete 执行后都会把结果落盘——agent 归位即刻对 UI 可见。
+// 判重沿用 canonicalKey；写全部经应用内 WikiLibrary（FileStore 原子落盘 + 就地更新内存），
+// 与界面同一个实例——agent 归位即刻对 UI 可见，无需任何刷新。
 
 @MainActor
 enum WikiMCPTools {
@@ -17,20 +17,19 @@ enum WikiMCPTools {
         library: WikiLibrary,
         capture: WikiCaptureService
     ) async -> (text: String, isError: Bool) {
-        library.refresh()
         switch name {
-        case "search": return search(arguments, in: library)
-        case "tree": return tree(in: library)
-        case "list_inbox": return listInbox(in: library)
-        case "get": return get(arguments, in: library)
-        case "create": return await create(arguments, library: library, capture: capture)
-        case "update": return update(arguments, in: library)
-        case "move": return move(arguments, in: library)
-        case "propose_move": return proposeMove(arguments, in: library)
-        case "about": return about(arguments, in: library)
-        case "delete": return delete(arguments, in: library)
+        case "search": search(arguments, in: library)
+        case "tree": tree(in: library)
+        case "list_inbox": listInbox(in: library)
+        case "get": get(arguments, in: library)
+        case "create": await create(arguments, library: library, capture: capture)
+        case "update": update(arguments, in: library)
+        case "move": move(arguments, in: library)
+        case "propose_move": proposeMove(arguments, in: library)
+        case "about": about(arguments, in: library)
+        case "delete": delete(arguments, in: library)
         default:
-            return ("unknown tool: \(name)", true)
+            ("unknown tool: \(name)", true)
         }
     }
 
@@ -167,7 +166,6 @@ enum WikiMCPTools {
             let outcome = try await capture.submit(payload)
             switch outcome {
             case let .created(item, degraded):
-                library.refresh()
                 let note = degraded ? "\n（提示：未获取到网页元数据；标题/描述可用 update 补全）" : ""
                 return ("已收下 → \(item.path)\nid: `\(item.id)`\n\(frontmatterPreview(item))\(note)", false)
             case let .existing(item):
@@ -233,7 +231,6 @@ enum WikiMCPTools {
         }
         do {
             _ = try library.update(item)
-            library.refresh()
             return ("已更新 `\(id)`（\(changed.joined(separator: ", "))）\n\(frontmatterPreview(library.item(id: id) ?? item))", false)
         } catch {
             return ("io_error: 保存失败 — \(error)", true)
@@ -259,8 +256,8 @@ enum WikiMCPTools {
         }
         let safeDest = sanitizeProposedDir(dest)
         do {
-            try PendingProposalStore.shared.add(id: id, destDir: safeDest, reason: reason)
-            let count = PendingProposalStore.shared.load().count
+            try library.proposeMove(id: id, destDir: safeDest, reason: reason)
+            let count = library.pendingProposals.count
             return ("已提交建议 `\(id)` → `\(safeDest)`（待确认 \(count) 条，等人拍板——app 里逐条采纳/否决）", false)
         } catch {
             return ("io_error: 无法提交建议 — \(error)", true)

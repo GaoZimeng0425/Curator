@@ -89,6 +89,14 @@ nonisolated enum HTTPResponses {
         make(status: 200, reason: "OK", contentType: "text/plain", body: okBody)
     }
 
+    /// /mcp 回写：有响应体 = 200 JSON；通知类消息无响应体 = 204
+    static func mcpReply(_ body: Data?) -> Data {
+        guard let body else {
+            return make(status: 204, reason: "No Content", contentType: "application/json", body: Data())
+        }
+        return make(status: 200, reason: "OK", contentType: "application/json", body: body)
+    }
+
     static func captureOutcome(_ status: Int, body: Data) -> Data {
         make(status: status, reason: status == 200 ? "OK" : "Internal Server Error",
              contentType: "application/json", body: body)
@@ -103,6 +111,11 @@ nonisolated enum HTTPResponses {
 typealias CaptureHandler =
     @Sendable (MultipartParser, @escaping @Sendable (Int, Data) -> Void) -> Void
 
+/// /mcp 请求收体完成后移交编排层：一条 JSON-RPC 消息原文 + 回写闭包。
+/// 回写 nil = 通知类消息无响应体（204）。
+typealias MCPHandler =
+    @Sendable (Data, @escaping @Sendable (Data?) -> Void) -> Void
+
 /// 网络面引擎：状态全部封闭在自有串行队列上（NWConnection 既定用法），
 /// @unchecked Sendable 的唯一理由就是这个队列封闭约定。
 final nonisolated class CaptureServerEngine: @unchecked Sendable {
@@ -112,6 +125,8 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
     /// 直接 413（R-03：先回 413 再断连；「超限读满即断」的更早形态）。
     private static let bodyLimitBytes =
         MultipartParser.imageByteLimit + MultipartParser.payloadByteLimit + 4096
+    /// /mcp 单条 JSON-RPC 上限：create/update 的正文是 markdown 文本，4MB 足够
+    static let mcpBodyLimitBytes = 4 * 1024 * 1024
 
     let queue = DispatchQueue(label: "dev.curator.capture-server")
     private var listener: NWListener?
@@ -120,6 +135,7 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
     /// u7 双凭据（NFR7.11）：pairToken 比对基的现读入口——重置配对即刻生效。
     private var pairTokenProvider: (() -> String?)?
     private var onCapture: CaptureHandler?
+    private var onMCP: MCPHandler?
 
     /// 绑定 127.0.0.1:port（0=系统随机），阻塞至 ready/failed；失败返回 nil 由上层重试。
     func bind(port: UInt16) -> UInt16? {
@@ -169,11 +185,13 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
     func activate(
         token: String,
         pairTokenProvider: (() -> String?)? = nil,
+        onMCP: MCPHandler? = nil,
         onCapture: @escaping CaptureHandler
     ) {
         queue.sync {
             self.token = token
             self.pairTokenProvider = pairTokenProvider
+            self.onMCP = onMCP
             self.onCapture = onCapture
         }
     }
@@ -186,6 +204,7 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             listener = nil
             token = ""
             pairTokenProvider = nil
+            onMCP = nil
         }
     }
 
@@ -215,6 +234,13 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
         return TokenComparison.constantTimeEquals(pairToken, requestToken)
     }
 
+    /// 只认主 token（channel.json 里那枚，仅本用户可读）：/mcp 能改删整个资料库，
+    /// 浏览器扩展持有的配对码只够收录，不许借道 MCP。
+    func authorizedMain(_ requestToken: String?) -> Bool {
+        guard !token.isEmpty, let requestToken else { return false }
+        return TokenComparison.constantTimeEquals(token, requestToken)
+    }
+
     func handleHead(_ head: String, bodyPrefix: Data, connection: Connection) {
         let lines = head.components(separatedBy: "\r\n")
         let requestLine = lines.first?.components(separatedBy: " ") ?? []
@@ -242,6 +268,12 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             respondAndClose(HTTPResponses.ok(), on: connection)
         case ("POST", "/capture"):
             beginCaptureBody(headers: headers, bodyPrefix: bodyPrefix, connection: connection)
+        case ("POST", "/mcp"):
+            // 401 同构：配对码过了上面的总闸，但在这里与缺失/错误 token 同一份字节
+            guard authorizedMain(headers["x-curator-token"]) else {
+                return respondAndClose(HTTPResponses.unauthorized(), on: connection)
+            }
+            beginMCPBody(headers: headers, bodyPrefix: bodyPrefix, connection: connection)
         default:
             respondAndClose(HTTPResponses.notFound(), on: connection)
         }
@@ -263,6 +295,28 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             parser: MultipartParser(contentType: contentType),
             prefix: bodyPrefix
         )
+    }
+
+    private func beginMCPBody(headers: [String: String], bodyPrefix: Data, connection: Connection) {
+        guard let contentLength = Int(headers["content-length"] ?? ""), contentLength > 0 else {
+            return respondAndClose(HTTPResponses.badRequest(), on: connection)
+        }
+        guard contentLength <= Self.mcpBodyLimitBytes else {
+            return respondAndClose(HTTPResponses.tooLarge(), on: connection)
+        }
+        connection.beginRawBody(contentLength: contentLength, prefix: bodyPrefix)
+    }
+
+    /// /mcp 收体完成 → 移交编排层（MainActor 上的应用内 MCP 服务）。
+    func handoffMCP(_ connection: Connection, body: Data) {
+        guard let handler = onMCP else {
+            return respondAndClose(HTTPResponses.notFound(), on: connection)
+        }
+        handler(body) { [weak self] reply in
+            self?.queue.async {
+                self?.respondAndClose(HTTPResponses.mcpReply(reply), on: connection)
+            }
+        }
     }
 
     /// 收体完成 → 移交编排层（MainActor）；引擎不再读这条连接。
@@ -311,6 +365,13 @@ final nonisolated class Connection: @unchecked Sendable {
     private var headBuffer = Data()
     private var bodyRemaining = 0
     private(set) var parser: MultipartParser?
+    /// /mcp 的原样收体缓冲（JSON 文本，不走 multipart 解析）
+    private var rawBody: Data?
+
+    /// 是否已过头部进入收体阶段（multipart 或原样体）
+    private var inBodyPhase: Bool {
+        parser != nil || rawBody != nil
+    }
 
     init(socket: NWConnection, engine: CaptureServerEngine) {
         self.socket = socket
@@ -339,6 +400,12 @@ final nonisolated class Connection: @unchecked Sendable {
         consume(prefix)
     }
 
+    func beginRawBody(contentLength: Int, prefix: Data) {
+        bodyRemaining = contentLength
+        rawBody = Data(capacity: contentLength)
+        consume(prefix)
+    }
+
     // MARK: 私有（引擎队列上下文）
 
     private func receiveNext() {
@@ -348,7 +415,7 @@ final nonisolated class Connection: @unchecked Sendable {
             if let data, !data.isEmpty {
                 consume(data)
                 // consume 内可能已回响应（401/413/404）或已移交编排——都不再续读
-                guard !finished, error == nil, bodyRemaining > 0 || parser == nil else {
+                guard !finished, error == nil, bodyRemaining > 0 || !inBodyPhase else {
                     if error != nil {
                         engine.remove(self)
                     }
@@ -364,7 +431,7 @@ final nonisolated class Connection: @unchecked Sendable {
     }
 
     private func consume(_ chunk: Data) {
-        if parser == nil {
+        if !inBodyPhase {
             headBuffer.append(chunk)
             if let range = headBuffer.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(data: headBuffer[..<range.lowerBound], encoding: .utf8) ?? ""
@@ -379,6 +446,13 @@ final nonisolated class Connection: @unchecked Sendable {
         // body 阶段：流式喂解析器——超限在喂入途中即抛，先回 413 再断连（R-03）
         let slice = chunk.prefix(bodyRemaining)
         bodyRemaining -= slice.count
+        if rawBody != nil {
+            rawBody?.append(slice)
+            if bodyRemaining == 0, let body = rawBody {
+                engine?.handoffMCP(self, body: body)
+            }
+            return
+        }
         do {
             try parser?.feed(Data(slice))
             if bodyRemaining > 0 {
@@ -409,7 +483,10 @@ final class CaptureServer {
     private(set) var runningDirectory: ChannelDirectory?
 
     private let submitter: any WikiCaptureSubmitting
+    /// 主端点文件：写不进去 = 通道不可用（degraded）
     private let directoryStore: ChannelDirectoryStore
+    /// 尽力镜像（分享扩展读的 App Group 容器）：写失败只留痕，不拖垮通道
+    private let mirrorStores: [ChannelDirectoryStore]
     private let portProvider: () -> UInt16
     private let tokenProvider: () -> String
     /// u7：配对码存储——与主 token 轮换周期解耦（NFR7.11）
@@ -417,9 +494,14 @@ final class CaptureServer {
     private let logger: any CaptureLogging
     private let engine = CaptureServerEngine()
 
+    /// 应用内 MCP 服务的入口（`Curator --mcp` 转发进来的 JSON-RPC 由它处理）。
+    /// start 之前由应用装配；为 nil 时 /mcp 回 404。
+    var mcpHandler: (@MainActor (String) async -> String?)?
+
     init(
         submitter: any WikiCaptureSubmitting,
         directoryStore: ChannelDirectoryStore,
+        mirrorStores: [ChannelDirectoryStore] = [],
         portProvider: @escaping () -> UInt16 = { 0 },
         tokenProvider: @escaping () -> String = CaptureToken.generate,
         pairTokenStore: PairTokenStore = PairTokenStore(),
@@ -427,6 +509,7 @@ final class CaptureServer {
     ) {
         self.submitter = submitter
         self.directoryStore = directoryStore
+        self.mirrorStores = mirrorStores
         self.portProvider = portProvider
         self.tokenProvider = tokenProvider
         self.pairTokenStore = pairTokenStore
@@ -455,15 +538,31 @@ final class CaptureServer {
                 engine.shutdown()
                 return .degraded(reason: "通道目录写入失败")
             }
+            for mirror in mirrorStores {
+                do {
+                    try mirror.write(directory)
+                } catch {
+                    logger.recordFailure("通道目录镜像写入（分享扩展用）", error: error)
+                }
+            }
             // 比对基现读文件（不缓存 start 时刻的值）：重置配对在下一请求即生效
             engine.activate(
                 token: token,
-                pairTokenProvider: { [pairTokenStore] in pairTokenStore.read() }
-            ) { [weak self] parser, respond in
-                Task { @MainActor in
-                    await self?.orchestrate(parser: parser, respond: respond)
+                pairTokenProvider: { [pairTokenStore] in pairTokenStore.read() },
+                onMCP: { [weak self] body, respond in
+                    Task { @MainActor in
+                        // 非 UTF-8 体按空串交给 MCP 服务，由它回 JSON-RPC Parse error
+                        let line = String(bytes: body, encoding: .utf8) ?? ""
+                        let reply = await self?.mcpHandler?(line)
+                        respond(reply.map { Data($0.utf8) })
+                    }
+                },
+                onCapture: { [weak self] parser, respond in
+                    Task { @MainActor in
+                        await self?.orchestrate(parser: parser, respond: respond)
+                    }
                 }
-            }
+            )
             runningDirectory = directory
             return .running(directory)
         }
@@ -476,6 +575,7 @@ final class CaptureServer {
     func stop() {
         engine.shutdown()
         directoryStore.delete()
+        mirrorStores.forEach { $0.delete() }
         runningDirectory = nil
     }
 

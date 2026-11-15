@@ -45,7 +45,15 @@ struct WikiSceneView: View {
             WikiDetailView()
         }
         .navigationTitle(scopeTitle)
-        .navigationSubtitle("共 \(library.filtered.count) 条")
+        // 不挂副标题：系统把标题与副标题挤成紧贴的两行（用户评「没有任何间距」），
+        // 且每个范围的条数侧栏角标已给出，副标题是重复信息
+        // 搜索用系统工具栏搜索框（原生外观、清除按钮、⌘F 聚焦），不再在列表栏自绘
+        .searchable(
+            text: Binding(get: { library.query }, set: { library.query = $0 }),
+            placement: .toolbar,
+            prompt: "搜索标题、正文、标签或链接"
+        )
+        .searchFocused($searchFocused)
         .onDrop(of: [.url, .image], isTargeted: nil) { providers in
             handleDrop(providers)
         }
@@ -64,7 +72,11 @@ struct WikiSceneView: View {
             "收录失败",
             isPresented: Binding(
                 get: { captureErrorText != nil },
-                set: { if !$0 { captureErrorText = nil } }
+                set: {
+                    if !$0 {
+                        captureErrorText = nil
+                    }
+                }
             )
         ) {
             Button("好", role: .cancel) {}
@@ -72,15 +84,10 @@ struct WikiSceneView: View {
             Text(captureErrorText ?? "")
         }
         .task {
-            // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新
+            // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新。
+            // 只读这一次盘：此后一切改动（界面 / MCP / 扩展收录）都经应用内 WikiLibrary，
+            // 内存即事实——不轮询、不监听文件（2026-11-14 用户裁决：资料库只经应用修改）
             try? await Task.sleep(for: .milliseconds(150))
-            library.refresh()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                library.refresh()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             library.refresh()
         }
         .accessibilityIdentifier("wiki-scene")

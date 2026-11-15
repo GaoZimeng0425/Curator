@@ -5,7 +5,8 @@ import Observation
 
 //
 // 单一职责：对 UI 暴露有序条目标量 + 全套增删改；所有落盘经 FileStore（原子写）。
-// 外部改动（agent 归位）靠 `refresh()` 拉齐——窗口激活 + 2s 轮询由场景层驱动。
+// 资料库只经应用修改（界面 / MCP / 扩展收录都调本类），写后就地更新内存；
+// `refresh()` 只在启动、切换根目录、手动重试时全量读盘——不轮询、不监听文件。
 
 @Observable
 @MainActor
@@ -40,8 +41,12 @@ final class WikiLibrary {
             .appending(path: "Curator", directoryHint: .isDirectory)
     }
 
-    init(root: URL = WikiLibrary.defaultRoot) {
+    /// 待确认清单的落盘处；测试注入临时文件，应用用 shared
+    private let proposalStore: PendingProposalStore
+
+    init(root: URL = WikiLibrary.defaultRoot, proposalStore: PendingProposalStore = .shared) {
         self.root = root
+        self.proposalStore = proposalStore
         fileStore = FileStore(root: root)
         try? fileStore.ensureLayout()
         // 不在 init 里同步扫描——761+ 条注入落在首帧 NSTableView 布局期会触发重入警告；
@@ -51,7 +56,7 @@ final class WikiLibrary {
     // MARK: 读
 
     func refresh() {
-        let loaded = PendingProposalStore.shared.load()
+        let loaded = proposalStore.load()
         if loaded != pendingProposals {
             pendingProposals = loaded
         }
@@ -195,14 +200,23 @@ final class WikiLibrary {
         return try update(item)
     }
 
-    /// 归位（agent/MCP 同径）：建目录+移动；返回更新后的条目。
+    /// 归位（agent/MCP 同径）：建目录+移动；就地换掉内存里的条目（新 path），
+    /// 不再全量重扫——id / created 不变，排序与选中都不受影响。
     @discardableResult
     func move(id: String, toDirectory dir: String) throws -> WikiItem {
         guard let item = item(id: id) else { throw FileStoreError.notFound(id) }
         let moved = try fileStore.move(item, toDirectory: dir)
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            items[index] = moved
+        }
         version &+= 1
-        refresh()
         return moved
+    }
+
+    /// agent 提交建议归位（MCP propose_move）：落盘到待确认清单并同步内存，侧栏「待确认」即刻出现
+    func proposeMove(id: String, destDir: String, reason: String) throws {
+        try proposalStore.add(id: id, destDir: destDir, reason: reason)
+        pendingProposals = proposalStore.load()
     }
 
     /// 删除 = 移入废纸篓；选择自动收起。
@@ -251,14 +265,14 @@ final class WikiLibrary {
     /// 采纳一条建议：真 move + 从待确认移除
     func adoptProposal(_ proposal: Proposal) throws -> WikiItem {
         let moved = try move(id: proposal.id, toDirectory: proposal.destDir)
-        try? PendingProposalStore.shared.remove(id: proposal.id)
+        try? proposalStore.remove(id: proposal.id)
         pendingProposals.removeAll { $0.id == proposal.id }
         return moved
     }
 
     /// 否决一条建议：只从待确认移除，不动文件
     func rejectProposal(_ proposal: Proposal) {
-        try? PendingProposalStore.shared.remove(id: proposal.id)
+        try? proposalStore.remove(id: proposal.id)
         pendingProposals.removeAll { $0.id == proposal.id }
     }
 

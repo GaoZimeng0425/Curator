@@ -9,6 +9,12 @@ import Foundation
 // 旧代际（2025-11-25 及以前，initialize 握手）：不带 _meta 的请求一律按旧代际服务。
 // 判定规则：initialize → 旧代际；params._meta 存在 → 现代代际（严格校验）；否则 → 旧代际。
 // stdin 每行一条消息；id 原样回显；通知不回。全部响应一行 JSON。
+//
+// 进程模型（2026-11-14）：MCP 只在 Curator 应用运行时可用，读写全部由应用处理。
+// - 应用内：本类以 init(library:capture:) 挂在本地通道 POST /mcp 上，与界面共用同一个 WikiLibrary——
+//   MCP 与界面是同一条写入路径，写完界面即刻可见，不需要任何文件监听或轮询；
+// - `Curator --mcp`（客户端经 stdio 拉起的独立进程）：只做转发（WikiMCPForwarder），
+//   应用未运行时由本类的「不可用」实例应答握手，工具调用如实回报「Curator 未运行」，绝不自己读写文件。
 
 @MainActor
 final class WikiMCPServer {
@@ -18,21 +24,44 @@ final class WikiMCPServer {
     static let serverName = "curator"
     static let serverVersion = "0.1.0"
 
-    private let library: WikiLibrary
-    private let capture: WikiCaptureService
+    /// nil = 转发端的「不可用」实例：不持有资料库，工具调用一律回报 unavailableReason
+    private let library: WikiLibrary?
+    private let capture: WikiCaptureService?
+    private let unavailableReason: String?
 
-    init(root: URL, fetcher: any MetadataFetching) {
-        let library = WikiLibrary(root: root)
+    static let appNotRunningMessage =
+        "Curator 未运行：MCP 的读写都由 Curator 应用处理，请先打开 Curator 再重试。"
+
+    /// 应用内：与界面共用同一个 library——MCP 与界面走同一条写入路径
+    init(library: WikiLibrary, capture: WikiCaptureService) {
         self.library = library
-        capture = WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .manual)
+        self.capture = capture
+        unavailableReason = nil
+    }
+
+    /// 独立实例（测试用）：自建 library 并读一次盘
+    convenience init(root: URL, fetcher: any MetadataFetching) {
+        let library = WikiLibrary(root: root)
+        library.refresh()
+        self.init(
+            library: library,
+            capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .manual)
+        )
+    }
+
+    /// 转发端兜底：应用未运行时应答握手与工具清单，工具调用如实报不可用
+    private init(unavailableReason: String) {
+        library = nil
+        capture = nil
+        self.unavailableReason = unavailableReason
     }
 
     /// `--mcp` 入口：主线程不建 UI，空转 RunLoop；stdin 循环在后台线程，
-    /// 每行转发给主线程执行（@MainActor 数据层），直到 stdin EOF 才退出。
+    /// 每行先转发给运行中的应用；应用不在时交本地「不可用」实例应答。stdin EOF 才退出。
     static func runAndExit() -> Never {
-        let server = WikiMCPServer(root: WikiLibrary.defaultRoot, fetcher: MetadataFetcher())
+        let fallback = WikiMCPServer(unavailableReason: appNotRunningMessage)
         DispatchQueue.global(qos: .userInitiated).async {
-            server.stdinLoop()
+            fallback.stdinLoop()
         }
         RunLoop.main.run()
         fatalError("RunLoop 不应退出")
@@ -43,8 +72,15 @@ final class WikiMCPServer {
     private nonisolated func stdinLoop() {
         while let line = readLine(strippingNewline: true) {
             guard !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            if let out = dispatchToMain(line) {
-                writeLine(out)
+            switch WikiMCPForwarder.forward(line) {
+            case let .reply(out):
+                if let out {
+                    writeLine(out)
+                }
+            case .appUnavailable:
+                if let out = dispatchToMain(line) {
+                    writeLine(out)
+                }
             }
         }
         exit(0) // stdin 关闭（agent 会话结束）→ 进程退出
@@ -205,9 +241,14 @@ final class WikiMCPServer {
             return errorResponse(id: id, code: -32602, message: "Unknown tool: \(name)")
         }
         let arguments = (params?["arguments"] as? [String: Any]) ?? [:]
-        let (text, isError) = await WikiMCPTools.call(
-            name: name, arguments: arguments, library: library, capture: capture
-        )
+        let (text, isError): (String, Bool)
+        if let library, let capture {
+            (text, isError) = await WikiMCPTools.call(
+                name: name, arguments: arguments, library: library, capture: capture
+            )
+        } else {
+            (text, isError) = (unavailableReason ?? Self.appNotRunningMessage, true)
+        }
         var content: [String: Any] = [
             "content": [["type": "text", "text": text]],
             "isError": isError,

@@ -43,7 +43,8 @@ struct CuratorApp: App {
     @State private var mainWindowPresenter = MainWindowPresenter()
 
     init() {
-        // MCP 通道优先：`Curator --mcp` = 纯 stdio MCP server，主线程不建 UI/不注册热键/不占端口
+        // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
+        // 主线程不建 UI/不注册热键/不占端口
         if CommandLine.arguments.contains("--mcp") {
             WikiMCPServer.runAndExit()
         }
@@ -65,10 +66,29 @@ struct CuratorApp: App {
         _pairTokenStore = State(initialValue: pairStore)
         let server = CaptureServer(
             submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .extension),
-            directoryStore: ChannelDirectoryStore(),
+            // 主端点落应用自有目录（MCP 转发端读这里）；App Group 只作分享扩展的尽力镜像
+            directoryStore: ChannelDirectoryStore(baseURL: ChannelDirectoryStore.localBaseURL()),
+            mirrorStores: [ChannelDirectoryStore()],
             pairTokenStore: pairStore
         )
+        // MCP 挂在同一条本地通道上，与界面共用这个 library（`Curator --mcp` 只做转发）
+        let mcpServer = WikiMCPServer(
+            library: library,
+            capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .manual)
+        )
+        server.mcpHandler = { line in
+            // 无窗口启动时资料库还没读过盘（首读挂在窗口首帧后）：首个 MCP 请求补读一次
+            if !library.hasLoaded {
+                library.refresh()
+            }
+            return await mcpServer.handleLine(line)
+        }
         _captureServer = State(initialValue: server)
+        // 通道随应用启动，不等窗口：应用开着但没有窗口时（关窗 / 恢复为无窗口），
+        // MCP 转发与扩展收录照样可用。degraded 不阻断启动（NFR5.2）；测试宿主不占端口
+        if !Self.isTestLaunch {
+            _ = server.start()
+        }
         // 退出即失效（BR3.4）：willTerminate 在主线程派发，assumeIsolated 是断言不是赌注
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
@@ -91,7 +111,6 @@ struct CuratorApp: App {
                 .frame(minWidth: 1080, minHeight: 640)
                 .task {
                     hotkeyCenter.start()
-                    startCaptureChannelIfNeeded()
                     handleLaunchArguments()
                     // 原生质感：窗口不再强制不透明——侧栏材质透桌面，随系统浅/深切换
                 }
@@ -163,21 +182,12 @@ struct CuratorApp: App {
         }
     }
 
-    // MARK: 通道生命周期（u3 / BR3.4）
-
-    /// 首帧后起通道：degraded 不阻断启动（NFR5.2）——通道关闭只影响分享菜单
-    /// 入口（扩展侧呈现 appNotRunning），浮层/拖拽的进程内直调照常。
-    /// 测试宿主不占端口（与历史口径一致）。
-    private func startCaptureChannelIfNeeded() {
-        guard !isTestLaunch else { return }
-        if case .degraded = captureServer.start() {
-            // 通道降级已是终态：留痕在 CaptureServer 内完成，这里不重试不阻断
-        }
-    }
+    // MARK: 启动判定
 
     /// 测试/冒烟启动判定：XCTest 单元宿主带 XCTestConfigurationFilePath；
     /// UI audit 用例全部经 --curator-* 启动参数拉起宿主。
-    private var isTestLaunch: Bool {
+    /// static：init 里起通道时 self 尚未初始化完，只能用类型级判定。
+    private static var isTestLaunch: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || CommandLine.arguments.contains { $0.hasPrefix("--curator-") }
     }

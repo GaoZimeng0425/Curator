@@ -482,3 +482,85 @@ enum ServerFixtures {
         XCTAssertNotEqual(first, second)
     }
 }
+
+// MARK: - /mcp 路由（Curator --mcp 转发进来的 JSON-RPC 交应用内 MCP 服务）
+
+extension CaptureServerTests {
+    private func mcpRequest(token: String?, body: String) -> URLRequest {
+        var request = URLRequest(url: baseURL.appending(path: "mcp"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token {
+            request.setValue(token, forHTTPHeaderField: "X-Curator-Token")
+        }
+        request.httpBody = Data(body.utf8)
+        return request
+    }
+
+    /// 主 token：请求原文交给应用内处理器，回包原样写回
+    func testMCPRouteHandsLineToAppHandlerWithMainToken() async throws {
+        server.mcpHandler = { line in "echo:\(line)" }
+        try startRunningServer()
+        let (body, response) = try await send(mcpRequest(token: directory.token, body: #"{"id":1}"#))
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"echo:{"id":1}"#)
+    }
+
+    /// 通知类消息（处理器回 nil）：204 无回包
+    func testMCPRouteReturns204ForNotifications() async throws {
+        server.mcpHandler = { _ in nil }
+        try startRunningServer()
+        let (body, response) = try await send(mcpRequest(token: directory.token, body: #"{"method":"x"}"#))
+        XCTAssertEqual(response.statusCode, 204)
+        XCTAssertTrue(body.isEmpty)
+    }
+
+    /// 配对码只够收录：/mcp 能改删整个资料库，扩展持有的配对码一律 401（与缺失 token 同一份字节）
+    func testMCPRouteRejectsPairTokenWithIdenticalUnauthorized() async throws {
+        var handled = false
+        server.mcpHandler = { _ in
+            handled = true
+            return "should-not-run"
+        }
+        try startRunningServer()
+        let pairToken = try XCTUnwrap(pairStore.read())
+
+        let (pairBody, pairResponse) = try await send(mcpRequest(token: pairToken, body: "{}"))
+        let (missingBody, missingResponse) = try await send(mcpRequest(token: nil, body: "{}"))
+        XCTAssertEqual(pairResponse.statusCode, 401)
+        XCTAssertEqual(missingResponse.statusCode, 401)
+        XCTAssertEqual(pairBody, missingBody)
+        XCTAssertFalse(handled, "鉴权失败不得进入处理器")
+    }
+}
+
+// MARK: - 端点镜像：主端点必写，镜像（分享扩展的 App Group）写失败不拖垮通道
+
+extension CaptureServerTests {
+    func testMirrorWriteFailureDoesNotDegradeChannel() throws {
+        server.stop()
+        // 镜像指向不可写位置（父路径是一个普通文件）→ 写必失败
+        let blocker = baseDir.appending(path: "blocker")
+        try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: blocker)
+        let mirror = ChannelDirectoryStore(baseURL: blocker.appending(path: "nested"))
+        server = CaptureServer(
+            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror], pairTokenStore: pairStore
+        )
+        try startRunningServer()
+        XCTAssertEqual(directoryStore.read(), directory, "主端点照常写入，通道 running")
+        XCTAssertNil(mirror.read())
+    }
+
+    func testMirrorReceivesSameDirectoryAndIsDeletedOnStop() throws {
+        server.stop()
+        let mirror = ChannelDirectoryStore(baseURL: baseDir.appending(path: "mirror"))
+        server = CaptureServer(
+            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror], pairTokenStore: pairStore
+        )
+        try startRunningServer()
+        XCTAssertEqual(mirror.read(), directory)
+        server.stop()
+        XCTAssertNil(mirror.read(), "退出即失效对镜像同样成立（BR3.4）")
+    }
+}

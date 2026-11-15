@@ -41,6 +41,16 @@ final nonisolated class ChannelDirectoryStore {
         )
     }
 
+    /// 应用自有目录（~/Library/Application Support/Curator）：主应用与 `Curator --mcp`
+    /// 都是非沙盒的同一可执行，直接读写这里即可。
+    /// 为什么不只用 App Group：自签证书（octok-dev）下系统不认组授权，主应用写组容器被拒
+    /// （2026-11-15 进程内探测 writeToFile 返回 NO），通道因此整体降级——
+    /// 端点文件必须落在应用一定能写的地方，组容器只作分享扩展的尽力镜像。
+    static func localBaseURL() -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appending(path: "Curator", directoryHint: .isDirectory)
+    }
+
     // MARK: 写侧（start 原子写 / stop 删除）
 
     /// 原子写 + 0600：token 在文件里，权限面只许属主读写（NFR7.9）；
