@@ -122,6 +122,14 @@ final class MarkdownWebViewPool {
         return webView
     }
 
+    /// 启动后预热一只：先起好 web 进程（空文档），首次点选不再承担进程启动与字体登记
+    func prewarm() {
+        guard idle.isEmpty else { return }
+        let webView = MarkdownBodyWebView.make()
+        webView.loadHTMLString("<html></html>", baseURL: nil)
+        idle.append(webView)
+    }
+
     func recycle(_ webView: MarkdownBodyWebView) {
         webView.detach()
         guard idle.count < maxIdle, !idle.contains(where: { $0 === webView }) else { return }

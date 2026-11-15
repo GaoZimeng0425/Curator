@@ -110,32 +110,33 @@ struct WikiListView: View {
         // 多组才分节（今天/本周/本月/更早）；单组保持平铺
         let groups = WikiQuery.timeBands(items)
         let grouped = groups.count > 1
+        // 系统 List（NSTableView）承载：滚出屏幕的行回收复用，滚动时不再逐卡重建
+        // 按钮/手势/文字/追踪区（2026-11-15 正式版实测，追踪区重算是滚动卡顿第一项）。
+        // 不绑 List 的 selection：选中仍由 library.selectedID 管、卡片自绘选中态，
+        // List 因此不画系统选中底；↑↓ 本就由场景层监听处理。
         return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: density.listRowSpacing) {
-                    if grouped {
-                        ForEach(Array(groups.enumerated()), id: \.element.band) { index, group in
-                            if index > 0 || !Self.usesBandBar {
-                                bandHeader(group.band, count: group.items.count)
-                            }
-                            ForEach(group.items) { item in
-                                elementRow(item)
-                                    .listColumnInsets()
-                                    .id(item.id)
-                            }
+            List {
+                if grouped {
+                    ForEach(Array(groups.enumerated()), id: \.element.band) { index, group in
+                        if index > 0 || !Self.usesBandBar {
+                            bandHeader(group.band, count: group.items.count)
+                                .plainListRow(EdgeInsets())
                         }
-                    } else {
-                        ForEach(items) { item in
-                            elementRow(item)
-                                .listColumnInsets()
-                                .id(item.id)
+                        ForEach(group.items) { item in
+                            cardRow(item)
                         }
                     }
+                } else {
+                    ForEach(items) { item in
+                        cardRow(item)
+                    }
                 }
-                // 左右内边距只加在卡片上：分节标题要铺满整栏
-                .padding(.top, Design.Spacing.sm)
-                .padding(.bottom, Design.Spacing.lg)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
+            .contentMargins(.top, Design.Spacing.sm, for: .scrollContent)
+            .contentMargins(.bottom, Design.Spacing.lg, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
                 scrollTopInset = inset
             }
@@ -175,6 +176,19 @@ struct WikiListView: View {
     /// 当前所在分节：最后一个已越线的组；都没越线 = 第一组
     private func currentBand(_ groups: [(band: WikiQuery.TimeBand, items: [WikiItem])]) -> WikiQuery.TimeBand? {
         groups.dropFirst().last { crossedBands.contains($0.band) }?.band ?? groups.first?.band
+    }
+
+    /// 卡片行：左右内边距在行内缩（右缘让出滚动条），卡间距拆成上下各半
+    private func cardRow(_ item: WikiItem) -> some View {
+        let half = density.listRowSpacing / 2
+        return elementRow(item)
+            .plainListRow(EdgeInsets(
+                top: half,
+                leading: Design.Spacing.md,
+                bottom: half,
+                trailing: Design.Metrics.scrollerGutter
+            ))
+            .id(item.id)
     }
 
     /// 选中态由列表传入、行做 Equatable：点选只重算新旧两张卡，而不是屏上所有卡
@@ -616,47 +630,58 @@ private struct WikiElementRow: View, Equatable {
     var body: some View {
         // 星标浮在右上角（点击不冒泡到选卡）；卡内顶行给 [LED+星标] 让位
         ZStack(alignment: .topTrailing) {
-            Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: Design.Metrics.cardInnerSpacing) {
-                    // 上：favicon + 标题 …… 状态 LED +（让位给）星标
-                    HStack(spacing: Design.Spacing.sm) {
-                        SiteLogoView(host: host, size: Design.Metrics.monogramWidth)
-                        Text(item.title)
-                            .font(Design.Font.cardTitle)
-                            .foregroundStyle(Design.Palette.ink)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .layoutPriority(1)
-                        Spacer(minLength: Design.Spacing.sm)
-                        if let status = item.status {
-                            Circle()
-                                .fill(statusColor(status))
-                                .frame(width: Design.Metrics.ledSize, height: Design.Metrics.ledSize)
-                                .accessibilityLabel("状态：\(status.title)")
-                        }
-                        Color.clear.frame(width: Design.Metrics.starHitSize, height: Design.Metrics.starHitSize)
+            VStack(alignment: .leading, spacing: Design.Metrics.cardInnerSpacing) {
+                // 上：favicon + 标题 …… 状态 LED +（让位给）星标
+                HStack(spacing: Design.Spacing.sm) {
+                    SiteLogoView(host: host, size: Design.Metrics.monogramWidth)
+                    Text(item.title)
+                        .font(Design.Font.cardTitle)
+                        .foregroundStyle(Design.Palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
+                    Spacer(minLength: Design.Spacing.sm)
+                    if let status = item.status {
+                        Circle()
+                            .fill(statusColor(status))
+                            .frame(width: Design.Metrics.ledSize, height: Design.Metrics.ledSize)
+                            .accessibilityLabel("状态：\(status.title)")
                     }
-                    // 中：摘要（弹性占位，把脚行压向卡底）
-                    if !summary.isEmpty {
-                        Text(summary)
-                            .font(Design.Font.cardSummary)
-                            .foregroundStyle(Design.Palette.inkSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    Spacer(minLength: 0)
-                    // 下：目录 · 标签 | 日期
-                    footer
+                    Color.clear.frame(width: Design.Metrics.starHitSize, height: Design.Metrics.starHitSize)
                 }
-                .padding(.horizontal, Design.Spacing.md)
-                .padding(.vertical, Design.Metrics.cardVerticalPadding)
-                .frame(minHeight: density.cardMinHeight, alignment: .topLeading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(cardShape)
+                // 中：摘要（弹性占位，把脚行压向卡底）
+                if !summary.isEmpty {
+                    Text(summary)
+                        .font(Design.Font.cardSummary)
+                        .foregroundStyle(Design.Palette.inkSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                // 下：目录 · 标签 | 日期
+                footer
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, Design.Spacing.md)
+            .padding(.vertical, Design.Metrics.cardVerticalPadding)
+            .frame(minHeight: density.cardMinHeight, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(cardShape)
+            // 单击选中、双击打开合成一个手势：按系统点击计数分派。两个 onTapGesture 叠用时
+            // 单击要等双击超时才触发（选中迟钝），且每张卡多挂一套手势与追踪区
+            .onTapGesture {
+                if NSApp.currentEvent?.clickCount == 2 {
+                    if let url = item.url.flatMap(URL.init(string:)) {
+                        onOpen(url)
+                    }
+                } else {
+                    onSelect()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityValue(selected ? "已选中" : "")
+            .accessibilityAction { onSelect() }
             .accessibilityIdentifier("wiki-row-\(item.id)")
 
             starButton
@@ -665,12 +690,6 @@ private struct WikiElementRow: View, Equatable {
         }
         .background(cardShape.fill(cardFill))
         .overlay(cardShape.stroke(cardBorder, lineWidth: Design.Metrics.hairlineWidth))
-        // 双击 = 打开原链接（原生列表习惯；单击仍是选中）
-        .onTapGesture(count: 2) {
-            if let url = item.url.flatMap(URL.init(string:)) {
-                onOpen(url)
-            }
-        }
         .contextMenu {
             if let url = item.url.flatMap(URL.init(string:)) {
                 Button("打开原链接") { onOpen(url) }
@@ -779,6 +798,13 @@ private struct WikiElementRow: View, Equatable {
 // MARK: - 中栏左右内边距（右缘让出滚动条：DESIGN.md「滚动条永远留位」）
 
 private extension View {
+    /// 系统 List 行去掉一切系统装饰：无分隔线、无行底色，行内缩由调用方给
+    func plainListRow(_ insets: EdgeInsets) -> some View {
+        listRowInsets(insets)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
     func listColumnInsets() -> some View {
         padding(.leading, Design.Spacing.md)
             .padding(.trailing, Design.Metrics.scrollerGutter)

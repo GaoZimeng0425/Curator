@@ -89,6 +89,8 @@ struct WikiSceneView: View {
             // 内存即事实——不轮询、不监听文件（2026-11-14 用户裁决：资料库只经应用修改）
             try? await Task.sleep(for: .milliseconds(150))
             library.refresh()
+            // 正文 WebView 预热：首次点选条目时不再现场起 web 进程（实测首点 ~80ms）
+            MarkdownWebViewPool.shared.prewarm()
         }
         .accessibilityIdentifier("wiki-scene")
     }
