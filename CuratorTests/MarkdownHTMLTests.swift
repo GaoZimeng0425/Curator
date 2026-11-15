@@ -106,10 +106,37 @@ final class MarkdownHTMLTests: XCTestCase {
         XCTAssertGreaterThan(long, short * 4, "高度随内容撑开")
     }
 
+    /// 复用池契约：回池再借出后，量高只回报给新协调器，旧协调器断开后收不到任何回调
+    @MainActor
+    func testRecycledWebViewReportsOnlyToNewCoordinator() async {
+        let pool = MarkdownWebViewPool()
+        let first = MarkdownWebCoordinator()
+        let webView = pool.dequeue(coordinator: first)
+        var firstCalls = 0
+        first.onHeightChange = { _ in firstCalls += 1 }
+        pool.recycle(webView)
+
+        let second = MarkdownWebCoordinator()
+        XCTAssertTrue(pool.dequeue(coordinator: second) === webView, "回池实例被复用，不新建")
+        let height = await reportedHeight(for: "复用后的一段", coordinator: second, webView: webView)
+        XCTAssertGreaterThan(height, 0)
+        XCTAssertEqual(firstCalls, 0, "已断开的旧协调器不再收到量高")
+    }
+
     @MainActor
     private func reportedHeight(for markdown: String) async -> CGFloat {
         let coordinator = MarkdownWebCoordinator()
-        let webView = MarkdownBodyWebView.make(coordinator: coordinator)
+        let webView = MarkdownBodyWebView.make()
+        webView.attach(coordinator)
+        return await reportedHeight(for: markdown, coordinator: coordinator, webView: webView)
+    }
+
+    @MainActor
+    private func reportedHeight(
+        for markdown: String,
+        coordinator: MarkdownWebCoordinator,
+        webView: MarkdownBodyWebView
+    ) async -> CGFloat {
         webView.frame = NSRect(x: 0, y: 0, width: 480, height: 1)
         let reported = expectation(description: "量高回报")
         var height: CGFloat?

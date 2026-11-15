@@ -28,7 +28,11 @@ struct PendingConfirmSheet: View {
             "采纳失败",
             isPresented: Binding(
                 get: { adoptErrorText != nil },
-                set: { if !$0 { adoptErrorText = nil } }
+                set: {
+                    if !$0 {
+                        adoptErrorText = nil
+                    }
+                }
             )
         ) {
             Button("好", role: .cancel) {}

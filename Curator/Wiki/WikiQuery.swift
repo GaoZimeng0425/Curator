@@ -63,11 +63,21 @@ nonisolated enum WikiQuery {
 
     /// 词在条目里命中的最高权重字段；未命中 = nil。
     static func bestField(_ item: WikiItem, term: String) -> SearchField? {
-        if item.title.lowercased().contains(term) { return .title }
-        if item.tags.contains(where: { $0.lowercased().contains(term) }) { return .tag }
-        if item.url?.lowercased().contains(term) == true { return .url }
-        if item.description?.lowercased().contains(term) == true { return .description }
-        if item.body.lowercased().contains(term) { return .body }
+        if item.title.lowercased().contains(term) {
+            return .title
+        }
+        if item.tags.contains(where: { $0.lowercased().contains(term) }) {
+            return .tag
+        }
+        if item.url?.lowercased().contains(term) == true {
+            return .url
+        }
+        if item.description?.lowercased().contains(term) == true {
+            return .description
+        }
+        if item.body.lowercased().contains(term) {
+            return .body
+        }
         return nil
     }
 
@@ -164,5 +174,41 @@ nonisolated enum WikiQuery {
 
     static func starredCount(_ items: [WikiItem]) -> Int {
         items.filter(\.starred).count
+    }
+
+    // MARK: 时间分节（中栏吸顶日期：今天 / 本周 / 本月 / 更早）
+
+    enum TimeBand: String, CaseIterable {
+        case today = "今天"
+        case week = "本周"
+        case month = "本月"
+        case earlier = "更早"
+    }
+
+    /// 按 created 归入时间节：节序固定，节内保持输入顺序，空节省略。
+    /// 先算一次「今天 / 本周 / 本月」的区间再逐条比较——逐条调 Calendar 判同周同月
+    /// 对 1000+ 条要 ~30ms，每次点选都会重算一遍（2026-11-14 实测）。
+    /// 落在区间之外的（含未来日期）一律「更早」，与原 Calendar.isDate(_:equalTo:toGranularity:) 口径一致。
+    static func timeBands(
+        _ items: [WikiItem],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> [(band: TimeBand, items: [WikiItem])] {
+        let intervals: [(TimeBand, DateInterval?)] = [
+            (.today, calendar.dateInterval(of: .day, for: now)),
+            (.week, calendar.dateInterval(of: .weekOfYear, for: now)),
+            (.month, calendar.dateInterval(of: .month, for: now)),
+        ]
+        var buckets: [TimeBand: [WikiItem]] = [:]
+        for item in items {
+            let band = intervals.first { _, interval in
+                guard let interval else { return false }
+                return interval.start <= item.created && item.created < interval.end
+            }?.0 ?? .earlier
+            buckets[band, default: []].append(item)
+        }
+        return TimeBand.allCases.compactMap { band in
+            buckets[band].map { (band: band, items: $0) }
+        }
     }
 }

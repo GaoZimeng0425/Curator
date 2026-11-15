@@ -106,7 +106,11 @@ struct WikiDetailView: View {
             "保存失败",
             isPresented: Binding(
                 get: { saveErrorText != nil },
-                set: { if !$0 { saveErrorText = nil } }
+                set: {
+                    if !$0 {
+                        saveErrorText = nil
+                    }
+                }
             )
         ) {
             Button("好", role: .cancel) {}

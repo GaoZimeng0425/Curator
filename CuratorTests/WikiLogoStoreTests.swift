@@ -94,9 +94,9 @@ final class WikiLogoStoreTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
-    func testTinyCorruptCacheIsIgnoredAndRefetched() async {
+    func testTinyCorruptCacheIsIgnoredAndRefetched() async throws {
         // 残片缓存（收录期写坏的 4B 文本壳）不算数：读路径忽略，补抓覆盖
-        try! Data("junk".utf8).write(to: cacheRoot.appending(path: "example.com.png"))
+        try Data("junk".utf8).write(to: cacheRoot.appending(path: "example.com.png"))
         let store = LogoStore(root: cacheRoot) { _ in self.png }
         XCTAssertNil(store.cachedLogoURL(host: "example.com"), "残片不应被当成有效缓存")
 

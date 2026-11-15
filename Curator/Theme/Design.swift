@@ -23,11 +23,11 @@ nonisolated enum Design {
             }
         }
 
-        /// 卡片最小高度：compact 88 / regular 104
+        /// 卡片最小高度：compact 72 / regular 84（13pt 标题 + 摘要 + 脚行的自然高度）
         var cardMinHeight: CGFloat {
             switch self {
-            case .compact: 88
-            case .regular: 104
+            case .compact: 72
+            case .regular: 84
             }
         }
 
@@ -47,11 +47,11 @@ nonisolated enum Design {
             }
         }
 
-        /// 卡片间距：compact 12 / regular 16
+        /// 卡片间距：compact 8 / regular 10
         var listRowSpacing: CGFloat {
             switch self {
-            case .compact: 12
-            case .regular: 16
+            case .compact: 8
+            case .regular: 10
             }
         }
 
@@ -122,8 +122,8 @@ nonisolated enum Design {
             var color: SwiftUI.Color {
                 SwiftUI.Color(nsColor: NSColor(name: nil) { appearance in
                     let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    let hex = isDark ? self.dark : self.light
-                    let alpha = isDark ? self.darkAlpha : self.lightAlpha
+                    let hex = isDark ? dark : light
+                    let alpha = isDark ? darkAlpha : lightAlpha
                     return NSColor(
                         srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
                         green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -247,6 +247,12 @@ nonisolated enum Design {
         static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
         static let rowTitle = SwiftUI.Font.system(size: 15, weight: .semibold)
         static let rowSummary = SwiftUI.Font.system(size: 12.5)
+        /// 中栏卡片：标题取系统正文档（同「邮件」主题行），摘要 / 脚行逐档递减；不用等宽字
+        static let cardTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
+        static let cardSummary = SwiftUI.Font.system(size: 12)
+        static let cardMeta = SwiftUI.Font.system(size: 11).monospacedDigit()
+        /// 中栏吸顶日期分节标题：「备忘录」式粗体正文档
+        static let listSectionHeader = SwiftUI.Font.system(size: 13, weight: .bold)
         static let rowMonogram = SwiftUI.Font.system(size: 12, weight: .semibold, design: .monospaced)
         static let star = SwiftUI.Font.system(size: 11, weight: .medium)
         static let sidebarRow = SwiftUI.Font.system(size: 14)
@@ -322,6 +328,12 @@ nonisolated enum Design {
         static let sidebarIconWidth: CGFloat = 16
         /// 侧栏图标与文字间距
         static let sidebarIconGap: CGFloat = 9
+        /// 中栏卡片：上下内边距 / 行间距 / 星标角距
+        static let cardVerticalPadding: CGFloat = 10
+        static let cardInnerSpacing: CGFloat = 5
+        static let cardStarInset: CGFloat = 6
+        /// 吸顶日期标题上方留白：与上一节最后一张卡拉开，读得出分节
+        static let listSectionHeaderTopPadding: CGFloat = 10
         /// 滚动区右缘留给滚动条的宽度：传统常显滚动条 15pt + 1pt 余量。
         /// 叠加式滚动条平时隐藏、滚动时浮现，同样按这个宽度留位（DESIGN.md「滚动条永远留位」）
         static let scrollerGutter: CGFloat = 16
@@ -333,7 +345,8 @@ nonisolated enum Design {
         static let treeGuideOffset: CGFloat = 0
         static let treeGuideTopPadding: CGFloat = 4
 
-        static let searchFieldHeight: CGFloat = 36
+        /// 搜索框高度：系统常规控件 28pt 档
+        static let searchFieldHeight: CGFloat = 28
         static let searchIconSize: CGFloat = 14
         static let filterRowHeight: CGFloat = 24
 
