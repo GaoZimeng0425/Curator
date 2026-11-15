@@ -22,6 +22,10 @@ struct WikiListView: View {
     @State private var deleteMonitor: Any?
     /// 鼠标点选置位：跳过一次「滚进可视区」（那是给键盘 ↑↓ 用的）
     @State private var suppressNextScroll = false
+    /// 已滚到分节栏下的分节（驱动栏里显示哪一组）
+    @State private var crossedBands: Set<WikiQuery.TimeBand> = []
+    /// 滚动区顶部内缩（工具栏 + 分节栏）：分节标题越过它即视为进入栏下
+    @State private var scrollTopInset: CGFloat = 0
 
     var body: some View {
         list
@@ -91,33 +95,53 @@ struct WikiListView: View {
         }
     }
 
+    /// 时间分节的呈现：macOS 26+ 用 safeAreaBar 承载「当前所在分节」名——系统把工具栏的
+    /// 滚动边缘效果延伸到这条栏下，与工具栏浑然一体（用户：自画的吸顶底「和上面 toolbar 不一样」）。
+    /// 第一组的名字由栏承载、不另画行内标题；后续各组的行内标题滚到栏下时，栏里换成该组名。
+    /// 更早系统没有 safeAreaBar：退回普通行内标题、不吸顶。
+    private static var usesBandBar: Bool {
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        return false
+    }
+
     private func rows(_ items: [WikiItem]) -> some View {
-        ScrollViewReader { proxy in
+        // 多组才分节（今天/本周/本月/更早）；单组保持平铺
+        let groups = WikiQuery.timeBands(items)
+        let grouped = groups.count > 1
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: density.listRowSpacing, pinnedViews: [.sectionHeaders]) {
-                    // 多组才分节（今天/本周/本月/更早）；单组保持平铺
-                    let groups = WikiQuery.timeBands(items)
-                    if groups.count > 1 {
-                        ForEach(groups, id: \.band) { group in
-                            Section {
-                                ForEach(group.items) { item in
-                                    elementRow(item)
-                                        .id(item.id)
-                                }
-                            } header: {
-                                ListSectionHeader(name: group.band.rawValue, count: group.items.count)
+                LazyVStack(spacing: density.listRowSpacing) {
+                    if grouped {
+                        ForEach(Array(groups.enumerated()), id: \.element.band) { index, group in
+                            if index > 0 || !Self.usesBandBar {
+                                bandHeader(group.band, count: group.items.count)
+                            }
+                            ForEach(group.items) { item in
+                                elementRow(item)
+                                    .listColumnInsets()
+                                    .id(item.id)
                             }
                         }
                     } else {
                         ForEach(items) { item in
                             elementRow(item)
+                                .listColumnInsets()
                                 .id(item.id)
                         }
                     }
                 }
-                .listColumnInsets()
+                // 左右内边距只加在卡片上：分节标题要铺满整栏
                 .padding(.top, Design.Spacing.sm)
                 .padding(.bottom, Design.Spacing.lg)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
+                scrollTopInset = inset
+            }
+            .modifier(TimeBandBar(name: grouped && Self.usesBandBar ? currentBand(groups)?.rawValue : nil))
+            .onChange(of: groups.map(\.band)) {
+                crossedBands = []
             }
             .onChange(of: library.selectedID) { _, newID in
                 guard let newID else { return }
@@ -130,6 +154,27 @@ struct WikiListView: View {
             }
         }
         .accessibilityIdentifier("wiki-item-list")
+    }
+
+    /// 行内分节标题；同时上报「是否已滚到分节栏下」——只在越线那一刻回调一次，
+    /// 不随每帧滚动写状态（每帧写会让整列表重算）
+    private func bandHeader(_ band: WikiQuery.TimeBand, count: Int) -> some View {
+        let threshold = scrollTopInset
+        return ListSectionHeader(name: band.rawValue, count: count)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.frame(in: .scrollView).minY <= threshold + 1
+            } action: { crossed in
+                if crossed {
+                    crossedBands.insert(band)
+                } else {
+                    crossedBands.remove(band)
+                }
+            }
+    }
+
+    /// 当前所在分节：最后一个已越线的组；都没越线 = 第一组
+    private func currentBand(_ groups: [(band: WikiQuery.TimeBand, items: [WikiItem])]) -> WikiQuery.TimeBand? {
+        groups.dropFirst().last { crossedBands.contains($0.band) }?.band ?? groups.first?.band
     }
 
     /// 选中态由列表传入、行做 Equatable：点选只重算新旧两张卡，而不是屏上所有卡
@@ -153,7 +198,7 @@ struct WikiListView: View {
     }
 }
 
-// MARK: - 列表分节头（吸顶日期：「备忘录」式粗体标题，底色同列表——平时就是一行标题，滚动时停在顶部）
+// MARK: - 列表分节标题（行内、随内容滚动；不自画底色）
 
 private struct ListSectionHeader: View {
     let name: String
@@ -163,15 +208,39 @@ private struct ListSectionHeader: View {
         Text(name)
             .font(Design.Font.listSectionHeader)
             .foregroundStyle(Design.Palette.ink)
-            .padding(.horizontal, Design.Spacing.xs)
+            // 文字与卡片内容左缘对齐；右缘让出滚动条（DESIGN.md「滚动条永远留位」）
+            .padding(.leading, Design.Spacing.md + Design.Spacing.xs)
+            .padding(.trailing, Design.Metrics.scrollerGutter)
             .padding(.top, Design.Metrics.listSectionHeaderTopPadding)
-            .padding(.bottom, Design.Spacing.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // 实底挡住从下方穿过的卡片；与列表背景同色，看不出是一条色带
-            .background(Design.Palette.panel)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(name)，\(count) 条")
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体）
+
+private struct TimeBandBar: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *), let name {
+            content.safeAreaBar(edge: .top) {
+                Text(name)
+                    .font(Design.Font.listSectionHeader)
+                    .foregroundStyle(Design.Palette.ink)
+                    .padding(.leading, Design.Spacing.md + Design.Spacing.xs)
+                    .padding(.trailing, Design.Metrics.scrollerGutter)
+                    .padding(.vertical, Design.Spacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity)
+                    .animation(.easeOut(duration: 0.15), value: name)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        } else {
+            content
+        }
     }
 }
 
