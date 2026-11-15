@@ -107,7 +107,7 @@ struct WikiListView: View {
     }
 
     private func rows(_ items: [WikiItem]) -> some View {
-        // 多组才分节（今天/本周/本月/更早）；单组保持平铺
+        // 多组才分节（今天/昨天/过去 7 天/过去 30 天/按月/按年）；单组保持平铺
         let groups = WikiQuery.timeBands(items)
         let grouped = groups.count > 1
         // 系统 List（NSTableView）承载：滚出屏幕的行回收复用，滚动时不再逐卡重建
@@ -140,7 +140,7 @@ struct WikiListView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
                 scrollTopInset = inset
             }
-            .modifier(TimeBandBar(name: grouped && Self.usesBandBar ? currentBand(groups)?.rawValue : nil))
+            .modifier(TimeBandBar(name: grouped && Self.usesBandBar ? currentBand(groups)?.title : nil))
             .onChange(of: groups.map(\.band)) {
                 crossedBands = []
             }
@@ -161,7 +161,7 @@ struct WikiListView: View {
     /// 不随每帧滚动写状态（每帧写会让整列表重算）
     private func bandHeader(_ band: WikiQuery.TimeBand, count: Int) -> some View {
         let threshold = scrollTopInset
-        return ListSectionHeader(name: band.rawValue, count: count)
+        return ListSectionHeader(name: band.title, count: count)
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.frame(in: .scrollView).minY <= threshold + 1
             } action: { crossed in

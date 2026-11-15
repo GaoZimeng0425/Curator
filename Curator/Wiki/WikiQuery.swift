@@ -176,39 +176,52 @@ nonisolated enum WikiQuery {
         items.filter(\.starred).count
     }
 
-    // MARK: 时间分节（中栏吸顶日期：今天 / 本周 / 本月 / 更早）
+    // MARK: 时间分节（中栏日期分组，「备忘录」同款）
 
-    enum TimeBand: String, CaseIterable {
-        case today = "今天"
-        case week = "本周"
-        case month = "本月"
-        case earlier = "更早"
+    /// 一个时间分节：近期按相对日（今天 / 昨天 / 过去 7 天 / 过去 30 天），
+    /// 再早按月（今年内，如「10月」）、按年（往年，如「2025年」）。
+    /// start = 该节覆盖区间的起点，节序按它倒排（越近越前）。
+    struct TimeBand: Hashable {
+        let title: String
+        let start: Date
     }
 
-    /// 按 created 归入时间节：节序固定，节内保持输入顺序，空节省略。
-    /// 先算一次「今天 / 本周 / 本月」的区间再逐条比较——逐条调 Calendar 判同周同月
-    /// 对 1000+ 条要 ~30ms，每次点选都会重算一遍（2026-11-14 实测）。
-    /// 落在区间之外的（含未来日期）一律「更早」，与原 Calendar.isDate(_:equalTo:toGranularity:) 口径一致。
+    /// 按 created 归节：节序由近到远，节内保持输入顺序，空节省略。
+    /// 2026-11-15 用户：旧四档（今天/本周/本月/更早）太粗——「本周」还随周起始日漂移，
+    /// 「更早」无限变大。改为备忘录口径；只按日历日比较，与周起始日无关。
+    /// 未来日期（时钟偏差/手填）归「今天」。
     static func timeBands(
         _ items: [WikiItem],
         now: Date = .now,
         calendar: Calendar = .current
     ) -> [(band: TimeBand, items: [WikiItem])] {
-        let intervals: [(TimeBand, DateInterval?)] = [
-            (.today, calendar.dateInterval(of: .day, for: now)),
-            (.week, calendar.dateInterval(of: .weekOfYear, for: now)),
-            (.month, calendar.dateInterval(of: .month, for: now)),
+        let today = calendar.startOfDay(for: now)
+        let relative: [(title: String, start: Date)] = [
+            ("今天", today),
+            ("昨天", calendar.date(byAdding: .day, value: -1, to: today) ?? today),
+            ("过去 7 天", calendar.date(byAdding: .day, value: -7, to: today) ?? today),
+            ("过去 30 天", calendar.date(byAdding: .day, value: -30, to: today) ?? today),
         ]
+        let currentYear = calendar.component(.year, from: now)
+
+        func band(for date: Date) -> TimeBand {
+            if let hit = relative.first(where: { date >= $0.start }) {
+                return TimeBand(title: hit.title, start: hit.start)
+            }
+            let year = calendar.component(.year, from: date)
+            if year == currentYear, let month = calendar.dateInterval(of: .month, for: date) {
+                return TimeBand(title: "\(calendar.component(.month, from: date))月", start: month.start)
+            }
+            let yearStart = calendar.dateInterval(of: .year, for: date)?.start ?? date
+            return TimeBand(title: "\(year)年", start: yearStart)
+        }
+
         var buckets: [TimeBand: [WikiItem]] = [:]
         for item in items {
-            let band = intervals.first { _, interval in
-                guard let interval else { return false }
-                return interval.start <= item.created && item.created < interval.end
-            }?.0 ?? .earlier
-            buckets[band, default: []].append(item)
+            buckets[band(for: item.created), default: []].append(item)
         }
-        return TimeBand.allCases.compactMap { band in
-            buckets[band].map { (band: band, items: $0) }
-        }
+        return buckets
+            .map { (band: $0.key, items: $0.value) }
+            .sorted { $0.band.start > $1.band.start }
     }
 }
