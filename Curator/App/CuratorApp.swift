@@ -41,6 +41,8 @@ struct CuratorApp: App {
     /// ⌘⇧C：剪贴板 URL 直接收下；否则最小浮层（QuickCaptureCenter）。
     @State private var quickCapture = QuickCaptureCenter()
     @State private var mainWindowPresenter = MainWindowPresenter()
+    /// 快捷收录玻璃面板（不依附主窗口；跟随 quickCapture.isPresented 呈现 / 收起）
+    @State private var capturePanel: QuickCapturePanelController
 
     init() {
         // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
@@ -57,11 +59,19 @@ struct CuratorApp: App {
         _mainWindowPresenter = State(initialValue: presenter)
         let quickCapture = QuickCaptureCenter()
         _quickCapture = State(initialValue: quickCapture)
-        // 热键全同步（NFR2.1）：先 bringAppForward（activate + 主窗口置前/重开），
-        // 再开快捷收录浮层（剪贴板预填在 requestBegin 内，与工具栏＋行为一致）
-        _hotkeyCenter = State(initialValue: GlobalHotkeyCenter(
-            onTrigger: Self.makeHotkeyTrigger(presenter: presenter, quickCapture: quickCapture)
-        ))
+        _capturePanel = State(initialValue: QuickCapturePanelController(quickCapture: quickCapture) {
+            AnyView(
+                WikiQuickCaptureView()
+                    .environment(library)
+                    .environment(capture)
+                    .environment(quickCapture)
+                    .environment(presenter)
+            )
+        })
+        // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
+        // 面板浮在当前应用之上，不再把主窗口拽到前台
+        let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
+        _hotkeyCenter = State(initialValue: hotkeyCenter)
         let pairStore = PairTokenStore()
         _pairTokenStore = State(initialValue: pairStore)
         let server = CaptureServer(
@@ -89,6 +99,19 @@ struct CuratorApp: App {
         if !Self.isTestLaunch {
             _ = server.start()
         }
+        // 全局热键随应用就绪注册，不等窗口：无窗口时 ⌘⇧C 照样能唤起收录面板。
+        // 测试宿主不注册，免得抢走正在运行的正式版的热键
+        if !Self.isTestLaunch {
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didFinishLaunchingNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    _ = hotkeyCenter.start()
+                }
+            }
+        }
         // 退出即失效（BR3.4）：willTerminate 在主线程派发，assumeIsolated 是断言不是赌注
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
@@ -110,7 +133,6 @@ struct CuratorApp: App {
                 .environment(mainWindowPresenter)
                 .frame(minWidth: 1080, minHeight: 640)
                 .task {
-                    hotkeyCenter.start()
                     handleLaunchArguments()
                     // 原生质感：窗口不再强制不透明——侧栏材质透桌面，随系统浅/深切换
                 }
@@ -120,7 +142,6 @@ struct CuratorApp: App {
             // 文件菜单：收录…（快捷键从工具栏按钮迁到菜单栏；工具栏按钮保留）
             CommandGroup(after: .newItem) {
                 Button("收录链接…") {
-                    mainWindowPresenter.bringAppForward()
                     quickCapture.requestBegin()
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -168,16 +189,12 @@ struct CuratorApp: App {
         }
     }
 
-    // MARK: 热键回调（先激活再收录）
+    // MARK: 热键回调
 
-    /// 热键触发序列：bringAppForward → 开最小收录浮层（剪贴板链接预填，可改可取消）。
-    /// 拆静态工厂让「activate 一定先于开浮层」可测。
-    static func makeHotkeyTrigger(
-        presenter: MainWindowPresenter,
-        quickCapture: QuickCaptureCenter
-    ) -> () -> Void {
+    /// 热键触发：开快捷收录面板（剪贴板链接预填，可改可取消）。面板是非激活浮层，
+    /// 不再先 bringAppForward——收录不打断当前应用（2026-11-16 用户裁决）。
+    static func makeHotkeyTrigger(quickCapture: QuickCaptureCenter) -> () -> Void {
         {
-            presenter.bringAppForward()
             quickCapture.requestBegin()
         }
     }

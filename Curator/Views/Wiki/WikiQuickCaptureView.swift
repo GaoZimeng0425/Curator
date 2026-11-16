@@ -1,140 +1,116 @@
 import AppKit
 import SwiftUI
 
-// MARK: - 最小收录浮层（所有收录入口的统一落点，剪贴板 URL 自动预填）
+// MARK: - 快捷收录面板内容（所有收录入口的统一落点，剪贴板 URL 自动预填）
 
 //
-// 单输入框：粘贴 URL 或直接命名（技术栈等）。↩ 收下，⌥↩ 连续收下，Esc 取消。
+// 单输入框：粘贴 URL 或直接命名（技术栈等）。↩ 收下，⌥↩ 连续收下，Esc / 点别处收起。
 // 类型识别、元数据抓取、判重全部自动——没有可填的字段。
-// 观感：raised 输入面 + 琥珀焦点环；按钮 40pt；错误一律走 danger 令牌。
+// 观感（2026-11-16）：Spotlight 式玻璃面板（QuickCapturePanel 承载）——大号无框输入行，
+// 下面一行次级灰反馈 + 系统强调按钮；不画描边盒、不用等宽小字。
 
 struct WikiQuickCaptureView: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
-    @Environment(\.dismiss) private var dismiss
+    @Environment(MainWindowPresenter.self) private var mainWindowPresenter
 
     @State private var text = ""
     @State private var errorText: String?
     @State private var isSubmitting = false
-    /// 连续收录模式下的就地成功反馈（非连续模式直接关浮层，不提示）
+    /// 连续收录模式下的就地反馈（非连续模式直接收起面板，不提示）
     @State private var lastCaptured: String?
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Design.Spacing.xl) {
-            header
+        VStack(alignment: .leading, spacing: Design.Spacing.md) {
             field
             footer
         }
-        .padding(Design.Spacing.xl)
-        .frame(width: Design.Metrics.captureWidth)
-        .background(Design.Palette.background)
+        .padding(.horizontal, Design.Metrics.capturePanelPadding)
+        .padding(.vertical, Design.Spacing.lg)
+        .frame(width: Design.Metrics.capturePanelWidth)
+        .modifier(CapturePanelGlass())
+        .background(continuousShortcut)
         .onAppear {
             text = quickCapture.seed
+        }
+        .onChange(of: quickCapture.focusRequest) {
             focused = true
             if !quickCapture.seed.isEmpty {
-                // 预填全选：直接打字即整体替换，↩ 则原样收下
+                // 预填全选：直接打字即整体替换，↩ 则原样收下（等焦点落定后再全选）
                 DispatchQueue.main.async {
                     NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
                 }
             }
         }
+        .accessibilityIdentifier("wiki-quick-capture")
     }
 
-    // MARK: 标题 / 输入 / 动作
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Design.Metrics.captureHeaderSpacing) {
-            Text("收录")
-                .font(Design.Font.sheetTitle)
-                .foregroundStyle(Design.Palette.ink)
-            Text("粘贴链接，或输入名称；类型自动识别，收下后先进入待整理。")
-                .font(Design.Font.caption)
-                .foregroundStyle(Design.Palette.inkTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
+    // MARK: 输入行 / 反馈行
 
     private var field: some View {
-        VStack(alignment: .leading, spacing: Design.Spacing.sm) {
-            HStack(spacing: Design.Spacing.sm) {
-                Image(systemName: "link")
-                    .font(.system(size: Design.Metrics.searchIconSize))
-                    .foregroundStyle(focused ? Design.Palette.accent : Design.Palette.inkTertiary)
-                TextField("粘贴 URL，或输入名称（如技术栈）", text: $text)
-                    .font(Design.Font.bodyLarge)
-                    .textFieldStyle(.plain)
-                    .foregroundStyle(Design.Palette.ink)
-                    .tint(Design.Palette.accent)
-                    .focused($focused)
-                    .onSubmit { submit(continuous: false) }
-                    .accessibilityLabel("收录内容")
-                    .accessibilityIdentifier("wiki-quick-capture-field")
-                if isSubmitting {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(Design.Palette.accent)
-                }
-            }
-            .padding(.horizontal, Design.Spacing.md)
-            .frame(height: Design.Metrics.captureFieldHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                    .fill(Design.Palette.raised)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                    .stroke(
-                        focused ? Design.Palette.focus : Design.Palette.hairlineStrong,
-                        lineWidth: focused ? Design.Metrics.focusRingWidth : Design.Metrics.hairlineWidth
-                    )
-            )
-
-            if !trimmed.isEmpty {
-                Text(interpretation)
-                    .font(Design.Font.monoCaption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-
-            if let lastCaptured {
-                Label(lastCaptured, systemImage: "checkmark")
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.statusUsing)
-                    .lineLimit(1)
-            }
-
-            if let errorText {
-                errorBox(errorText)
+        HStack(spacing: Design.Spacing.md) {
+            Image(systemName: resolvedURL == nil && !trimmed.isEmpty ? "textformat" : "link")
+                .font(.system(size: Design.Metrics.captureIconSize, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: Design.Metrics.captureIconWidth)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
+            TextField("粘贴链接，或输入名称收录", text: $text)
+                .font(Design.Font.captureField)
+                .textFieldStyle(.plain)
+                // 固定行高：聚焦时系统换上编辑器视图，行高与未聚焦不同，不固定占位文字会跳
+                .frame(height: Design.Metrics.captureFieldLineHeight)
+                .focused($focused)
+                .onSubmit { submit(continuous: false) }
+                // 改了输入，旧的错误就不再对应当前内容
+                .onChange(of: text) { errorText = nil }
+                .accessibilityLabel("收录内容")
+                .accessibilityIdentifier("wiki-quick-capture-field")
+            if isSubmitting {
+                ProgressView()
+                    .controlSize(.small)
             }
         }
     }
 
+    /// 反馈只占一行：错误 > 连续收录结果 > 识别说明 > 用法说明；右侧收录按钮
     private var footer: some View {
-        HStack(spacing: Design.Spacing.sm) {
-            Text("↩ 收下 · ⌥↩ 连续 · Esc 取消")
-                .font(Design.Font.monoCaption)
-                .foregroundStyle(Design.Palette.inkTertiary)
-                .lineLimit(1)
-            Spacer(minLength: Design.Spacing.sm)
-            Button("取消") { dismiss() }
-                .buttonStyle(Design.SecondaryButtonStyle(height: Design.Metrics.buttonHeightLarge))
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("wiki-quick-capture-cancel")
-            Button {
-                submit(continuous: false)
-            } label: {
-                Text("收录")
-                    .frame(minWidth: Design.Metrics.captureButtonMinWidth)
+        HStack(spacing: Design.Spacing.md) {
+            Group {
+                if let errorText {
+                    Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Design.Palette.danger)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("wiki-quick-capture-error")
+                } else if let lastCaptured, trimmed.isEmpty {
+                    Label(lastCaptured, systemImage: "checkmark")
+                        .foregroundStyle(.secondary)
+                } else if !trimmed.isEmpty {
+                    Text(interpretation)
+                        .foregroundStyle(.secondary)
+                        .truncationMode(.middle)
+                } else {
+                    Text("类型自动识别，收下后先进入待整理")
+                        .foregroundStyle(.tertiary)
+                }
             }
-            .buttonStyle(Design.PrimaryButtonStyle(height: Design.Metrics.buttonHeightLarge))
-            .keyboardShortcut(.defaultAction)
-            .disabled(trimmed.isEmpty || isSubmitting)
-            .accessibilityIdentifier("wiki-quick-capture-submit")
+            .font(Design.Font.captureHint)
+            // 恒为一行：面板尺寸呈现时量定后不再变（长错误截断，全文可选中 / 悬停看）
+            .lineLimit(1)
+            .help(errorText ?? "")
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("收录") { submit(continuous: false) }
+                .modifier(CaptureSubmitButtonStyle())
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .disabled(trimmed.isEmpty || isSubmitting)
+                .help("收录（↩）；⌥↩ 收录后继续输入下一条；Esc 收起")
+                .accessibilityIdentifier("wiki-quick-capture-submit")
         }
-        .background(continuousShortcut)
+        .padding(.leading, Design.Metrics.captureIconWidth + Design.Spacing.md)
     }
 
     private var continuousShortcut: some View {
@@ -145,28 +121,8 @@ struct WikiQuickCaptureView: View {
             .accessibilityHidden(true)
     }
 
-    private func errorBox(_ message: String) -> some View {
-        HStack(alignment: .top, spacing: Design.Spacing.sm) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: Design.Metrics.rowIconSize))
-                .foregroundStyle(Design.Palette.danger)
-            Text(message)
-                .font(Design.Font.caption)
-                .foregroundStyle(Design.Palette.errorText)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Design.Metrics.captureErrorPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                .fill(Design.Palette.errorBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                .stroke(Design.Palette.errorBorder, lineWidth: Design.Metrics.hairlineWidth)
-        )
-        .accessibilityIdentifier("wiki-quick-capture-error")
+    private var resolvedURL: URL? {
+        URLFixup.httpsURL(from: text)
     }
 
     private var trimmed: String {
@@ -175,10 +131,9 @@ struct WikiQuickCaptureView: View {
 
     /// 实时显示输入会被怎样解释：链接（含裸域名补 https）还是按名称手录
     private var interpretation: String {
-        if let url = URLFixup.httpsURL(from: text) {
-            return "→ 收录为链接 \(url.absoluteString)"
-        }
-        return "→ 按名称手录"
+        guard let url = resolvedURL else { return "将按名称收录" }
+        let display = url.absoluteString.replacingOccurrences(of: "https://", with: "")
+        return "将收录链接 · \(display)"
     }
 
     private func submit(continuous: Bool) {
@@ -204,7 +159,13 @@ struct WikiQuickCaptureView: View {
                             : "已收下《\(item.title)》"
                     }
                 case let .existing(item):
-                    revealExisting(item)
+                    // 连续模式不打断：就地提示已在库；非连续模式关浮层并选中那条
+                    if continuous {
+                        lastCaptured = "已在库：《\(item.title)》"
+                    } else {
+                        revealExisting(item)
+                        return
+                    }
                 }
                 if continuous {
                     text = ""
@@ -218,13 +179,30 @@ struct WikiQuickCaptureView: View {
         }
     }
 
-    /// 已在库：关浮层直接选中该条；被当前筛选挡住时先回「全部」。
+    private func dismiss() {
+        quickCapture.dismiss()
+    }
+
+    /// 已在库：收起面板、把主窗口带到前台并选中该条；被当前筛选挡住时先回「全部」。
     private func revealExisting(_ item: WikiItem) {
         dismiss()
+        mainWindowPresenter.bringAppForward()
         library.scope = .all
         if !library.filtered.contains(where: { $0.id == item.id }) {
             library.query = ""
         }
         library.selectedID = item.id
+    }
+}
+
+// MARK: - 收录按钮：macOS 26 用系统玻璃强调样式（与面板同一种 Liquid Glass），更早系统用强调按钮
+
+private struct CaptureSubmitButtonStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
     }
 }

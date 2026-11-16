@@ -117,6 +117,7 @@
 		EFA9016361E5F73D81F37E3F /* ItemStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A566E778DAFD0D9063482C /* ItemStore.swift */; };
 		EFBC97209FD7DA6B488A1DB6 /* GlobalHotkeyCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586FC6138F411E03C7853AB4 /* GlobalHotkeyCenter.swift */; };
 		F2B0831A200BE84FF076E9E2 /* ShareFailureReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ECE5AAC4044ED6DA6B60984 /* ShareFailureReason.swift */; };
+		F3191492323DF5F594EAD04B /* QuickCapturePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE4F844183D7F9D51496C563 /* QuickCapturePanel.swift */; };
 		F5A95BF6C18AF1034EFF4CBA /* CapturePayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7F9C0E69298DB63A7ACA0C /* CapturePayload.swift */; };
 		F66C69E8AB271DA9C59D0E51 /* ImageStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 440EB52AF919D4D01D13DD8C /* ImageStoreTests.swift */; };
 		F6C9BCA57AF44813ACF17733 /* cmark-gfm in Frameworks */ = {isa = PBXBuildFile; productRef = 7B0E68C9D233F8E8F18E41A1 /* cmark-gfm */; };
@@ -270,6 +271,7 @@
 		F1A33BD98FD8409A4CEDCC6B /* MigrationRunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MigrationRunnerTests.swift; sourceTree = "<group>"; };
 		F41B73871AC5683E0ED7A253 /* MigrationRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MigrationRunner.swift; sourceTree = "<group>"; };
 		F5A566E778DAFD0D9063482C /* ItemStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemStore.swift; sourceTree = "<group>"; };
+		FE4F844183D7F9D51496C563 /* QuickCapturePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCapturePanel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -465,6 +467,7 @@
 				26D946C8792FC0ACAECBBE1D /* MarkdownHTML.swift */,
 				347DF098D8C5CFEBC6AC3EE2 /* PendingConfirmSheet.swift */,
 				15F26275127213E511E5FF93 /* QuickCaptureCenter.swift */,
+				FE4F844183D7F9D51496C563 /* QuickCapturePanel.swift */,
 				77328B0A918DE54A21A80CA8 /* SiteLogoView.swift */,
 				91A6E1AE0F3903E783996FF5 /* WikiDetailView.swift */,
 				A72B27BC835DAEE4C2DD6C6B /* WikiDropSupport.swift */,
@@ -755,6 +758,7 @@
 				0B4A0C2FCE39588ABA323939 /* ProjectStatus.swift in Sources */,
 				7BBA586E012D440E375BADF4 /* PulseLog.swift in Sources */,
 				5B9870E9FFAEB4C41D97B603 /* QuickCaptureCenter.swift in Sources */,
+				F3191492323DF5F594EAD04B /* QuickCapturePanel.swift in Sources */,
 				0AB4C04E89D6A63467A7DA41 /* SettingsView.swift in Sources */,
 				F2B0831A200BE84FF076E9E2 /* ShareFailureReason.swift in Sources */,
 				CF5ADAFB8BA0FE4E84F5B274 /* ShareSubmission.swift in Sources */,

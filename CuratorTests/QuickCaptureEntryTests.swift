@@ -29,14 +29,11 @@ import XCTest
         pasteboard.setString(text, forType: .string)
     }
 
-    /// 热键入口：剪贴板是链接时不再静默落库，行为恒定 = 激活 + 开浮层 + 预填。
+    /// 热键入口：剪贴板是链接时不再静默落库，行为恒定 = 开收录面板 + 预填（面板不激活应用）。
     func testHotkeyTriggerAlwaysOpensPanelWithPrefill() {
         setClipboard("https://example.com/a")
         let quickCapture = QuickCaptureCenter()
-        let trigger = CuratorApp.makeHotkeyTrigger(
-            presenter: MainWindowPresenter(),
-            quickCapture: quickCapture
-        )
+        let trigger = CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture)
 
         XCTAssertFalse(quickCapture.isPresented)
         trigger()
@@ -48,10 +45,7 @@ import XCTest
     func testHotkeyTriggerOpensPanelWithoutClipboardLink() {
         setClipboard("只是普通文本，不是链接")
         let quickCapture = QuickCaptureCenter()
-        CuratorApp.makeHotkeyTrigger(
-            presenter: MainWindowPresenter(),
-            quickCapture: quickCapture
-        )()
+        CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture)()
 
         XCTAssertTrue(quickCapture.isPresented)
         XCTAssertEqual(quickCapture.seed, "")

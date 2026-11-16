@@ -247,6 +247,10 @@ nonisolated enum Design {
         static let detailMeta = SwiftUI.Font.system(size: 12)
         /// 详情页头副标题（一句话描述）
         static let detailSubtitle = SwiftUI.Font.system(size: 13)
+        /// 收录浮层的说明 / 识别 / 反馈行
+        static let captureHint = SwiftUI.Font.system(size: 12)
+        /// 快捷收录面板的大号输入行（Spotlight 式）
+        static let captureField = SwiftUI.Font.system(size: 20)
         static let sheetTitle = SwiftUI.Font.system(size: 18, weight: .semibold)
         static let toolbarTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
         /// 工具栏中央的当前条目标题（Finder 式）
@@ -388,6 +392,15 @@ nonisolated enum Design {
 
         static let detailImageMaxHeight: CGFloat = 280
         static let detailHeaderSpacing: CGFloat = 14
+        /// 收录浮层输入框左侧图标（链接 / 文字）
+        static let captureIconSize: CGFloat = 18
+        static let captureIconWidth: CGFloat = 22
+        /// 快捷收录玻璃面板：宽度、左右内边距、顶边位于屏幕可见区上沿下方的比例
+        static let capturePanelWidth: CGFloat = 600
+        /// 面板输入行固定高度（20pt 字号的一行，聚焦前后不变）
+        static let captureFieldLineHeight: CGFloat = 28
+        static let capturePanelPadding: CGFloat = 18
+        static let capturePanelTopRatio: CGFloat = 0.22
         /// 页头收起后两行（面包屑 / 标题行）的行距
         static let detailHeaderSpacingCompact: CGFloat = 4
         /// 正文滚过这个距离页头收起；回到顶部（< detailHeaderExpandOffset）才展开——中间留滞回，防抖动
@@ -583,6 +596,8 @@ extension Design {
         static let row: CGFloat = 6
         static let card: CGFloat = 8
         static let toast: CGFloat = 8
+        /// 快捷收录玻璃面板
+        static let capturePanel: CGFloat = 22
     }
 
     // MARK: 动效（只允许 transform / opacity）

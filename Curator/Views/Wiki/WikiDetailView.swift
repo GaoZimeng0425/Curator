@@ -162,8 +162,9 @@ struct WikiDetailView: View {
             }
         }
         .modifier(PinnedHeaderBar {
+            // 页头占满整栏、只留固定左右边距（不跟正文的阅读宽度上限走：宽窗口下标题栏不再缩在中间）
             header(item)
-                .frame(maxWidth: Design.Metrics.detailMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, density.contentPadding)
                 .padding(.top, Design.Spacing.md)
                 .padding(.bottom, Design.Spacing.md)

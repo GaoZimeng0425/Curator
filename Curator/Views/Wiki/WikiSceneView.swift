@@ -57,12 +57,6 @@ struct WikiSceneView: View {
         .onDrop(of: [.url, .image], isTargeted: nil) { providers in
             handleDrop(providers)
         }
-        .sheet(isPresented: Binding(
-            get: { quickCapture.isPresented },
-            set: { quickCapture.isPresented = $0 }
-        )) {
-            WikiQuickCaptureView()
-        }
         .background(SceneKeyboardShortcuts(searchFocused: $searchFocused))
         .background(MainWindowReporter())
         .onReceive(NotificationCenter.default.publisher(for: .curatorFocusSearch)) { _ in
