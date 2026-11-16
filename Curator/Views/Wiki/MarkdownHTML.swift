@@ -186,9 +186,8 @@ nonisolated enum MarkdownHTML {
             return """
             --ink: \(c(PairValues.ink)); --ink-2: \(c(PairValues.inkSecondary)); --ink-3: \(c(PairValues.inkTertiary));
             --accent: \(c(PairValues.accent));
-            --quote: \(c(PairValues.accent, Design.Metrics.noteGuideOpacity)); --sel: \(c(PairValues.accent, 0.22));
+            --sel: \(c(PairValues.accent, 0.22));
             --raised: \(c(PairValues.raised)); --hairline: \(c(PairValues.hairline)); --hairline-strong: \(c(PairValues.hairlineStrong));
-            --zebra: \(c(PairValues.sidebar));
             """
         }
         return """
@@ -196,7 +195,7 @@ nonisolated enum MarkdownHTML {
         @media (prefers-color-scheme: dark) { :root { \(vars(false)) } }
         html, body { margin: 0; padding: 0; background: transparent; }
         body {
-          color: var(--ink-2);
+          color: var(--ink);
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
           font-size: \(px(Fonts.markdownBodySize)); line-height: \(number(Fonts.markdownLineHeight));
           -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; overflow-wrap: break-word;
@@ -206,9 +205,11 @@ nonisolated enum MarkdownHTML {
         #\(rootID) > :last-child { margin-bottom: 0 !important; }
         ::selection { background: var(--sel); }
         p, blockquote, ul, ol, dl, table, pre, details, figure { margin: 0 0 \(px(Space.md)); }
-        h1, h2, h3, h4, h5, h6 { margin: \(px(Space.xl)) 0 \(px(Space.md)); color: var(--ink); font-weight: 600; line-height: 1.3; }
-        h1 { font-size: \(px(Fonts.markdownH1Size)); padding-bottom: .3em; border-bottom: 1px solid var(--hairline-strong); }
-        h2 { font-size: \(px(Fonts.markdownH2Size)); padding-bottom: .3em; border-bottom: 1px solid var(--hairline); }
+        /* 苹果阅读风（2026-11-15）：标题靠字号与留白分层，不画下划线；分隔线极淡；
+           引用灰条、表格只留横向细线、代码块无描边——不再是 GitHub 网页样式 */
+        h1, h2, h3, h4, h5, h6 { margin: \(px(Space.xl)) 0 \(px(Space.sm)); color: var(--ink); font-weight: 600; line-height: 1.3; }
+        h1 { font-size: \(px(Fonts.markdownH1Size)); }
+        h2 { font-size: \(px(Fonts.markdownH2Size)); }
         h3 { font-size: \(px(Fonts.markdownH3Size)); }
         h4, h5, h6 { font-size: \(px(Fonts.markdownBodySize)); }
         h6 { color: var(--ink-3); }
@@ -225,24 +226,23 @@ nonisolated enum MarkdownHTML {
         }
         pre {
           font-size: \(px(Fonts.codeSize)); line-height: 1.5; padding: \(px(Space.md)); color: var(--ink);
-          background: var(--raised); border: 1px solid var(--hairline); border-radius: \(px(Radius.md));
+          background: var(--raised); border-radius: \(px(Radius.md));
           white-space: pre-wrap; overflow-wrap: anywhere;
         }
         pre code { padding: 0; background: none; border-radius: 0; font-size: inherit; }
         blockquote {
           padding: 0 \(px(Space.md)); color: var(--ink-2);
-          border-left: \(px(Design.Metrics.quoteGuideWidth)) solid var(--quote);
+          border-left: \(px(Design.Metrics.quoteGuideWidth)) solid var(--hairline-strong);
         }
-        hr { height: 1px; margin: \(px(Space.xl)) 0; border: 0; background: var(--hairline-strong); }
+        hr { height: 1px; margin: \(px(Space.xl)) 0; border: 0; background: var(--hairline); }
         ul, ol { padding-left: 2em; }
         li + li { margin-top: .25em; }
         li > ul, li > ol { margin: .25em 0 0; }
         li:has(> input[type="checkbox"]) { list-style: none; }
         li > input[type="checkbox"] { margin: 0 .4em 0 -1.4em; vertical-align: middle; accent-color: var(--accent); }
         table { border-collapse: collapse; border-spacing: 0; max-width: 100%; }
-        th, td { padding: 6px 13px; border: 1px solid var(--hairline-strong); overflow-wrap: anywhere; }
-        th { color: var(--ink); font-weight: 600; }
-        tr:nth-child(2n) td { background: var(--zebra); }
+        th, td { padding: 6px 12px 6px 0; text-align: left; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
+        th { color: var(--ink); font-weight: 600; border-bottom-color: var(--hairline-strong); }
         kbd {
           display: inline-block; padding: 2px 5px; font-size: 11px; line-height: 1; color: var(--ink);
           background: var(--raised); border: 1px solid var(--hairline-strong); border-radius: \(px(Radius.sm));

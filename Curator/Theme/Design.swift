@@ -239,7 +239,14 @@ nonisolated enum Design {
     // MARK: 字阶（正文 14，行标题 15 半粗，详情 28）
 
     nonisolated enum Font {
-        static let detailTitle = SwiftUI.Font.system(size: 28, weight: .semibold)
+        static let detailTitle = SwiftUI.Font.system(size: detailTitleSize, weight: .semibold)
+        /// 页头收起（正文滚动后）的标题字号
+        static let detailTitleCompactSize: CGFloat = 15
+        static let detailTitleSize: CGFloat = 22
+        /// 详情面包屑 / meta / 标签 / 字段名：系统字，不用等宽
+        static let detailMeta = SwiftUI.Font.system(size: 12)
+        /// 详情页头副标题（一句话描述）
+        static let detailSubtitle = SwiftUI.Font.system(size: 13)
         static let sheetTitle = SwiftUI.Font.system(size: 18, weight: .semibold)
         static let toolbarTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
         /// 工具栏中央的当前条目标题（Finder 式）
@@ -332,6 +339,8 @@ nonisolated enum Design {
         static let cardVerticalPadding: CGFloat = 10
         static let cardInnerSpacing: CGFloat = 5
         static let cardStarInset: CGFloat = 6
+        /// 详情页头副标题最多行数：页头固定，不能被长描述撑高
+        static let detailSubtitleLineLimit = 2
         /// 吸顶日期标题上方留白：与上一节最后一张卡拉开，读得出分节
         static let listSectionHeaderTopPadding: CGFloat = 10
         /// 滚动区右缘留给滚动条的宽度：传统常显滚动条 15pt + 1pt 余量。
@@ -379,6 +388,11 @@ nonisolated enum Design {
 
         static let detailImageMaxHeight: CGFloat = 280
         static let detailHeaderSpacing: CGFloat = 14
+        /// 页头收起后两行（面包屑 / 标题行）的行距
+        static let detailHeaderSpacingCompact: CGFloat = 4
+        /// 正文滚过这个距离页头收起；回到顶部（< detailHeaderExpandOffset）才展开——中间留滞回，防抖动
+        static let detailHeaderCollapseOffset: CGFloat = 24
+        static let detailHeaderExpandOffset: CGFloat = 1
         static let detailSectionSpacing: CGFloat = 20
         static let noteGuideWidth: CGFloat = 1
 
@@ -575,6 +589,8 @@ extension Design {
 
     nonisolated enum Motion {
         static let hover = Animation.easeOut(duration: 0.12)
+        /// 详情页头收起 / 展开
+        static let headerCollapse = Animation.smooth(duration: 0.28)
         static let toast = Animation.easeOut(duration: 0.18)
         static let skeleton = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: true)
     }

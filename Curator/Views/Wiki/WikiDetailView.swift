@@ -4,8 +4,8 @@ import SwiftUI
 // MARK: - 条目详情（三栏 Wiki 右栏 · 层级重排）
 
 //
-// 第一层：面包屑 + 时间/站点 mono；第二层：大标题（单行截断）；第三层：动作。
-// 打开原链接唯一填充主按钮，拷贝为次按钮，编辑静默，删除只留危险 icon。
+// 2026-11-15 原生化：条目动作（打开 / 拷贝 / 编辑 / 删除）进窗口工具栏，由系统绘制；
+// 内容区只留内容——面包屑与 meta（系统字）→ 标题 → 状态（系统分段控件）→ 正文。
 // 预览默认渲染 Markdown；编辑经 400ms 防抖落盘（FileStore 原子写），切换/离开前强制 flush。
 
 struct WikiDetailView: View {
@@ -16,7 +16,6 @@ struct WikiDetailView: View {
 
     @State private var loadedID: String?
     @State private var isEditing = false
-    @State private var showStickyTitleBar = false
     @State private var draftTitle = ""
     @State private var draftDescription = ""
     @State private var draftTags = ""
@@ -26,6 +25,9 @@ struct WikiDetailView: View {
     @State private var pendingDelete: WikiItem?
     /// 就地保存失败走系统弹窗（原 toast 的错误分支）
     @State private var saveErrorText: String?
+    /// 正文滚动后页头收成两行（面包屑 / 标题·描述·标签），回到顶部展开
+    @State private var headerCollapsed = false
+    @Namespace private var headerSpace
 
     var body: some View {
         Group {
@@ -40,31 +42,12 @@ struct WikiDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Design.Palette.background)
-        // 工具栏右簇：[标题·目录末段] 在左、[＋收录] 在右——两个独立条目，声明序即视觉序；
-        // 标题只在详情大标题滚出视野后出现（showStickyTitleBar 由详情滚动监听驱动）。
+        // 工具栏右簇：[条目动作组] 在左、[＋收录] 在右——两个独立胶囊，声明序即视觉序；
+        // 页头已固定，不再在工具栏补显标题。
         .toolbar {
             // ToolbarSpacer 把相邻条目拆成两个独立胶囊（macOS 26+；老系统回退为同组）
-            ToolbarItem(placement: .primaryAction) {
-                if showStickyTitleBar, let item = library.selection {
-                    HStack(spacing: Design.Spacing.md) {
-                        Text(item.title)
-                            .font(Design.Font.toolbarItemTitle)
-                            .foregroundStyle(Design.Palette.ink)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .layoutPriority(1)
-                        Text(directoryLabel(item))
-                            .font(Design.Font.monoCaption)
-                            .foregroundStyle(Design.Palette.inkTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    // 对称内距；封顶宽度让超长时走省略号而不是被工具栏硬裁
-                    .padding(.horizontal, Design.Spacing.md)
-                    .frame(maxWidth: Design.Metrics.toolbarTitleMaxWidth)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("wiki-toolbar-item-title")
-                }
+            if let item = library.selection {
+                itemActions(item)
             }
             if #available(macOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -146,13 +129,12 @@ struct WikiDetailView: View {
 
     // MARK: 内容
 
+    /// 页头固定：标题 / meta / 状态挂在 safeAreaBar 上，正文在其下滚动；
+    /// 系统把工具栏的滚动边缘效果延伸到页头下（与中栏分节栏同一手法），不自画分隔线。
+    /// 更早系统没有 safeAreaBar：退回 safeAreaInset + 系统栏材质。
     private func content(for item: WikiItem) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Design.Spacing.xl) {
-                header(item)
-                Rectangle()
-                    .fill(Design.Palette.hairline)
-                    .frame(height: Design.Metrics.hairlineWidth)
+            Group {
                 if isEditing {
                     editorSection(item)
                 } else {
@@ -160,60 +142,130 @@ struct WikiDetailView: View {
                 }
             }
             .frame(maxWidth: Design.Metrics.detailMaxWidth, alignment: .leading)
-            .padding(density.contentPadding)
+            .padding(.horizontal, density.contentPadding)
+            .padding(.top, Design.Spacing.lg)
+            .padding(.bottom, density.contentPadding)
             .frame(maxWidth: .infinity)
         }
         .background(Design.Palette.background)
-        .onScrollGeometryChange(for: Bool.self) {
-            $0.contentOffset.y > density.contentPadding + 100
-        } action: { _, visible in
-            showStickyTitleBar = visible
+        // 只在越过阈值时回调（三态），滚动中不逐帧改状态
+        .onScrollGeometryChange(for: HeaderScrollZone.self) { geometry in
+            HeaderScrollZone(offset: geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, zone in
+            let collapse: Bool? = switch zone {
+            case .top: false
+            case .past: true
+            case .between: nil
+            }
+            if let collapse, collapse != headerCollapsed {
+                withAnimation(Design.Motion.headerCollapse) { headerCollapsed = collapse }
+            }
         }
+        .modifier(PinnedHeaderBar {
+            header(item)
+                .frame(maxWidth: Design.Metrics.detailMaxWidth, alignment: .leading)
+                .padding(.horizontal, density.contentPadding)
+                .padding(.top, Design.Spacing.md)
+                .padding(.bottom, Design.Spacing.md)
+                .frame(maxWidth: .infinity)
+        })
     }
 
     private func detailHost(for item: WikiItem) -> String? {
         item.url.flatMap { URL(string: $0)?.host }
     }
 
-    /// 目录末段（最深一层文件夹）；根目录/无目录回落到条目类型。
-    private func directoryLabel(_ item: WikiItem) -> String {
-        let directory = (item.path as NSString).deletingLastPathComponent
-        if let last = directory.split(separator: "/").last {
-            return last == "_inbox" ? "待整理" : String(last)
-        }
-        return item.type.title
-    }
-
     // MARK: 头部三层
 
+    /// 展开：面包屑 / 标题+星标 / 描述 / 状态+标签；
+    /// 收起：面包屑 / 标题·描述·标签+星标。标题始终是同一个视图，只换字号（系统插值）；
+    /// 描述与标签用 matchedGeometryEffect 在两处位置间移动；编辑态不收起（保住输入焦点）。
     private func header(_ item: WikiItem) -> some View {
-        VStack(alignment: .leading, spacing: Design.Metrics.detailHeaderSpacing) {
+        let compact = headerCollapsed && !isEditing
+        return VStack(
+            alignment: .leading,
+            spacing: compact ? Design.Metrics.detailHeaderSpacingCompact : Design.Metrics.detailHeaderSpacing
+        ) {
             metaLine(item)
 
             HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.md) {
-                if isEditing {
-                    TextField("标题", text: bound(to: $draftTitle))
-                        .font(Design.Font.detailTitle)
-                        .textFieldStyle(.plain)
-                        .tint(Design.Palette.accent)
-                        .foregroundStyle(Design.Palette.ink)
-                        .accessibilityIdentifier("wiki-detail-title-field")
-                } else {
-                    Text(item.title)
-                        .font(Design.Font.detailTitle)
-                        .foregroundStyle(Design.Palette.ink)
-                        .lineLimit(Design.Metrics.detailTitleLineLimit)
-                        .truncationMode(.tail)
-                        .textSelection(.enabled)
+                titleView(item, compact: compact)
+                    .layoutPriority(2)
+                if compact {
+                    if let description = summary(of: item) {
+                        descriptionText(description, lineLimit: 1)
+                    }
+                    if !item.tags.isEmpty {
+                        tagsText(item)
+                    }
                 }
                 Spacer(minLength: Design.Spacing.sm)
                 starButton(item)
             }
 
-            StatusSegmentRow(item: item)
+            if !compact {
+                if !isEditing, let description = summary(of: item) {
+                    descriptionText(description, lineLimit: Design.Metrics.detailSubtitleLineLimit)
+                }
 
-            actions(item)
+                HStack(alignment: .center, spacing: Design.Spacing.md) {
+                    StatusSegmentRow(item: item)
+                        .transition(.opacity)
+                    Spacer(minLength: Design.Spacing.sm)
+                    if !item.tags.isEmpty {
+                        tagsText(item)
+                    }
+                }
+            }
         }
+    }
+
+    @ViewBuilder
+    private func titleView(_ item: WikiItem, compact: Bool) -> some View {
+        if isEditing {
+            TextField("标题", text: bound(to: $draftTitle))
+                .font(Design.Font.detailTitle)
+                .textFieldStyle(.plain)
+                .tint(Design.Palette.accent)
+                .foregroundStyle(Design.Palette.ink)
+                .accessibilityIdentifier("wiki-detail-title-field")
+        } else {
+            Text(item.title)
+                .font(.system(
+                    size: compact ? Design.Font.detailTitleCompactSize : Design.Font.detailTitleSize,
+                    weight: .semibold
+                ))
+                .foregroundStyle(Design.Palette.ink)
+                .lineLimit(Design.Metrics.detailTitleLineLimit)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func descriptionText(_ description: String, lineLimit: Int) -> some View {
+        Text(description)
+            .font(Design.Font.detailSubtitle)
+            .foregroundStyle(Design.Palette.inkSecondary)
+            .lineLimit(lineLimit)
+            .truncationMode(.tail)
+            .textSelection(.enabled)
+            .matchedGeometryEffect(id: "description", in: headerSpace)
+            .accessibilityIdentifier("wiki-detail-subtitle")
+    }
+
+    private func tagsText(_ item: WikiItem) -> some View {
+        Text(item.tags.map { "#\($0)" }.joined(separator: "  "))
+            .font(Design.Font.detailMeta)
+            .foregroundStyle(Design.Palette.inkTertiary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
+            .matchedGeometryEffect(id: "tags", in: headerSpace)
+    }
+
+    private func summary(of item: WikiItem) -> String? {
+        let text = item.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
     }
 
     private func metaLine(_ item: WikiItem) -> some View {
@@ -236,7 +288,7 @@ struct WikiDetailView: View {
                         .lineLimit(1)
                 }
             }
-            .font(Design.Font.monoCaption)
+            .font(Design.Font.detailMeta)
             .layoutPriority(1)
         }
         .accessibilityIdentifier("wiki-detail-meta")
@@ -258,8 +310,10 @@ struct WikiDetailView: View {
         .accessibilityIdentifier("wiki-detail-star")
     }
 
-    private func actions(_ item: WikiItem) -> some View {
-        HStack(spacing: Design.Spacing.sm) {
+    /// 工具栏里的条目动作：系统绘制的图标按钮（Liquid Glass 胶囊），编辑态换成「完成」
+    @ToolbarContentBuilder
+    private func itemActions(_ item: WikiItem) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
             if isEditing {
                 Button {
                     isEditing = false
@@ -267,16 +321,16 @@ struct WikiDetailView: View {
                 } label: {
                     Label("完成", systemImage: "checkmark")
                 }
-                .buttonStyle(Design.PrimaryButtonStyle())
+                .help("完成编辑")
                 .accessibilityIdentifier("wiki-detail-edit-done")
             } else {
                 if let url = item.url.flatMap(URL.init(string:)) {
                     Button {
                         linkOpener.open(url)
                     } label: {
-                        Label("打开原链接", systemImage: "arrow.up.forward.square")
+                        Label("打开原链接", systemImage: "safari")
                     }
-                    .buttonStyle(Design.PrimaryButtonStyle())
+                    .help("打开原链接（↩）")
                     .accessibilityIdentifier("wiki-detail-open")
 
                     Button {
@@ -284,39 +338,25 @@ struct WikiDetailView: View {
                     } label: {
                         Label("拷贝链接", systemImage: "link")
                     }
-                    .buttonStyle(Design.SecondaryButtonStyle())
+                    .help("拷贝链接")
                     .accessibilityIdentifier("wiki-detail-copy")
                 }
-                Spacer(minLength: Design.Spacing.sm)
                 Button {
                     isEditing = true
                 } label: {
                     Label("编辑", systemImage: "pencil")
                 }
-                .buttonStyle(Design.QuietButtonStyle())
+                .help("编辑标题、描述、标签、笔记与正文")
                 .accessibilityIdentifier("wiki-detail-edit-toggle")
             }
-
-            if isEditing {
-                Spacer(minLength: Design.Spacing.sm)
+            Button(role: .destructive) {
+                pendingDelete = item
+            } label: {
+                Label("移到废纸篓", systemImage: "trash")
             }
-
-            deleteButton(item)
+            .help("移到废纸篓")
+            .accessibilityIdentifier("wiki-detail-delete")
         }
-    }
-
-    private func deleteButton(_ item: WikiItem) -> some View {
-        Button(role: .destructive) {
-            pendingDelete = item
-        } label: {
-            Image(systemName: "trash")
-                .frame(width: Design.Metrics.iconButtonSize, height: Design.Metrics.iconButtonSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Design.DangerIconButtonStyle())
-        .help("移到废纸篓")
-        .accessibilityLabel("删除条目")
-        .accessibilityIdentifier("wiki-detail-delete")
     }
 }
 
@@ -327,24 +367,8 @@ extension WikiDetailView {
 
     private func previewSection(_ item: WikiItem) -> some View {
         VStack(alignment: .leading, spacing: Design.Spacing.lg) {
-            let description = item.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !description.isEmpty {
-                Text(description)
-                    .font(Design.Font.bodyLarge)
-                    .foregroundStyle(Design.Palette.inkSecondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if let url = localImageURL(for: item) {
                 centeredImage(url)
-            }
-
-            if !item.tags.isEmpty {
-                Text(item.tags.map { "#\($0)" }.joined(separator: "   "))
-                    .font(Design.Font.monoCaption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-                    .lineLimit(2)
             }
 
             if !item.combo.isEmpty {
@@ -390,8 +414,8 @@ extension WikiDetailView {
                 .frame(width: Design.Metrics.noteGuideWidth)
             VStack(alignment: .leading, spacing: Design.Spacing.xs) {
                 Text("笔记")
-                    .font(Design.Font.micro)
-                    .foregroundStyle(Design.Palette.inkTertiary)
+                    .font(Design.Font.detailMeta.weight(.semibold))
+                    .foregroundStyle(Design.Palette.inkSecondary)
                 Text(note)
                     .font(Design.Font.body)
                     .foregroundStyle(Design.Palette.inkSecondary)
@@ -440,18 +464,15 @@ extension WikiDetailView {
     private func labeledField(_ label: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Design.Spacing.sm) {
             Text(label)
-                .font(Design.Font.micro)
-                .foregroundStyle(Design.Palette.inkTertiary)
+                .font(Design.Font.detailMeta.weight(.semibold))
+                .foregroundStyle(Design.Palette.inkSecondary)
+            // 与系统搜索框同一质感：灰填充、无描边
             content()
                 .padding(Design.Metrics.fieldPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                        .fill(Design.Palette.panel)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                        .stroke(Design.Palette.hairline, lineWidth: Design.Metrics.hairlineWidth)
+                        .fill(.quaternary)
                 )
         }
     }
@@ -460,6 +481,7 @@ extension WikiDetailView {
 
     private func load(_ item: WikiItem) {
         loadedID = item.id
+        headerCollapsed = false
         isEditing = false
         draftTitle = item.title
         draftDescription = item.description ?? ""
@@ -509,7 +531,7 @@ extension WikiDetailView {
     }
 }
 
-// MARK: - 面包屑（mono；全部/待整理可点，末段琥珀）
+// MARK: - 面包屑（系统字、次级灰；各段可点，末段主色；› 分隔）
 
 private struct BreadcrumbPath: View {
     @Environment(WikiLibrary.self) private var library
@@ -540,7 +562,7 @@ private struct BreadcrumbPath: View {
                 }
             }
         }
-        .font(Design.Font.monoCaption)
+        .font(Design.Font.detailMeta)
         .lineLimit(1)
         .accessibilityIdentifier("wiki-breadcrumb")
     }
@@ -554,8 +576,9 @@ private struct BreadcrumbPath: View {
     }
 
     private var separator: some View {
-        Text("/")
-            .foregroundStyle(Design.Palette.inkTertiary.opacity(Design.Metrics.metaSeparatorOpacity))
+        Image(systemName: "chevron.right")
+            .font(.system(size: Design.Metrics.chevronSize, weight: .semibold))
+            .foregroundStyle(Design.Palette.inkTertiary)
     }
 
     private func segmentButton(_ label: String, scope: WikiQuery.Scope, isLast: Bool) -> some View {
@@ -563,7 +586,7 @@ private struct BreadcrumbPath: View {
             library.scope = scope
         } label: {
             Text(label)
-                .foregroundStyle(isLast ? Design.Palette.accent : Design.Palette.inkSecondary)
+                .foregroundStyle(isLast ? Design.Palette.ink : Design.Palette.inkSecondary)
                 .padding(.vertical, Design.Spacing.xs)
                 .contentShape(Rectangle())
         }
@@ -573,7 +596,7 @@ private struct BreadcrumbPath: View {
     }
 }
 
-// MARK: - 状态四段（R2：描边 + 浅色填，无圆点；每段可独立 toggle）
+// MARK: - 状态（系统分段控件；分段点不掉选中，已标记时旁边给「清除」）
 
 private struct StatusSegmentRow: View {
     @Environment(WikiLibrary.self) private var library
@@ -581,48 +604,60 @@ private struct StatusSegmentRow: View {
 
     var body: some View {
         HStack(spacing: Design.Spacing.sm) {
-            ForEach(ItemStatus.allCases, id: \.self) { status in
-                Button {
-                    _ = try? library.setStatus(id: item.id, status: item.status == status ? nil : status)
-                } label: {
-                    Text(status.title)
-                        .font(Design.Font.buttonSmall)
-                        .foregroundStyle(item.status == status ? tint(for: status) : Design.Palette.inkSecondary)
-                        .padding(.horizontal, Design.Metrics.statusSegmentPaddingH)
-                        .frame(height: Design.Metrics.statusSegmentHeight)
-                        .background(
-                            RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                                .fill(item.status == status
-                                    ? tint(for: status).opacity(Design.Metrics.statusFillOpacity)
-                                    : .clear)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous)
-                                .stroke(
-                                    item.status == status
-                                        ? tint(for: status).opacity(Design.Metrics.statusStrokeOpacity)
-                                        : Design.Palette.hairlineStrong,
-                                    lineWidth: Design.Metrics.hairlineWidth
-                                )
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: Design.Radius.md, style: .continuous))
+            Picker("状态", selection: Binding(
+                get: { item.status },
+                set: { _ = try? library.setStatus(id: item.id, status: $0) }
+            )) {
+                ForEach(ItemStatus.allCases, id: \.self) { status in
+                    Text(status.title).tag(Optional(status))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("状态 \(status.title)")
-                .accessibilityValue(item.status == status ? "已选中" : "")
-                .accessibilityIdentifier("wiki-status-\(status.rawValue)")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("wiki-status-segments")
+
+            if item.status != nil {
+                Button("清除") {
+                    _ = try? library.setStatus(id: item.id, status: nil)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Design.Palette.inkSecondary)
+                .accessibilityLabel("清除状态")
+                .accessibilityIdentifier("wiki-status-clear")
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityIdentifier("wiki-status-segments")
     }
+}
 
-    private func tint(for status: ItemStatus) -> SwiftUI.Color {
-        switch status {
-        case .wants: Design.Palette.statusWants
-        case .tried: Design.Palette.statusTried
-        case .using: Design.Palette.statusUsing
-        case .abandoned: Design.Palette.statusAbandoned
+// MARK: - 页头收起判定（顶部 / 中间滞回带 / 越过阈值）
+
+private enum HeaderScrollZone: Equatable {
+    case top, between, past
+
+    init(offset: CGFloat) {
+        if offset < Design.Metrics.detailHeaderExpandOffset {
+            self = .top
+        } else if offset > Design.Metrics.detailHeaderCollapseOffset {
+            self = .past
+        } else {
+            self = .between
+        }
+    }
+}
+
+// MARK: - 固定页头（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到页头下，与工具栏一体）
+
+private struct PinnedHeaderBar<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.safeAreaBar(edge: .top, content: bar)
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) {
+                bar().background(.bar)
+            }
         }
     }
 }
