@@ -42,7 +42,9 @@ nonisolated enum AgentManual {
 
     ## 修改/补字段的约定
 
-    - `update(id, ...)` 补丁式更新（title / description / tags / starred / note / url / status）。
+    - `update(id, ...)` 补丁式更新（title / description / tags / starred / note / url / status / cover）。
+    - `cover` 是封面图的 http(s) 地址（网格卡片的封面）；`create` 时也可直接带上。
+      找到比页面预览图更合适的图（如产品截图）时再填，不确定就不填。
     - tags 是整表替换（传你想要的完整集合）。
     - `starred`、`status` 主要是用户消费的，你可以打星或建议，但通常留给用户。
 

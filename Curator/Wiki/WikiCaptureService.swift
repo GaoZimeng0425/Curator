@@ -56,6 +56,7 @@ final class WikiCaptureService: WikiCaptureSubmitting {
             created: .now,
             source: defaultSource,
             description: payload.purpose?.nonEmpty,
+            cover: payload.cover?.nonEmpty,
             combo: payload.comboItems ?? [],
             note: payload.note ?? "",
             body: payload.body ?? ""

@@ -33,6 +33,8 @@ struct CapturePayload {
     /// C2 增补：favicon 的 wire 形态=base64 字符串（u3 暂存字段为 String，W3.2），
     /// 编排层解码后走既有 ImageStoring 落盘。
     var favicon: String?
+    /// 封面图地址（http(s)；MCP create 直传），落 frontmatter `cover`
+    var cover: String?
 }
 
 /// C2 错误面：调用方保留输入自行呈现（FR7.3 同型），库里不落半成品。

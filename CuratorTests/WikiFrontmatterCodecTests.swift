@@ -217,3 +217,29 @@ final class PendingProposalStoreTests: XCTestCase {
         XCTAssertEqual(store.load().map(\.id), ["e5f6a7b8"])
     }
 }
+
+// MARK: - 封面字段（cover：远程图片地址，MCP 写入、网格卡片优先使用）
+
+final class WikiFrontmatterCoverTests: XCTestCase {
+    func testCoverRoundTrips() throws {
+        let item = WikiItem(
+            id: "a1b2c3d4",
+            title: "Ghostty",
+            type: .product,
+            created: Date(timeIntervalSince1970: 1_770_000_000),
+            cover: "https://example.com/og.png"
+        )
+        let text = FrontmatterCodec.encode(item)
+        XCTAssertTrue(text.contains("cover: https://example.com/og.png"), text)
+        let decoded = try FrontmatterCodec.decode(text, path: "x.md")
+        XCTAssertEqual(decoded.cover, "https://example.com/og.png")
+        XCTAssertTrue(decoded.extra.isEmpty, "cover 是已知键，不应落入 extra")
+    }
+
+    func testMissingCoverIsNilAndNotWritten() throws {
+        let item = WikiItem(id: "a1b2c3d4", title: "无封面", type: .product)
+        let text = FrontmatterCodec.encode(item)
+        XCTAssertFalse(text.contains("cover:"))
+        XCTAssertNil(try FrontmatterCodec.decode(text, path: "x.md").cover)
+    }
+}

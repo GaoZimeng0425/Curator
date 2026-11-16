@@ -207,6 +207,45 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertTrue(toolText(escape).contains("invalid_params"))
     }
 
+    // MARK: 封面（cover）
+
+    func testCreateWithCoverWritesField() async throws {
+        let created = await tool("create", [
+            "url": "https://example.com/cover-case",
+            "cover": "https://cdn.example.com/og.jpg",
+        ])
+        XCTAssertFalse(toolIsError(created), toolText(created))
+        let id = try XCTUnwrap(firstHexId(in: toolText(created)))
+        let got = await tool("get", ["id": id])
+        XCTAssertTrue(toolText(got).contains("cover: https://cdn.example.com/og.jpg"), toolText(got))
+    }
+
+    func testCreateRejectsNonHTTPCover() async {
+        let response = await tool("create", ["title": "坏封面", "cover": "file:///etc/passwd"])
+        XCTAssertTrue(toolIsError(response))
+        XCTAssertTrue(toolText(response).contains("invalid_params"), toolText(response))
+    }
+
+    func testUpdateSetsAndClearsCover() async throws {
+        let created = await tool("create", ["title": "封面更新"])
+        let id = try XCTUnwrap(firstHexId(in: toolText(created)))
+
+        let set = await tool("update", ["id": id, "cover": "https://cdn.example.com/a.png"])
+        XCTAssertFalse(toolIsError(set), toolText(set))
+        let afterSet = await tool("get", ["id": id])
+        XCTAssertTrue(toolText(afterSet).contains("cover: https://cdn.example.com/a.png"))
+
+        let bad = await tool("update", ["id": id, "cover": "javascript:alert(1)"])
+        XCTAssertTrue(toolIsError(bad))
+        let afterBad = await tool("get", ["id": id])
+        XCTAssertTrue(toolText(afterBad).contains("cover: https://cdn.example.com/a.png"), "非法值不改原值")
+
+        let cleared = await tool("update", ["id": id, "cover": ""])
+        XCTAssertFalse(toolIsError(cleared), toolText(cleared))
+        let afterClear = await tool("get", ["id": id])
+        XCTAssertFalse(toolText(afterClear).contains("cover:"))
+    }
+
     func testCreateRequiresUrlOrTitle() async {
         let response = await tool("create", [:])
         XCTAssertTrue(toolIsError(response))

@@ -141,26 +141,24 @@ enum WikiMCPTools {
             }
             resolvedURL = fixed.absoluteString
         }
+        var cover: String?
+        if let rawCover = (args["cover"] as? String)?.nonEmpty {
+            guard let valid = coverURL(rawCover) else {
+                return (invalidCoverMessage(rawCover), true)
+            }
+            cover = valid
+        }
         let tags = (args["tags"] as? [String]) ?? []
         let description = (args["description"] as? String)?.nonEmpty
         let body = args["body"] as? String
 
-        let payload: CapturePayload
-        if let resolvedURL {
-            var p = CapturePayload(source: .url, value: resolvedURL)
-            p.title = title
-            p.tags = tags
-            p.purpose = description
-            p.body = body
-            payload = p
-        } else {
-            var p = CapturePayload(source: .name, value: title ?? "")
-            p.title = title
-            p.tags = tags
-            p.purpose = description
-            p.body = body
-            payload = p
-        }
+        var payload = resolvedURL.map { CapturePayload(source: .url, value: $0) }
+            ?? CapturePayload(source: .name, value: title ?? "")
+        payload.title = title
+        payload.tags = tags
+        payload.purpose = description
+        payload.body = body
+        payload.cover = cover
 
         do {
             let outcome = try await capture.submit(payload)
@@ -226,8 +224,16 @@ enum WikiMCPTools {
             item.url = url
             changed.append("url")
         }
+        if args.keys.contains("cover") {
+            switch coverPatch(args["cover"]) {
+            case let .set(cover): item.cover = cover
+            case .clear: item.cover = nil
+            case let .invalid(raw): return (invalidCoverMessage(raw), true)
+            }
+            changed.append("cover")
+        }
         guard !changed.isEmpty else {
-            return ("invalid_params: 未提供任何可更新字段（title/description/tags/starred/note/url/status）", true)
+            return ("invalid_params: 未提供任何可更新字段（title/description/tags/starred/note/url/status/cover）", true)
         }
         do {
             _ = try library.update(item)
@@ -362,26 +368,47 @@ enum WikiMCPTools {
         if !item.tags.isEmpty {
             lines.append("tags: [\(item.tags.joined(separator: ", "))]")
         }
+        if let cover = item.cover {
+            lines.append("cover: \(cover)")
+        }
         lines.append("path: \(item.path)")
         lines.append("---")
         return lines.joined(separator: "\n")
     }
+}
 
-    private static func objectSchema(properties: [String: Any], required: [String]) -> [String: Any] {
-        var schema: [String: Any] = [
-            "type": "object",
-            "properties": properties,
-        ]
-        if required.isEmpty {
-            schema["additionalProperties"] = false
-        } else {
-            schema["required"] = required
-        }
-        return schema
+// MARK: - 封面（cover）校验
+
+extension WikiMCPTools {
+    /// 封面只收 http(s) 绝对地址（带主机）；其余（file:、javascript:、相对路径）一律拒收
+    nonisolated static func coverURL(_ raw: String) -> String? {
+        guard
+            let url = URL(string: raw),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https",
+            url.host?.isEmpty == false
+        else { return nil }
+        return url.absoluteString
     }
 
-    private static func stringArraySchema(_ description: String) -> [String: Any] {
-        ["type": "array", "items": ["type": "string"], "description": description]
+    enum CoverPatch: Equatable {
+        case set(String)
+        case clear
+        case invalid(String)
+    }
+
+    /// update 的 cover：空串 = 清除；合法 http(s) 地址 = 设置；其余（含非字符串）= 拒收、不改原值
+    static func coverPatch(_ raw: Any?) -> CoverPatch {
+        guard let text = raw as? String else { return .invalid(String(describing: raw ?? "")) }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return .clear
+        }
+        return coverURL(trimmed).map(CoverPatch.set) ?? .invalid(trimmed)
+    }
+
+    static func invalidCoverMessage(_ raw: String) -> String {
+        "invalid_params: cover 需要 http(s) 图片地址（收到「\(raw)」）"
     }
 }
 

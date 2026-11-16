@@ -60,6 +60,7 @@ enum WikiMCPToolDefinitions {
                 "tags": stringArraySchema("标签列表"),
                 "description": ["type": "string", "description": "一句话摘要（og:description 会预填，可覆盖）"],
                 "body": ["type": "string", "description": "正文 markdown（原样保存）"],
+                "cover": ["type": "string", "description": "封面图地址（http(s) 图片链接，如页面的 og:image）；网格卡片用它做封面，不传则自动抓页面预览图"],
             ],
             required: []
         ),
@@ -79,6 +80,7 @@ enum WikiMCPToolDefinitions {
                 "status": ["type": "string", "description": "状态四段 wants/tried/using/abandoned；传空串清除", "enum": ["wants", "tried", "using", "abandoned", ""]],
                 "note": ["type": "string", "description": "用户笔记（多行；传空串清除）"],
                 "url": ["type": "string", "description": "修正链接；id 不变"],
+                "cover": ["type": "string", "description": "封面图地址（http(s) 图片链接）；传空串清除"],
             ],
             required: ["id"]
         ),

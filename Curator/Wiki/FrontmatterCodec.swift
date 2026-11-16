@@ -41,6 +41,9 @@ nonisolated enum FrontmatterCodec {
         if let image = item.image, !image.isEmpty {
             lines.append("image: \(yamlScalar(image))")
         }
+        if let cover = item.cover, !cover.isEmpty {
+            lines.append("cover: \(yamlScalar(cover))")
+        }
         if !item.combo.isEmpty {
             lines.append("combo: \(yamlFlowList(item.combo))")
         }
@@ -87,7 +90,7 @@ nonisolated enum FrontmatterCodec {
         // 已知键入 values（重复键打入 extra 不猜）；未知键全部原样进 extra，保持原文相对顺序
         let knownOrder = [
             "id", "title", "url", "site", "type", "tags", "starred", "status", "created",
-            "source", "description", "image", "combo", "note",
+            "source", "description", "image", "cover", "combo", "note",
         ]
         var knownSet = Set(knownOrder)
         knownSet.insert("status")
@@ -139,6 +142,7 @@ nonisolated enum FrontmatterCodec {
             source: source,
             description: values["description"].flatMap(nonEmptyScalar),
             image: values["image"].flatMap(nonEmptyScalar),
+            cover: values["cover"].flatMap(nonEmptyScalar),
             combo: values["combo"].map(list) ?? [],
             note: values["note"].map(literalOrScalar) ?? "",
             status: parsedStatus,

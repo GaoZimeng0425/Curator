@@ -57,6 +57,8 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
     var description: String?
     /// 相对根的图片路径（images/<id>.<ext>）；无图 = nil。
     var image: String?
+    /// 封面：远程图片地址（http(s)，MCP / agent 写入）；网格卡片优先用它，缺省才去抓页面预览图。
+    var cover: String?
     /// 技术栈存量组合胶囊；空 = 非 techStack。
     var combo: [String]
     /// 用户笔记（frontmatter literal block），空 = 无。
@@ -94,6 +96,7 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         source: WikiSource = .manual,
         description: String? = nil,
         image: String? = nil,
+        cover: String? = nil,
         combo: [String] = [],
         note: String = "",
         status: ItemStatus? = nil,
@@ -112,6 +115,7 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         self.source = source
         self.description = description
         self.image = image
+        self.cover = cover
         self.combo = combo
         self.note = note
         self.status = status
