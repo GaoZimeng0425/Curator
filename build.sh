@@ -91,7 +91,14 @@ hdiutil create -volname "Curator" -srcfolder "$APP" -ov -format UDZO "$DMG" >"$B
 
 # ── ⑤ 安装 /Applications（recreate：数据在 ~/Library 不受影响；先退出现有进程）──
 step "⑤ 安装到 /Applications（recreate）"
-killall "Curator" 2>/dev/null || true; sleep 1
+# 只结束界面进程：killall 会连带杀掉 agent 侧的 `Curator --mcp` 转发进程（同名），MCP 随之断开
+for pid in $(pgrep -x Curator 2>/dev/null || true); do
+  case "$(ps -o args= -p "$pid" 2>/dev/null)" in
+    *--mcp*) ;;
+    *) kill "$pid" 2>/dev/null || true ;;
+  esac
+done
+sleep 1
 rm -rf "/Applications/$APP_NAME"
 cp -R "$APP" "/Applications/$APP_NAME"
 
@@ -103,5 +110,9 @@ SMOKE_RC=$?
 set -e
 cat "$BUILD_DIR/smoke.log"
 [ "$SMOKE_RC" -eq 0 ] || die "冒烟失败（退出码 $SMOKE_RC）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
+
+# 冒烟实例已自行退出；重新拉起正式实例（否则装完应用就是没开着：无窗口、MCP / 扩展通道也不在）
+step "启动 /Applications/${APP_NAME}"
+open "/Applications/${APP_NAME}" || die "启动失败"
 
 step "发布完成 ✓  DMG=$DMG  版本=$VERSION (build $BUILD_NUM)"
