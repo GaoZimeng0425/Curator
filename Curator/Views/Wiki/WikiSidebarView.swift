@@ -271,9 +271,9 @@ private struct DirectoryRow: View {
     }
 }
 
-// MARK: - 侧栏行内容（图标尺寸 / 图文间距由令牌决定；入口行各自上色，其余随系统强调色）
+// MARK: - 侧栏行内容（图标尺寸 / 图文间距由令牌决定；入口行各自上色，其余随系统强调色；设置窗口侧栏共用）
 
-private struct SidebarRowLabel: View {
+struct SidebarRowLabel: View {
     let title: String
     let symbol: String
     var tint: Color?

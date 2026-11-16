@@ -249,6 +249,8 @@ nonisolated enum Design {
         static let detailSubtitle = SwiftUI.Font.system(size: 13)
         /// 收录浮层的说明 / 识别 / 反馈行
         static let captureHint = SwiftUI.Font.system(size: 12)
+        /// 设置页 MCP 注册命令（要贴进终端的代码，唯一保留等宽的地方，正常字号）
+        static let settingsCommand = SwiftUI.Font.system(size: 12, design: .monospaced)
         /// 快捷收录面板的大号输入行（Spotlight 式）
         static let captureField = SwiftUI.Font.system(size: 20)
         static let sheetTitle = SwiftUI.Font.system(size: 18, weight: .semibold)
@@ -423,12 +425,6 @@ nonisolated enum Design {
         static let quoteGuideWidth: CGFloat = 1
         static let quoteIndent: CGFloat = 12
 
-        static let settingsRowMinHeight: CGFloat = 40
-        static let settingsControlWidth: CGFloat = 220
-        static let settingsCodePadding: CGFloat = 10
-        static let settingsCodeMinHeight: CGFloat = 44
-        static let settingsButtonWidth: CGFloat = 96
-
         static let captureHeaderSpacing: CGFloat = 6
         static let captureButtonMinWidth: CGFloat = 88
         static let captureErrorPadding: CGFloat = 8
@@ -461,8 +457,10 @@ nonisolated enum Design {
         static let editorNoteMaxHeight: CGFloat = 140
         static let editorBodyMinHeight: CGFloat = 300
 
-        static let settingsWidth: CGFloat = 580
-        static let settingsHeight: CGFloat = 540
+        /// 设置窗口（「系统设置」式左右布局）：侧栏宽、窗口最小尺寸
+        static let settingsSidebarWidth: CGFloat = 180
+        static let settingsMinWidth: CGFloat = 680
+        static let settingsMinHeight: CGFloat = 440
         static let sheetMinWidth: CGFloat = 520
         static let sheetMinHeight: CGFloat = 420
         static let captureWidth: CGFloat = 460
