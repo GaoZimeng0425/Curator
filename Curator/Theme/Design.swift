@@ -459,6 +459,20 @@ nonisolated enum Design {
 
         /// 设置窗口（「系统设置」式左右布局）：侧栏宽、窗口最小尺寸
         static let settingsSidebarWidth: CGFloat = 180
+        /// 网格卡片：自适应列宽范围、卡间距、四周边距（≥ scrollerGutter）、预览图宽高比（og 图标准 1200×630）
+        static let gridCardMinWidth: CGFloat = 220
+        static let gridCardMaxWidth: CGFloat = 340
+        static let gridSpacing: CGFloat = 16
+        static let gridPadding: CGFloat = 20
+        static let gridImageAspect: CGFloat = 1.91
+        static let gridPlaceholderLogoSize: CGFloat = 32
+        /// 网格预览图加载完成的淡入时长（秒）
+        static let gridImageFadeDuration: TimeInterval = 0.2
+        static let gridFooterLogoSize: CGFloat = 14
+        /// 网格模式的详情检查器宽度
+        static let inspectorMinWidth: CGFloat = 340
+        static let inspectorIdealWidth: CGFloat = 420
+        static let inspectorMaxWidth: CGFloat = 640
         static let settingsMinWidth: CGFloat = 680
         static let settingsMinHeight: CGFloat = 440
         static let sheetMinWidth: CGFloat = 520
@@ -596,6 +610,8 @@ extension Design {
         static let toast: CGFloat = 8
         /// 快捷收录玻璃面板
         static let capturePanel: CGFloat = 22
+        /// 网格卡片（图片顶边随卡片圆角裁切）
+        static let gridCard: CGFloat = 10
     }
 
     // MARK: 动效（只允许 transform / opacity）

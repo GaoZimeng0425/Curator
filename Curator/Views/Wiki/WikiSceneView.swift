@@ -22,6 +22,13 @@ struct WikiSceneView: View {
     @Environment(MainWindowPresenter.self) private var mainWindowPresenter
     @Environment(\.linkOpener) private var linkOpener
     @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
+    @AppStorage("wiki.layout") private var layoutRaw = WikiLayout.list.rawValue
+    /// 网格当前列数（网格量出，键盘 ↑↓ 按它跨行）
+    @State private var gridColumns = 1
+    /// 网格模式的详情检查器
+    @State private var inspectorShown = false
+    /// 网格模式的详情编辑状态（编辑按钮在网格工具栏、表单在检查器里）
+    @State private var detailEditing = false
 
     @FocusState private var searchFocused: Bool
     /// 拖拽收录失败等场景的系统弹窗（原 toast 的错误分支收编于此）
@@ -36,57 +43,91 @@ struct WikiSceneView: View {
             .environment(\.designDensity, density)
     }
 
-    private var mainSplit: some View {
-        NavigationSplitView {
-            WikiSidebarView()
-        } content: {
-            WikiListView(searchFocused: $searchFocused)
-        } detail: {
-            WikiDetailView()
-        }
-        .navigationTitle(scopeTitle)
-        // 不挂副标题：系统把标题与副标题挤成紧贴的两行（用户评「没有任何间距」），
-        // 且每个范围的条数侧栏角标已给出，副标题是重复信息
-        // 搜索用系统工具栏搜索框（原生外观、清除按钮、⌘F 聚焦），不再在列表栏自绘
-        .searchable(
-            text: Binding(get: { library.query }, set: { library.query = $0 }),
-            placement: .toolbar,
-            prompt: "搜索标题、正文、标签或链接"
-        )
-        .searchFocused($searchFocused)
-        .onDrop(of: [.url, .image], isTargeted: nil) { providers in
-            handleDrop(providers)
-        }
-        .background(SceneKeyboardShortcuts(searchFocused: $searchFocused))
-        .background(MainWindowReporter())
-        .onReceive(NotificationCenter.default.publisher(for: .curatorFocusSearch)) { _ in
-            searchFocused = true
-        }
-        .alert(
-            "收录失败",
-            isPresented: Binding(
-                get: { captureErrorText != nil },
-                set: {
-                    if !$0 {
-                        captureErrorText = nil
+    private var layout: WikiLayout {
+        WikiLayout(rawValue: layoutRaw) ?? .list
+    }
+
+    /// 列表：三栏（侧栏 | 列表 | 详情）；网格：两栏（侧栏 | 全宽网格），详情进系统检查器
+    @ViewBuilder
+    private var split: some View {
+        switch layout {
+        case .list:
+            NavigationSplitView {
+                WikiSidebarView()
+            } content: {
+                WikiListView(searchFocused: $searchFocused)
+            } detail: {
+                WikiDetailView()
+            }
+        case .grid:
+            NavigationSplitView {
+                WikiSidebarView()
+            } detail: {
+                WikiGridView(columns: $gridColumns, inspectorShown: $inspectorShown, isEditing: $detailEditing)
+                    .inspector(isPresented: $inspectorShown) {
+                        WikiDetailView()
+                            .environment(\.showsCaptureButton, false)
+                            .environment(\.detailEditing, $detailEditing)
+                            .inspectorColumnWidth(
+                                min: Design.Metrics.inspectorMinWidth,
+                                ideal: Design.Metrics.inspectorIdealWidth,
+                                max: Design.Metrics.inspectorMaxWidth
+                            )
                     }
-                }
+            }
+            .onAppear { inspectorShown = library.selectedID != nil }
+        }
+    }
+
+    private var mainSplit: some View {
+        split
+            .navigationTitle(scopeTitle)
+            // 不挂副标题：系统把标题与副标题挤成紧贴的两行（用户评「没有任何间距」），
+            // 且每个范围的条数侧栏角标已给出，副标题是重复信息
+            // 搜索用系统工具栏搜索框（原生外观、清除按钮、⌘F 聚焦），不再在列表栏自绘
+            .searchable(
+                text: Binding(get: { library.query }, set: { library.query = $0 }),
+                placement: .toolbar,
+                prompt: "搜索标题、正文、标签或链接"
             )
-        ) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(captureErrorText ?? "")
-        }
-        .task {
-            // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新。
-            // 只读这一次盘：此后一切改动（界面 / MCP / 扩展收录）都经应用内 WikiLibrary，
-            // 内存即事实——不轮询、不监听文件（2026-11-14 用户裁决：资料库只经应用修改）
-            try? await Task.sleep(for: .milliseconds(150))
-            library.refresh()
-            // 正文 WebView 预热：首次点选条目时不再现场起 web 进程（实测首点 ~80ms）
-            MarkdownWebViewPool.shared.prewarm()
-        }
-        .accessibilityIdentifier("wiki-scene")
+            .searchFocused($searchFocused)
+            .onDrop(of: [.url, .image], isTargeted: nil) { providers in
+                handleDrop(providers)
+            }
+            .background(SceneKeyboardShortcuts(
+                searchFocused: $searchFocused,
+                layout: layout,
+                gridColumns: gridColumns
+            ))
+            .background(MainWindowReporter())
+            .onReceive(NotificationCenter.default.publisher(for: .curatorFocusSearch)) { _ in
+                searchFocused = true
+            }
+            .alert(
+                "收录失败",
+                isPresented: Binding(
+                    get: { captureErrorText != nil },
+                    set: {
+                        if !$0 {
+                            captureErrorText = nil
+                        }
+                    }
+                )
+            ) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(captureErrorText ?? "")
+            }
+            .task {
+                // 首帧后再注入全量数据：避免 NSTableView 在初始布局期被重入更新。
+                // 只读这一次盘：此后一切改动（界面 / MCP / 扩展收录）都经应用内 WikiLibrary，
+                // 内存即事实——不轮询、不监听文件（2026-11-14 用户裁决：资料库只经应用修改）
+                try? await Task.sleep(for: .milliseconds(150))
+                library.refresh()
+                // 正文 WebView 预热：首次点选条目时不再现场起 web 进程（实测首点 ~80ms）
+                MarkdownWebViewPool.shared.prewarm()
+            }
+            .accessibilityIdentifier("wiki-scene")
     }
 
     /// 窗口标题 = 当前范围（Mail 式：范围名 + 副标题计数）
@@ -161,6 +202,8 @@ private struct SceneKeyboardShortcuts: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @FocusState.Binding var searchFocused: Bool
+    let layout: WikiLayout
+    let gridColumns: Int
     @State private var monitor: Any?
 
     var body: some View {
@@ -169,6 +212,9 @@ private struct SceneKeyboardShortcuts: View {
             .accessibilityHidden(true)
             .onAppear { installKeyMonitor() }
             .onDisappear { removeKeyMonitor() }
+            // 监听闭包按值捕获 layout / 列数：变了就重装，免得按旧列数跨行
+            .onChange(of: layout) { reinstallKeyMonitor() }
+            .onChange(of: gridColumns) { reinstallKeyMonitor() }
     }
 
     private func installKeyMonitor() {
@@ -177,11 +223,19 @@ private struct SceneKeyboardShortcuts: View {
             let hasModifiers = !event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
             guard !quickCapture.isPresented, !searchFocused, !isTextEditing, !isNativeListFocused, !hasModifiers
             else { return event }
+            // 网格：←→ 逐张、↑↓ 跨一行；列表：↑↓ 逐条、←→ 放行
+            let rowStep = layout == .grid ? max(gridColumns, 1) : 1
             switch event.charactersIgnoringModifiers {
             case "\u{F700}": // ↑
-                library.moveSelection(by: -1)
+                library.moveSelection(by: -rowStep)
                 return nil
             case "\u{F701}": // ↓
+                library.moveSelection(by: rowStep)
+                return nil
+            case "\u{F702}" where layout == .grid: // ←
+                library.moveSelection(by: -1)
+                return nil
+            case "\u{F703}" where layout == .grid: // →
                 library.moveSelection(by: 1)
                 return nil
             case "\r": // ↩
@@ -192,6 +246,11 @@ private struct SceneKeyboardShortcuts: View {
                 return event
             }
         }
+    }
+
+    private func reinstallKeyMonitor() {
+        removeKeyMonitor()
+        installKeyMonitor()
     }
 
     private func removeKeyMonitor() {

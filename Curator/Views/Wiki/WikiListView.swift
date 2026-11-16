@@ -212,9 +212,9 @@ struct WikiListView: View {
     }
 }
 
-// MARK: - 列表分节标题（行内、随内容滚动；不自画底色）
+// MARK: - 列表分节标题（行内、随内容滚动；不自画底色；网格共用）
 
-private struct ListSectionHeader: View {
+struct ListSectionHeader: View {
     let name: String
     let count: Int
 
@@ -233,10 +233,12 @@ private struct ListSectionHeader: View {
     }
 }
 
-// MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体）
+// MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体；网格共用）
 
-private struct TimeBandBar: ViewModifier {
+struct TimeBandBar: ViewModifier {
     let name: String?
+    /// 栏内文字左缘：列表对齐卡片内文字，网格对齐卡片外缘
+    var leadingInset: CGFloat = Design.Spacing.md + Design.Spacing.xs
 
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *), let name {
@@ -244,7 +246,7 @@ private struct TimeBandBar: ViewModifier {
                 Text(name)
                     .font(Design.Font.listSectionHeader)
                     .foregroundStyle(Design.Palette.ink)
-                    .padding(.leading, Design.Spacing.md + Design.Spacing.xs)
+                    .padding(.leading, leadingInset)
                     .padding(.trailing, Design.Metrics.scrollerGutter)
                     .padding(.vertical, Design.Spacing.xs)
                     .frame(maxWidth: .infinity, alignment: .leading)

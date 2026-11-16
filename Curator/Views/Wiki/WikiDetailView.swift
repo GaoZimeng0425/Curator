@@ -13,9 +13,12 @@ struct WikiDetailView: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.designDensity) private var density
+    @Environment(\.showsCaptureButton) private var showsCaptureButton
+    /// 编辑状态：网格模式由场景层持有（编辑按钮在网格工具栏），列表模式用本地状态
+    @Environment(\.detailEditing) private var sharedEditing
 
     @State private var loadedID: String?
-    @State private var isEditing = false
+    @State private var localEditing = false
     @State private var draftTitle = ""
     @State private var draftDescription = ""
     @State private var draftTags = ""
@@ -28,6 +31,15 @@ struct WikiDetailView: View {
     /// 正文滚动后页头收成两行（面包屑 / 标题·描述·标签），回到顶部展开
     @State private var headerCollapsed = false
     @Namespace private var headerSpace
+
+    private var editingBinding: Binding<Bool> {
+        sharedEditing ?? $localEditing
+    }
+
+    private var isEditing: Bool {
+        get { editingBinding.wrappedValue }
+        nonmutating set { editingBinding.wrappedValue = newValue }
+    }
 
     var body: some View {
         Group {
@@ -42,24 +54,44 @@ struct WikiDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Design.Palette.background)
-        // 工具栏右簇：[条目动作组] 在左、[＋收录] 在右——两个独立胶囊，声明序即视觉序；
-        // 页头已固定，不再在工具栏补显标题。
+        // 列表模式工具栏右簇：[列表/网格] [条目动作组] [＋收录]——独立胶囊，声明序即视觉序。
+        // 网格模式整簇由网格挂（详情在可收起的检查器里，挂在这里会随收起错位 / 残留）。
         .toolbar {
-            // ToolbarSpacer 把相邻条目拆成两个独立胶囊（macOS 26+；老系统回退为同组）
-            if let item = library.selection {
-                itemActions(item)
-            }
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .primaryAction)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    quickCapture.requestBegin()
-                } label: {
-                    Label("收录", systemImage: "plus.circle.fill")
+            if showsCaptureButton {
+                ToolbarItem(placement: .primaryAction) {
+                    LayoutModePicker()
                 }
-                .help("打开快捷收录浮层，剪贴板链接自动预填")
-                .accessibilityIdentifier("wiki-add-button")
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+                if let item = library.selection {
+                    ItemActionsToolbar(
+                        item: item,
+                        isEditing: editingBinding,
+                        onOpen: { linkOpener.open($0) },
+                        onCopy: { linkOpener.copy($0.absoluteString) },
+                        onEdit: { isEditing = true },
+                        onDelete: { pendingDelete = $0 }
+                    )
+                }
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        quickCapture.requestBegin()
+                    } label: {
+                        Label("收录", systemImage: "plus.circle.fill")
+                    }
+                    .help("打开快捷收录面板，剪贴板链接自动预填")
+                    .accessibilityIdentifier("wiki-add-button")
+                }
+            }
+        }
+        // 「完成」可能来自网格工具栏：退出编辑即落盘
+        .onChange(of: isEditing) { wasEditing, editing in
+            if wasEditing, !editing {
+                flush()
             }
         }
         .confirmationDialog(
@@ -309,55 +341,6 @@ struct WikiDetailView: View {
         .help(item.starred ? "取消星标" : "星标")
         .accessibilityLabel(item.starred ? "取消星标" : "星标")
         .accessibilityIdentifier("wiki-detail-star")
-    }
-
-    /// 工具栏里的条目动作：系统绘制的图标按钮（Liquid Glass 胶囊），编辑态换成「完成」
-    @ToolbarContentBuilder
-    private func itemActions(_ item: WikiItem) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if isEditing {
-                Button {
-                    isEditing = false
-                    flush()
-                } label: {
-                    Label("完成", systemImage: "checkmark")
-                }
-                .help("完成编辑")
-                .accessibilityIdentifier("wiki-detail-edit-done")
-            } else {
-                if let url = item.url.flatMap(URL.init(string:)) {
-                    Button {
-                        linkOpener.open(url)
-                    } label: {
-                        Label("打开原链接", systemImage: "safari")
-                    }
-                    .help("打开原链接（↩）")
-                    .accessibilityIdentifier("wiki-detail-open")
-
-                    Button {
-                        linkOpener.copy(url.absoluteString)
-                    } label: {
-                        Label("拷贝链接", systemImage: "link")
-                    }
-                    .help("拷贝链接")
-                    .accessibilityIdentifier("wiki-detail-copy")
-                }
-                Button {
-                    isEditing = true
-                } label: {
-                    Label("编辑", systemImage: "pencil")
-                }
-                .help("编辑标题、描述、标签、笔记与正文")
-                .accessibilityIdentifier("wiki-detail-edit-toggle")
-            }
-            Button(role: .destructive) {
-                pendingDelete = item
-            } label: {
-                Label("移到废纸篓", systemImage: "trash")
-            }
-            .help("移到废纸篓")
-            .accessibilityIdentifier("wiki-detail-delete")
-        }
     }
 }
 

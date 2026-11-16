@@ -337,7 +337,8 @@ private extension String {
 
 /// 无 DOM 遍历、无脚本求值：收录只需要三个声明，上完整 HTML 解析器是给攻击面开门。
 /// 所有查找用大小写不敏感的 range 检索，索引在原串上取值，值本身保留原始大小写。
-enum HeadMetadataParser {
+/// nonisolated：纯字符串函数，网格预览图在后台 actor 里解析，不回主线程
+nonisolated enum HeadMetadataParser {
     /// 只看 head 区：正文里出现的伪 meta / 伪标题噪声天然被排除；
     /// 畸形页无显式边界时整页兜底扫描，宁可多扫不可漏找。
     static func headRegion(of html: String) -> String {
@@ -399,6 +400,27 @@ enum HeadMetadataParser {
         let raw = String(head[tagClose.upperBound ..< end.lowerBound])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return raw.isEmpty ? nil : unescape(raw)
+    }
+
+    /// 网页预览图（网格卡片用）：og:image:secure_url → og:image → twitter:image(:src)，
+    /// 相对地址按页面解析为绝对地址；只认 http(s)，data:/javascript: 等一律不要。
+    static func previewImageURL(in head: String, page: URL) -> URL? {
+        let candidates = [
+            metaContent(in: head, property: "og:image:secure_url"),
+            metaContent(in: head, property: "og:image"),
+            metaContent(in: head, property: "twitter:image"),
+            metaNameContent(in: head, name: "twitter:image"),
+            metaNameContent(in: head, name: "twitter:image:src"),
+        ]
+        for raw in candidates.compactMap(\.self) {
+            guard
+                let url = URL(string: raw, relativeTo: page)?.absoluteURL,
+                let scheme = url.scheme?.lowercased(),
+                scheme == "https" || scheme == "http"
+            else { continue }
+            return url
+        }
+        return nil
     }
 
     /// favicon 声明：第一个 rel 含 icon 的 `<link>` 的 href；
