@@ -198,6 +198,9 @@ nonisolated enum Design {
         /// 选中态不描边；该 token 仅供状态分段/焦点环等极少数描边场景
         static let focus = accent
 
+        /// 浮层阴影（网格模式的详情浮层）
+        static let floatingShadow = SwiftUI.Color.black.opacity(0.18)
+
         /// 1px 结构发丝线（浅色墨基 / 深色白基）
         static let hairline = PairValues.hairline.color
         static let hairlineStrong = PairValues.hairlineStrong.color
@@ -469,10 +472,11 @@ nonisolated enum Design {
         /// 网格预览图加载完成的淡入时长（秒）
         static let gridImageFadeDuration: TimeInterval = 0.2
         static let gridFooterLogoSize: CGFloat = 14
-        /// 网格模式的详情检查器宽度
-        static let inspectorMinWidth: CGFloat = 340
-        static let inspectorIdealWidth: CGFloat = 420
-        static let inspectorMaxWidth: CGFloat = 640
+        /// 网格模式的详情浮层：宽度、与网格区四边的间距、阴影（浮在网格上，不改网格宽度）
+        static let detailPanelWidth: CGFloat = 420
+        static let detailPanelInset: CGFloat = 10
+        static let detailPanelShadowRadius: CGFloat = 16
+        static let detailPanelShadowY: CGFloat = 4
         static let settingsMinWidth: CGFloat = 680
         static let settingsMinHeight: CGFloat = 440
         static let sheetMinWidth: CGFloat = 520
@@ -612,6 +616,8 @@ extension Design {
         static let capturePanel: CGFloat = 22
         /// 网格卡片（图片顶边随卡片圆角裁切）
         static let gridCard: CGFloat = 10
+        /// 网格模式的详情浮层
+        static let detailPanel: CGFloat = 12
     }
 
     // MARK: 动效（只允许 transform / opacity）
@@ -621,6 +627,8 @@ extension Design {
         /// 详情页头收起 / 展开
         static let headerCollapse = Animation.smooth(duration: 0.28)
         static let toast = Animation.easeOut(duration: 0.18)
+        /// 网格模式的详情浮层滑入 / 滑出
+        static let detailPanel = Animation.smooth(duration: 0.22)
         static let skeleton = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: true)
     }
 }

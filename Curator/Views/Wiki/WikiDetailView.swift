@@ -16,6 +16,8 @@ struct WikiDetailView: View {
     @Environment(\.showsCaptureButton) private var showsCaptureButton
     /// 编辑状态：网格模式由场景层持有（编辑按钮在网格工具栏），列表模式用本地状态
     @Environment(\.detailEditing) private var sharedEditing
+    /// 网格模式的浮层自带系统材质：详情不铺底色，透出材质
+    @Environment(\.detailInFloatingPanel) private var inFloatingPanel
 
     @State private var loadedID: String?
     @State private var localEditing = false
@@ -53,9 +55,9 @@ struct WikiDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Design.Palette.background)
+        .background(inFloatingPanel ? Color.clear : Design.Palette.background)
         // 列表模式工具栏右簇：[列表/网格] [条目动作组] [＋收录]——独立胶囊，声明序即视觉序。
-        // 网格模式整簇由网格挂（详情在可收起的检查器里，挂在这里会随收起错位 / 残留）。
+        // 网格模式整簇由网格挂（详情在可收起的浮层里，挂在这里会随收起错位 / 残留）。
         .toolbar {
             if showsCaptureButton {
                 ToolbarItem(placement: .primaryAction) {
@@ -179,7 +181,7 @@ struct WikiDetailView: View {
             .padding(.bottom, density.contentPadding)
             .frame(maxWidth: .infinity)
         }
-        .background(Design.Palette.background)
+        .background(inFloatingPanel ? Color.clear : Design.Palette.background)
         // 只在越过阈值时回调（三态），滚动中不逐帧改状态
         .onScrollGeometryChange(for: HeaderScrollZone.self) { geometry in
             HeaderScrollZone(offset: geometry.contentOffset.y + geometry.contentInsets.top)

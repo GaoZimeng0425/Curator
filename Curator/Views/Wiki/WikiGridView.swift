@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-// MARK: - 网格视图（侧栏 + 全宽卡片网格；详情在右侧系统检查器里）
+// MARK: - 网格视图（侧栏 + 全宽卡片网格；详情浮在右侧）
 
 //
 // 2026-11-16 用户裁决：列表 / 网格可切换；网格卡片 = 预览图 / 标题 / 摘要。
-// - 布局：网格模式下场景变两栏，详情走系统 .inspector（可收起），单击选卡即展开；
+// - 布局：网格模式下场景变两栏，详情浮在网格右侧（可收起、Esc 收起），单击选卡即展开，网格宽度不变；
 // - 图源：页面声明的预览图（og:image 等），封面 / 本地图优先；地址由 PreviewImageResolver 解析，下载缓存交给 Kingfisher，抓不到退回站点图标；
 // - 分节：与列表同一套时间分节 + safeAreaBar 当前分节栏；
 // - 行为与列表卡片一致：单击选中、双击打开原链接、右键菜单、悬停不变色；
@@ -16,11 +16,13 @@ enum WikiLayout: String, CaseIterable {
 }
 
 extension EnvironmentValues {
-    /// 详情工具栏是否带「收录」按钮：网格模式下详情在检查器里、可能收起，收录按钮由网格自己挂
+    /// 详情工具栏是否带「收录」按钮：网格模式下详情在可收起的浮层里，收录按钮由网格自己挂
     @Entry var showsCaptureButton = true
-    /// 详情编辑状态的外部持有者：网格模式下「编辑 / 完成」在网格工具栏、表单在检查器里，共用一份；
+    /// 详情编辑状态的外部持有者：网格模式下「编辑 / 完成」在网格工具栏、表单在详情浮层里，共用一份；
     /// nil = 详情自己持有（列表模式）
     @Entry var detailEditing: Binding<Bool>?
+    /// 详情在网格模式的浮层里：不铺底色，透出浮层的系统材质
+    @Entry var detailInFloatingPanel = false
 }
 
 struct WikiGridView: View {
@@ -29,7 +31,7 @@ struct WikiGridView: View {
     @Environment(\.linkOpener) private var linkOpener
 
     @Binding var columns: Int
-    @Binding var inspectorShown: Bool
+    @Binding var detailPanelShown: Bool
     @Binding var isEditing: Bool
 
     @State private var pendingDelete: WikiItem?
@@ -42,7 +44,7 @@ struct WikiGridView: View {
         content
             .background(Design.Palette.panel)
             // 右簇（各自独立胶囊）：[列表/网格] [条目动作] [收录] [详情开关]；
-            // 整簇只挂在这里、顺序固定，不随检查器收起展开变化（未选中时条目动作置灰）
+            // 整簇只挂在这里、顺序固定，不随详情浮层收起展开变化（未选中时条目动作置灰）
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     LayoutModePicker()
@@ -56,8 +58,8 @@ struct WikiGridView: View {
                     onOpen: { linkOpener.open($0) },
                     onCopy: { linkOpener.copy($0.absoluteString) },
                     onEdit: {
-                        // 编辑表单在检查器里：收起时先展开
-                        inspectorShown = true
+                        // 编辑表单在详情浮层里：收起时先展开
+                        detailPanelShown = true
                         isEditing = true
                     },
                     onDelete: { item in
@@ -78,7 +80,7 @@ struct WikiGridView: View {
                     .help("打开快捷收录面板，剪贴板链接自动预填")
                     .accessibilityIdentifier("wiki-add-button")
                 }
-                InspectorToggleToolbar(isShown: $inspectorShown)
+                DetailPanelToggleToolbar(isShown: $detailPanelShown)
             }
             .confirmationDialog(
                 pendingDelete.map { "删除《\($0.title)》？" } ?? "删除？",
@@ -177,6 +179,12 @@ struct WikiGridView: View {
                     columns = count
                 }
             }
+            // 点卡片以外的空白（卡缝、分节标题、底部留白）收起详情浮层；
+            // 卡片自己的点按手势优先，点卡片不会触发这里
+            .contentShape(Rectangle())
+            .onTapGesture {
+                detailPanelShown = false
+            }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
                 scrollTopInset = inset
             }
@@ -242,7 +250,7 @@ struct WikiGridView: View {
             onSelect: {
                 suppressNextScroll = true
                 library.selectedID = item.id
-                inspectorShown = true
+                detailPanelShown = true
             },
             onCopy: { url in linkOpener.copy(url.absoluteString) },
             onDelete: { pendingDelete = item }
@@ -252,9 +260,9 @@ struct WikiGridView: View {
     }
 }
 
-// MARK: - 详情检查器开关（独立胶囊；网格模式常驻，只挂在网格工具栏这一处）
+// MARK: - 详情浮层开关（独立胶囊；网格模式常驻，只挂在网格工具栏这一处）
 
-struct InspectorToggleToolbar: ToolbarContent {
+struct DetailPanelToggleToolbar: ToolbarContent {
     @Binding var isShown: Bool
 
     var body: some ToolbarContent {
@@ -268,7 +276,7 @@ struct InspectorToggleToolbar: ToolbarContent {
                 Label(isShown ? "隐藏详情" : "显示详情", systemImage: "sidebar.trailing")
             }
             .help(isShown ? "隐藏详情" : "显示详情")
-            .accessibilityIdentifier("wiki-inspector-toggle")
+            .accessibilityIdentifier("wiki-detail-panel-toggle")
         }
     }
 }

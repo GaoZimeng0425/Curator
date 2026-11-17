@@ -25,9 +25,9 @@ struct WikiSceneView: View {
     @AppStorage("wiki.layout") private var layoutRaw = WikiLayout.list.rawValue
     /// 网格当前列数（网格量出，键盘 ↑↓ 按它跨行）
     @State private var gridColumns = 1
-    /// 网格模式的详情检查器
-    @State private var inspectorShown = false
-    /// 网格模式的详情编辑状态（编辑按钮在网格工具栏、表单在检查器里）
+    /// 网格模式的详情浮层
+    @State private var detailPanelShown = false
+    /// 网格模式的详情编辑状态（编辑按钮在网格工具栏、表单在详情浮层里）
     @State private var detailEditing = false
 
     @FocusState private var searchFocused: Bool
@@ -47,7 +47,7 @@ struct WikiSceneView: View {
         WikiLayout(rawValue: layoutRaw) ?? .list
     }
 
-    /// 列表：三栏（侧栏 | 列表 | 详情）；网格：两栏（侧栏 | 全宽网格），详情进系统检查器
+    /// 列表：三栏（侧栏 | 列表 | 详情）；网格：两栏（侧栏 | 全宽网格），详情浮在网格右侧
     @ViewBuilder
     private var split: some View {
         switch layout {
@@ -63,19 +63,21 @@ struct WikiSceneView: View {
             NavigationSplitView {
                 WikiSidebarView()
             } detail: {
-                WikiGridView(columns: $gridColumns, inspectorShown: $inspectorShown, isEditing: $detailEditing)
-                    .inspector(isPresented: $inspectorShown) {
-                        WikiDetailView()
-                            .environment(\.showsCaptureButton, false)
-                            .environment(\.detailEditing, $detailEditing)
-                            .inspectorColumnWidth(
-                                min: Design.Metrics.inspectorMinWidth,
-                                ideal: Design.Metrics.inspectorIdealWidth,
-                                max: Design.Metrics.inspectorMaxWidth
-                            )
+                WikiGridView(columns: $gridColumns, detailPanelShown: $detailPanelShown, isEditing: $detailEditing)
+                    // 详情浮在网格右侧（不用系统检查器：检查器展开会挤窄网格、卡片整体重排）
+                    .overlay(alignment: .trailing) {
+                        if detailPanelShown {
+                            WikiDetailView()
+                                .environment(\.showsCaptureButton, false)
+                                .environment(\.detailEditing, $detailEditing)
+                                .environment(\.detailInFloatingPanel, true)
+                                .modifier(FloatingDetailPanel())
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
                     }
+                    .animation(Design.Motion.detailPanel, value: detailPanelShown)
             }
-            .onAppear { inspectorShown = library.selectedID != nil }
+            .onAppear { detailPanelShown = library.selectedID != nil }
         }
     }
 
@@ -96,6 +98,7 @@ struct WikiSceneView: View {
             }
             .background(SceneKeyboardShortcuts(
                 searchFocused: $searchFocused,
+                detailPanelShown: $detailPanelShown,
                 layout: layout,
                 gridColumns: gridColumns
             ))
@@ -202,6 +205,8 @@ private struct SceneKeyboardShortcuts: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @FocusState.Binding var searchFocused: Bool
+    /// 网格模式的详情浮层：Esc 收起
+    @Binding var detailPanelShown: Bool
     let layout: WikiLayout
     let gridColumns: Int
     @State private var monitor: Any?
@@ -238,6 +243,9 @@ private struct SceneKeyboardShortcuts: View {
             case "\u{F703}" where layout == .grid: // →
                 library.moveSelection(by: 1)
                 return nil
+            case "\u{1B}" where layout == .grid && detailPanelShown: // Esc
+                detailPanelShown = false
+                return nil
             case "\r": // ↩
                 guard let url = library.selection?.url.flatMap(URL.init(string:)) else { return event }
                 linkOpener.open(url)
@@ -270,5 +278,27 @@ private struct SceneKeyboardShortcuts: View {
     /// 目前只有侧栏是系统 List；中栏换成系统 List 后，这层监听的 ↑↓ 可整体撤掉。
     private var isNativeListFocused: Bool {
         NSApp.keyWindow?.firstResponder is NSTableView
+    }
+}
+
+// MARK: - 网格模式的详情浮层（系统材质圆角面板，盖在网格右侧；网格列数与宽度不变）
+
+private struct FloatingDetailPanel: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Design.Radius.detailPanel, style: .continuous)
+        content
+            .frame(width: Design.Metrics.detailPanelWidth)
+            .frame(maxHeight: .infinity)
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay(shape.stroke(Design.Palette.hairline, lineWidth: Design.Metrics.hairlineWidth))
+            .shadow(
+                color: Design.Palette.floatingShadow,
+                radius: Design.Metrics.detailPanelShadowRadius,
+                y: Design.Metrics.detailPanelShadowY
+            )
+            .padding(Design.Metrics.detailPanelInset)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("wiki-detail-panel")
     }
 }
