@@ -243,3 +243,54 @@ final class WikiFrontmatterCoverTests: XCTestCase {
         XCTAssertNil(try FrontmatterCodec.decode(text, path: "x.md").cover)
     }
 }
+
+// MARK: - 视频字段（author/duration：契约 C1，cover 之后、combo 之前）
+
+final class WikiFrontmatterVideoFieldTests: XCTestCase {
+    func testAuthorDurationRoundTripInPinnedKeyOrder() throws {
+        var item = WikiItem(
+            id: "a1b2c3d4",
+            title: "【MV】示例",
+            type: .videoLink,
+            created: Date(timeIntervalSince1970: 1_770_000_000),
+            cover: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            combo: ["mv"]
+        )
+        item.author = "某 UP 主"
+        item.duration = 3671
+        let text = FrontmatterCodec.encode(item)
+        // 键序钉死（契约 C1 known_order_insert）：cover 之后、combo 之前
+        func lineIndex(of prefix: String) -> Int? {
+            text.components(separatedBy: "\n").firstIndex { $0.hasPrefix(prefix) }
+        }
+        let coverLine = try XCTUnwrap(lineIndex(of: "cover:"), text)
+        let authorLine = try XCTUnwrap(lineIndex(of: "author:"), text)
+        let durationLine = try XCTUnwrap(lineIndex(of: "duration:"), text)
+        let comboLine = try XCTUnwrap(lineIndex(of: "combo:"), text)
+        XCTAssertLessThan(coverLine, authorLine)
+        XCTAssertLessThan(authorLine, durationLine)
+        XCTAssertLessThan(durationLine, comboLine)
+        XCTAssertTrue(text.contains("duration: 3671"), text)
+        let decoded = try FrontmatterCodec.decode(text, path: "x.md")
+        XCTAssertEqual(decoded.author, "某 UP 主")
+        XCTAssertEqual(decoded.duration, 3671)
+        XCTAssertEqual(decoded.durationLabel, "1:01:11")
+    }
+
+    func testLegacyFilesWithoutAuthorDurationDecodeAsNil() throws {
+        // 旧档缺键（契约 C1 compatibility）与非数字 duration（NFR-S4 容忍）都解为 nil
+        let raw = """
+        ---
+        id: a1b2c3d4
+        title: 存量条目
+        type: videoLink
+        created: 2026-11-01T00:00:00Z
+        duration: notanumber
+        ---
+        """
+        let item = try FrontmatterCodec.decode(raw, path: "x.md")
+        XCTAssertNil(item.author)
+        XCTAssertNil(item.duration)
+        XCTAssertNil(item.durationLabel)
+    }
+}

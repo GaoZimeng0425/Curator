@@ -21,6 +21,10 @@ struct WikiGridCard: View, Equatable {
     let onCopy: (URL) -> Void
     let onDelete: () -> Void
 
+    /// 封面成功状态（u2 新增披露，评审 R-01：LinkPreviewImage 原无成功回调）：
+    /// KFImage 成功置图后置真，是时长角标显隐判据之一（US5.1/PR5.1）
+    @State private var imageLoaded = false
+
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item && lhs.isSelected == rhs.isSelected
     }
@@ -37,6 +41,11 @@ struct WikiGridCard: View, Equatable {
         item.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
+    /// 卡片图源（onLoaded 输入与图源变更重置共用同一取值，避免两处分叉）
+    private var previewSource: PreviewSource? {
+        PreviewSource.forItem(image: localImage, cover: item.cover, page: pageURL)
+    }
+
     private var cardShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Design.Radius.gridCard, style: .continuous)
     }
@@ -44,9 +53,15 @@ struct WikiGridCard: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             LinkPreviewImage(
-                source: PreviewSource.forItem(image: localImage, cover: item.cover, page: pageURL),
-                host: host
+                source: previewSource,
+                host: host,
+                onLoaded: { imageLoaded = true }
             )
+            // 时长角标（US5.1）：封面右下 8pt 内缩；显隐判据在 DurationBadge.shouldShow 单源（AC5.1.2）
+            .overlay(alignment: .bottomTrailing) {
+                DurationBadgeView(durationLabel: item.durationLabel, imageLoaded: imageLoaded)
+                    .padding(Design.Metrics.durationBadgeInset)
+            }
             VStack(alignment: .leading, spacing: Design.Metrics.cardInnerSpacing) {
                 Text(item.title)
                     .font(Design.Font.cardTitle)
@@ -64,6 +79,11 @@ struct WikiGridCard: View, Equatable {
         .clipShape(cardShape)
         .overlay(cardShape.stroke(cardBorder, lineWidth: Design.Metrics.hairlineWidth))
         .contentShape(cardShape)
+        // 图源变更（如 agent 补/清 cover）：旧图的成功状态对新图不再可信，重置后
+        // 待新图 onLoaded 再置真（评审 N-02：防角标悬挂于占位图，违 AC5.1.2）
+        .onChange(of: previewSource) { _, _ in
+            imageLoaded = false
+        }
         // 单击选中、双击打开：按系统点击计数分派（一套手势，单击不等双击超时）
         .onTapGesture {
             if NSApp.currentEvent?.clickCount == 2 {
@@ -150,13 +170,17 @@ struct WikiGridCard: View, Equatable {
 struct LinkPreviewImage: View {
     let source: PreviewSource?
     let host: String?
+    /// 封面成功披露（u2 新增，评审 R-01：既有结构无此回调）：KFImage 成功置图时触发一次；
+    /// 占位 / 失败不触发。可选、默认 nil——既有调用点零破坏
+    var onLoaded: (() -> Void)?
 
     /// 交给 Kingfisher 的图源；页面类图源要先解析出图片地址
     @State private var resolved: Kingfisher.Source?
 
-    init(source: PreviewSource?, host: String?) {
+    init(source: PreviewSource?, host: String?, onLoaded: (() -> Void)? = nil) {
         self.source = source
         self.host = host
+        self.onLoaded = onLoaded
         // 地址已知（本地 / 封面 / 解析过的页面）就同步给出：卡片滚回屏内直接命中 Kingfisher 内存缓存，不闪占位
         _resolved = State(initialValue: source.flatMap(PreviewURLMemo.shared.immediate(for:)))
     }
@@ -174,6 +198,10 @@ struct LinkPreviewImage: View {
                         .fade(duration: Design.Metrics.gridImageFadeDuration)
                         .placeholder { logo }
                         .onFailureView { logo }
+                        // 成功才置发（US5.1/AC5.1.2）：缓存命中同样算成功；占位 / 失败路径不触发
+                        .onSuccess { _ in
+                            onLoaded?()
+                        }
                         .resizable()
                         .scaledToFill()
                 } else {

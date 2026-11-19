@@ -311,22 +311,49 @@ struct WikiDetailView: View {
             HStack(spacing: Design.Spacing.sm) {
                 Text(item.type.title)
                     .foregroundStyle(Design.Palette.inkTertiary)
-                Text("·")
-                    .foregroundStyle(Design.Palette.inkTertiary.opacity(Design.Metrics.metaSeparatorOpacity))
+                metaSeparator
                 Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
                     .foregroundStyle(Design.Palette.inkSecondary)
                 if let site = detailHost(for: item) ?? item.site {
-                    Text("·")
-                        .foregroundStyle(Design.Palette.inkTertiary.opacity(Design.Metrics.metaSeparatorOpacity))
+                    metaSeparator
                     Text(site)
                         .foregroundStyle(Design.Palette.inkTertiary)
                         .lineLimit(1)
+                }
+                // 视频 meta 段（US5.2）：author/时长独立缺席独立隐藏（AC5.2.1）；
+                // 列表模式与网格浮层共用本详情视图，行为天然一致（AC5.2.2）
+                ForEach(MetaSegment.metaSegments(item: item), id: \.self) { segment in
+                    metaSeparator
+                    metaSegmentText(segment)
                 }
             }
             .font(Design.Font.detailMeta)
             .layoutPriority(1)
         }
         .accessibilityIdentifier("wiki-detail-meta")
+    }
+
+    /// meta 段间「 · 」（既有口径：三级字弱化透明度，连接符沿用不改）
+    private var metaSeparator: some View {
+        Text("·")
+            .foregroundStyle(Design.Palette.inkTertiary.opacity(Design.Metrics.metaSeparatorOpacity))
+    }
+
+    /// 段样式分立（PR5.4）：author=既有 detailMeta 常规字重；时长=metaMono
+    /// 12pt monospacedDigit（与 author 同字号仅数字渲染差异，评审 N-01——不复用无
+    /// monospacedDigit 的 detailMeta）
+    @ViewBuilder
+    private func metaSegmentText(_ segment: MetaSegment) -> some View {
+        switch segment {
+        case let .author(author):
+            Text(author)
+                .foregroundStyle(Design.Palette.inkSecondary)
+                .lineLimit(1)
+        case let .duration(duration):
+            Text(duration)
+                .font(Design.Font.metaMono)
+                .foregroundStyle(Design.Palette.inkSecondary)
+        }
     }
 
     private func starButton(_ item: WikiItem) -> some View {
@@ -346,6 +373,31 @@ struct WikiDetailView: View {
     }
 }
 
+// MARK: - meta 行视频段（US5.2：段模型带样式归属，非裸字符串）
+
+/// 详情 meta 行的可选视频段：author（UP 主）/ duration（时长标签）。
+/// 段独立缺席独立隐藏（AC5.2.1/PR5.4）；显隐构造收在 metaSegments(item:) 纯函数，
+/// 契约测试直接钉四态。
+nonisolated enum MetaSegment: Equatable, Hashable {
+    /// UP 主/频道名：渲染用既有 detailMeta 常规字重
+    case author(String)
+    /// 时长标签（u1 durationLabel，mm:ss / h:mm:ss）：渲染用 metaMono monospacedDigit
+    case duration(String)
+
+    /// 纯函数（AC5.2.1）：author 去首尾空白后非空 → author 段；durationLabel 非 nil
+    /// （u1 已把 0/负折为 nil）→ duration 段；缺席即不出段，渲染层不猜。
+    static func metaSegments(item: WikiItem) -> [MetaSegment] {
+        var segments: [MetaSegment] = []
+        if let author = item.author?.trimmingCharacters(in: .whitespacesAndNewlines), !author.isEmpty {
+            segments.append(.author(author))
+        }
+        if let durationLabel = item.durationLabel {
+            segments.append(.duration(durationLabel))
+        }
+        return segments
+    }
+}
+
 // MARK: - 预览 / 编辑（同文件扩展，保持类型体精简）
 
 extension WikiDetailView {
@@ -353,6 +405,10 @@ extension WikiDetailView {
 
     private func previewSection(_ item: WikiItem) -> some View {
         VStack(alignment: .leading, spacing: Design.Spacing.lg) {
+            // 内嵌播放区（US4.1/AC4.2.x 挂点）：描述在页头、正文在其下——播放区居两者之间；
+            // 非 B 站/番剧/直播等条目自判 hidden 渲染为空（W1 起步三态），不占位
+            VideoPlaybackArea(item: item)
+
             if let url = localImageURL(for: item) {
                 centeredImage(url)
             }

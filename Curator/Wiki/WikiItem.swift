@@ -59,6 +59,10 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
     var image: String?
     /// 封面：远程图片地址（http(s)，MCP / agent 写入）；网格卡片优先用它，缺省才去抓页面预览图。
     var cover: String?
+    /// UP 主/频道名（通用视频字段，B 站分支补全）；缺省 nil =「无此信息」，渲染层不得猜（契约 C1/FR2.3）。
+    var author: String?
+    /// 视频时长（秒，通用视频字段）；缺省 nil（契约 C1/FR2.3）。
+    var duration: Int?
     /// 技术栈存量组合胶囊；空 = 非 techStack。
     var combo: [String]
     /// 用户笔记（frontmatter literal block），空 = 无。
@@ -81,6 +85,19 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         return "manual/\(type.rawValue)/\(normalizedTitle)"
     }
 
+    /// 时长展示标签（FR5.1 呈现层消费）：`mm:ss`（分钟补零）/ `h:mm:ss`（小时不补零，B 站惯例）；
+    /// duration 缺省或非正 → nil——不猜格式（entities：durationSeconds >0）。
+    var durationLabel: String? {
+        guard let duration, duration > 0 else { return nil }
+        let seconds = duration % 60
+        let minutes = (duration / 60) % 60
+        let hours = duration / 3600
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+
     /// 未识别的 frontmatter 键原样保留（agent 可能加自己的键），按原文回写。
     var extra: [FrontmatterExtra]
 
@@ -97,6 +114,8 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         description: String? = nil,
         image: String? = nil,
         cover: String? = nil,
+        author: String? = nil,
+        duration: Int? = nil,
         combo: [String] = [],
         note: String = "",
         status: ItemStatus? = nil,
@@ -116,6 +135,8 @@ nonisolated struct WikiItem: Identifiable, Equatable, Sendable {
         self.description = description
         self.image = image
         self.cover = cover
+        self.author = author
+        self.duration = duration
         self.combo = combo
         self.note = note
         self.status = status

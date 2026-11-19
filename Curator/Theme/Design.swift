@@ -201,6 +201,22 @@ nonisolated enum Design {
         /// 浮层阴影（网格模式的详情浮层）
         static let floatingShadow = SwiftUI.Color.black.opacity(0.18)
 
+        /// 视频时长角标底（封面上的胶囊 scrim，黑 60%；覆盖在任意封面上都要可读，
+        /// 浅深两态同值）〔FR5.3 / US5.1〕
+        static let durationBadgeScrim = SwiftUI.Color.black.opacity(0.6)
+        /// 时长角标前景字（黑 scrim 上的白字；评审 R-04：独立 token，不借用语义不符的既有前景色）
+        static let durationBadgeForeground = SwiftUI.Color.white
+
+        /// 播放键圆底（封面中央黑 40% scrim，白 play.fill 的承底；任意封面/外观同值）
+        /// 〔US4.1 / AC4.1.6，精化线框 M2 状态A〕
+        static let playButtonScrim = SwiftUI.Color.black.opacity(0.4)
+        /// 播放键前景图标（黑 scrim 上的白 play.fill；沿用时长角标 R-04 原则——
+        /// 黑 scrim 白字独立 token，不借用语义不符的既有前景色）〔US4.1 / AC4.1.6〕
+        static let playButtonForeground = SwiftUI.Color.white
+        /// 不可用态封面压暗（unavailable 封面之上的黑 40% 覆盖，文案/按钮浮其上）
+        /// 〔US4.1 / PR4.5，精化线框 M2 状态C〕
+        static let unavailableScrim = SwiftUI.Color.black.opacity(0.4)
+
         /// 1px 结构发丝线（浅色墨基 / 深色白基）
         static let hairline = PairValues.hairline.color
         static let hairlineStrong = PairValues.hairlineStrong.color
@@ -248,8 +264,16 @@ nonisolated enum Design {
         static let detailTitleSize: CGFloat = 22
         /// 详情面包屑 / meta / 标签 / 字段名：系统字，不用等宽
         static let detailMeta = SwiftUI.Font.system(size: 12)
+        /// 详情 meta 行时长段（US5.2）：与同行 detailMeta 同 12pt，仅数字等宽——
+        /// 「40:12」刷新/变宽时不推挤相邻段（评审 N-01：既有 detailMeta 无 monospacedDigit，
+        /// 时长段为本族新增，非复用）
+        static let metaMono = SwiftUI.Font.system(size: 12).monospacedDigit()
         /// 详情页头副标题（一句话描述）
         static let detailSubtitle = SwiftUI.Font.system(size: 13)
+        /// 播放区不可用态文案「该视频不支持站内播放」（13pt 次要色口径：字号本档，
+        /// 颜色由调用侧统一取 inkSecondary——有/无 cover 两形态同色，压暗封面上的
+        /// 浅色模式可读性列检查点眼验项）〔US4.1 / PR4.5〕
+        static let unavailableText = SwiftUI.Font.system(size: 13)
         /// 收录浮层的说明 / 识别 / 反馈行
         static let captureHint = SwiftUI.Font.system(size: 12)
         /// 设置页 MCP 注册命令（要贴进终端的代码，唯一保留等宽的地方，正常字号）
@@ -471,6 +495,21 @@ nonisolated enum Design {
         static let gridPlaceholderLogoSize: CGFloat = 32
         /// 网格预览图加载完成的淡入时长（秒）
         static let gridImageFadeDuration: TimeInterval = 0.2
+        /// 视频时长角标（US5.1）：胶囊水平/垂直内边距、距封面右下角的内缩
+        static let durationBadgePaddingH: CGFloat = 6
+        static let durationBadgePaddingV: CGFloat = 2
+        static let durationBadgeInset: CGFloat = 8
+
+        // MARK: 播放区（u3 内嵌播放器，US4.1）
+
+        /// 播放区宽高比 16:9（W1「cover 态 16:9」；封面与播放器原位替换共用同一比例）
+        static let playAreaAspect: CGFloat = 16.0 / 9.0
+        /// 播放键直径 44pt（触达达标；AC4.1.6 / NFR5，精化线框 M2 状态A）
+        static let playButtonSize: CGFloat = 44
+        /// 播放键 hover 放大系数（M2 状态A：scale 1.06）
+        static let playIconScale: CGFloat = 1.06
+        /// 封面加载失败退站点图标的尺寸（与网格占位 logo 同 32 档；M2 状态A「失败退站点图标」）
+        static let playAreaLogoSize: CGFloat = 32
         static let gridFooterLogoSize: CGFloat = 14
         /// 网格模式的详情浮层：宽度、与网格区四边的间距、阴影（浮在网格上，不改网格宽度）
         static let detailPanelWidth: CGFloat = 420
@@ -618,12 +657,16 @@ extension Design {
         static let gridCard: CGFloat = 10
         /// 网格模式的详情浮层
         static let detailPanel: CGFloat = 12
+        /// 视频时长角标胶囊（US5.1）
+        static let durationBadge: CGFloat = 4
     }
 
     // MARK: 动效（只允许 transform / opacity）
 
     nonisolated enum Motion {
         static let hover = Animation.easeOut(duration: 0.12)
+        /// 播放键 hover 缩放（M2 状态A：smooth ≤0.2s 取 0.15；只动 scale）
+        static let playButtonHover = Animation.smooth(duration: 0.15)
         /// 详情页头收起 / 展开
         static let headerCollapse = Animation.smooth(duration: 0.28)
         static let toast = Animation.easeOut(duration: 0.18)

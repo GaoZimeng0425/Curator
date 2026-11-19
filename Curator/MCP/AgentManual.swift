@@ -45,6 +45,9 @@ nonisolated enum AgentManual {
     - `update(id, ...)` 补丁式更新（title / description / tags / starred / note / url / status / cover）。
     - `cover` 是封面图的 http(s) 地址（网格卡片的封面）；`create` 时也可直接带上。
       找到比页面预览图更合适的图（如产品截图）时再填，不确定就不填。
+    - `author`（UP 主/频道名）与 `duration`（秒）是通用视频字段：B 站链接（含 b23.tv 短链）
+      收录时自动规范化为 canonical BV 地址并补全标题/封面/时长/UP 主/简介（FR6.2）——
+      你无需特殊处理，也不要把 `url` 改写回短链或移动端形态。
     - tags 是整表替换（传你想要的完整集合）。
     - `starred`、`status` 主要是用户消费的，你可以打星或建议，但通常留给用户。
 

@@ -44,6 +44,14 @@ nonisolated enum FrontmatterCodec {
         if let cover = item.cover, !cover.isEmpty {
             lines.append("cover: \(yamlScalar(cover))")
         }
+        // 视频字段（契约 C1）：键序钉在 cover 之后、combo 之前——仅追加可选键，
+        // 旧档缺键解码为 nil，向后兼容。
+        if let author = item.author, !author.isEmpty {
+            lines.append("author: \(yamlScalar(author))")
+        }
+        if let duration = item.duration {
+            lines.append("duration: \(duration)")
+        }
         if !item.combo.isEmpty {
             lines.append("combo: \(yamlFlowList(item.combo))")
         }
@@ -90,7 +98,7 @@ nonisolated enum FrontmatterCodec {
         // 已知键入 values（重复键打入 extra 不猜）；未知键全部原样进 extra，保持原文相对顺序
         let knownOrder = [
             "id", "title", "url", "site", "type", "tags", "starred", "status", "created",
-            "source", "description", "image", "cover", "combo", "note",
+            "source", "description", "image", "cover", "author", "duration", "combo", "note",
         ]
         var knownSet = Set(knownOrder)
         knownSet.insert("status")
@@ -143,6 +151,9 @@ nonisolated enum FrontmatterCodec {
             description: values["description"].flatMap(nonEmptyScalar),
             image: values["image"].flatMap(nonEmptyScalar),
             cover: values["cover"].flatMap(nonEmptyScalar),
+            author: values["author"].flatMap(nonEmptyScalar),
+            // duration 容错：非数字按缺键容忍为 nil（NFR-S4 响应/存量档不可信输入）
+            duration: values["duration"].flatMap(scalar).flatMap(Int.init),
             combo: values["combo"].map(list) ?? [],
             note: values["note"].map(literalOrScalar) ?? "",
             status: parsedStatus,
