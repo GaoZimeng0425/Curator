@@ -1,0 +1,11 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u2-video-presentation",
+  "upstream_ids": ["NFR5", "NFR2", "NFR1", "NFR6"],
+  "coverage": [
+    { "id": "NFR5", "status": "OK", "target": "NFR-S2(文本渲染安全)+functional-spec PR5.2(无障碍)" },
+    { "id": "NFR2", "status": "N/A", "target": "呈现层无本单元故障面(降级矩阵属 u1/u3);图链路失败回退既有站点图标行为" },
+    { "id": "NFR1", "status": "N/A", "target": "u2 零出网(见 NFR-S1),出网纪律全部由 u1/u3 承载" },
+    { "id": "NFR6", "status": "OK", "target": "tech-stack-decisions 测试行(值驱动用例写而不执行,测试契约 custom)" }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "stage": "functional-design",
+  "unit": "u3-inline-player",
+  "upstream_ids": ["US4.1", "US4.2", "FR4.1", "FR4.2", "FR4.3", "FR4.4", "FR4.5", "NFR4", "NFR5"],
+  "coverage": [
+    { "id": "US4.1", "status": "OK", "target": "W1, VideoPlaybackArea/BilibiliPlayerView, PR4.1-4.6" },
+    { "id": "US4.2", "status": "OK", "target": "W2, PR4.7(BV 主干成立;av→退化=已记录偏差+C2 回签,审计在案)" },
+    { "id": "FR4.1", "status": "OK", "target": "PR4.1, cover 态(含无 cover 退化胶囊)" },
+    { "id": "FR4.2", "status": "OK", "target": "playing 态, BilibiliPlayerView" },
+    { "id": "FR4.3", "status": "OK", "target": "PR4.2(纯函数导航裁决)+PR4.3(dismantle 销毁)" },
+    { "id": "FR4.4", "status": "OK", "target": "PR4.4(四输入纯函数:httpRejected 通道在案,信号集构造期校准=A3)" },
+    { "id": "FR4.5", "status": "OK", "target": "PR4.7, videoSupport 五态(C2 回签版)" },
+    { "id": "NFR4", "status": "OK", "target": "PR4.1(懒加载)+PR4.3(销毁归零)" },
+    { "id": "NFR5", "status": "OK", "target": "PR4.6(键盘/触达/标签)" }
+  ]
+}

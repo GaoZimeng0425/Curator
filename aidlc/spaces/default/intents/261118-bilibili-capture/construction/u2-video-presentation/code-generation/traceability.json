@@ -1,0 +1,31 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-video-presentation",
+  "upstream_ids": [
+    "US5.1", "US5.2",
+    "FR5.1", "FR5.2", "FR5.3", "NFR5",
+    "AC5.1.1", "AC5.1.2", "AC5.1.3", "AC5.2.1", "AC5.2.2",
+    "Step1", "Step2", "Step3", "Step4", "Step5", "Step6", "Step7"
+  ],
+  "coverage": [
+    { "id": "Step1", "status": "OK", "target": "Curator/Theme/Design.swift(Palette.durationBadgeScrim/durationBadgeForeground、Radius.durationBadge=4、Metrics.durationBadgePaddingH=6/PaddingV=2/Inset=8、Font.metaMono=12pt monospacedDigit)→ VideoPresentationTests.testDurationBadgeMetrics_MatchRefinedMockup / testDurationBadgeStyleTokens_ExistForViewWiring" },
+    { "id": "Step2", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift(新建;nonisolated enum DurationBadge.shouldShow 纯函数 + DurationBadgeView 胶囊,accessibilityHidden,样式全 token)→ shouldShow 矩阵用例 4+1" },
+    { "id": "Step3", "status": "OK", "target": "Curator/Views/Wiki/WikiGridCard.swift(LinkPreviewImage 增 onLoaded 默认 nil 零破坏;@State imageLoaded;onChange(previewSource) 重置;角标 bottomTrailing overlay inset 8)——图源变更重置语义的可测锚点=矩阵 imageLoaded=false 分支(测试文件头状态机注释)" },
+    { "id": "Step4", "status": "OK", "target": "Curator/Views/Wiki/WikiDetailView.swift(文件作用域 nonisolated enum MetaSegment + metaSegments(item:) 纯函数;meta 行 ForEach 追加段,author=detailMeta/时长=metaMono,metaSeparator 单源连接)→ metaSegments 用例 5" },
+    { "id": "Step5", "status": "OK", "target": "CuratorTests/VideoPresentationTests.swift(新建,12 用例:矩阵 4+0 秒端到端 1+metaSegments 四态与空白 author 5+token 钉桩 2;值驱动纯函数,写而不跑——custom 契约,执行收口发布门/用户点名)" },
+    { "id": "Step6", "status": "OK", "target": "xcodegen generate ✓;xcodebuild build BUILD SUCCEEDED ✓;build-for-testing TEST BUILD SUCCEEDED ✓(未执行测试);swiftformat --lint 0 违规;swiftlint 0 error/零新 warning 类别(HEAD 基线对照核验)" },
+    { "id": "Step7", "status": "OK", "target": "code-summary.md / traceability.json / source-manifest.json(本目录)" },
+    { "id": "US5.1", "status": "OK", "target": "Step2(DurationBadge)+ Step3(挂点/重置/overlay);AC5.1.1-5.1.3 见下" },
+    { "id": "AC5.1.1", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift" },
+    { "id": "AC5.1.2", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift" },
+    { "id": "AC5.1.3", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift" },
+    { "id": "US5.2", "status": "OK", "target": "Step4(MetaSegment/metaSegments/meta 行渲染);AC5.2.1-5.2.2 见下" },
+    { "id": "AC5.2.1", "status": "OK", "target": "Curator/Views/Wiki/WikiDetailView.swift" },
+    { "id": "AC5.2.2", "status": "OK", "target": "Curator/Views/Wiki/WikiDetailView.swift" },
+    { "id": "FR5.1", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift" },
+    { "id": "FR5.2", "status": "OK", "target": "Curator/Views/Wiki/WikiDetailView.swift" },
+    { "id": "FR5.3", "status": "OK", "target": "Curator/Theme/Design.swift" },
+    { "id": "NFR5", "status": "OK", "target": "Curator/Views/Wiki/DurationBadge.swift" }
+  ],
+  "reverse": []
+}

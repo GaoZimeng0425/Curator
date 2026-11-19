@@ -1,0 +1,17 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-bilibili-capture-pipeline",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/Capture/BilibiliVideoLink.swift" },
+    { "path": "Curator/Capture/MetadataFetcher.swift" },
+    { "path": "Curator/Wiki/WikiCaptureService.swift" },
+    { "path": "Curator/Wiki/WikiItem.swift" },
+    { "path": "Curator/Wiki/FrontmatterCodec.swift" },
+    { "path": "Curator/MCP/AgentManual.swift" },
+    { "path": "CuratorTests/BilibiliVideoLinkTests.swift" },
+    { "path": "CuratorTests/MetadataFetcherBilibiliTests.swift" },
+    { "path": "CuratorTests/WikiCaptureServiceBilibiliTests.swift" },
+    { "path": "CuratorTests/WikiFrontmatterCodecTests.swift" }
+  ]
+}

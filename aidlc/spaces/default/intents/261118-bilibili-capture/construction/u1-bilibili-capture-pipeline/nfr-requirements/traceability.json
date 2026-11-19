@@ -1,0 +1,11 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u1-bilibili-capture-pipeline",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR6"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR-S1(出网收口)" },
+    { "id": "NFR2", "status": "OK", "target": "降级矩阵 W2(functional-spec)+BR1.2/BR2.1 exception" },
+    { "id": "NFR3", "status": "OK", "target": "NFR-S2(ATS/https 升级)" },
+    { "id": "NFR6", "status": "OK", "target": "functional-spec 契约测试钉桩面(写而不自行执行)" }
+  ]
+}

@@ -1,32 +1,62 @@
 # Business Overview — Curator
 
+> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫，替代旧 SwiftData 架构描述）
+
 ## 业务域
 
-个人生产力工具(藏品管理 / curation)。Curator(v0.1.0,`dev.curator.Curator`)是一个单人使用的 macOS 原生应用:把作者自己维护的三本「手册」日报(macOS 开源应用、安卓开源应用、Product Hunt 产品)自动汇聚成一个统一的可检索资料库,并在其上叠加个人的审阅/收藏/笔记状态。
+Curator 是一款 **macOS 单人知识库（个人藏品库 Wiki）应用**：把「随手看到的链接 / 技术栈 / 设计图 / 文章 / 视频」统一收进一个**本地 markdown 文件树**（默认 `~/Curator/`），由人或 AI agent 逐步归位到目录结构里。核心价值主张：
 
-## 数据来源(三本手册)
+- **文件即事实来源**：每条藏品是一个 `.md` 文件（YAML frontmatter + 正文），用户拥有文件的完全所有权（可用任何编辑器/Finder 直接操作）。
+- **零字段一键收录**：粘贴链接/名称即收，元数据自动抓取，先落 `_inbox/` 待整理区。
+- **AI 归位**：内置 MCP 服务器让外部 agent（ZCode/Claude Code 等）读库、归位、打标签；拿不准的归位以「建议」形式提交，人拍板。
 
-| 来源(`Source`) | 目录名 | 日报格式 |
-|---|---|---|
-| macOS | `handbook/` | 速览表 + 逐项目详情段(新旧两代格式) |
-| Android | `android-handbook/` | 仅速览表 |
-| Product Hunt | `producthunt-handbook/` | 速览表 + 详情段(票数/定价/链接行) |
+## 目的与用户
 
-根目录默认 `~/Documents/Learn/macos`,可在设置中改(`UserDefaults` key `libraryRootPath`)。md 文件是事实来源,应用只读、永不写。
+- **用户**：中文为主的单用户（本机 macOS），开发者/设计师画像，收集 macOS/Android/Product Hunt 三类来源的产品与技术。
+- **目的**：替代「收藏了就再也找不到」的收藏夹——收录 → 待整理 → 归位 → 检索 的闭环，全程可键盘操作。
 
-## 核心功能
+## 关键功能（现网行为）
 
-1. **解析**:日报 md → 统一条目 `ProjectEntry`(两遍式:速览表 + 详情段,字段互补贴合,兼容旧格式)
-2. **归并**:同一项目跨源/跨天的多次收录按「主链接 URL + GitHub 别名 URL」归并成一个 `Project`(star 取历史最大、长文本取最近非空)
-3. **画廊浏览**(DESIGN.md v4「画廊主场」):自适应卡片网格、侧栏分区(全部/最近 7 天/三源/高频标签 12/状态/收藏)、搜索(名称/标签/笔记,预计算 searchText)、三种排序
-4. **收件箱审阅**:未处理项目进收件箱;「邮件契约」= 点开详情即已阅离箱;⌘1 想试 / ⌘2 已装 / ⌘3 放弃 快捷打标并自动跳下一条
-5. **用户状态覆盖层**:状态(想试/已装/在用/放弃)、收藏、笔记(500ms 防抖保存),SwiftData 持久化,挂在项目规范 key 上,与 md 重扫完全解耦
-6. **自动刷新**:VFS 目录监听 + 600ms 防抖全量重扫;系统隐私权限被拒时给出可操作的引导卡片
+### 收录（四个入口，同一条编排路径）
 
-## 用户与场景
+1. **应用内快捷收录**：全局热键 ⌘⇧C（可改键）唤起 Spotlight 式玻璃面板，剪贴板 http(s) 链接自动预填；⌥↩ 连续收录。
+2. **拖拽**：往主窗口拖 URL / 图片。
+3. **系统分享菜单**：ShareExtension（沙盒扩展进程）经回环 HTTP 提交。
+4. **浏览器扩展**（Chrome MV3，WXT）：popup 一键收录当前页（含 Readability 正文提取）、右键收录页面/图片/链接；配对码机制（host:port:token）。
 
-单一用户(手册作者本人)。典型循环:每晚新日报落地 → Curator 自动重扫 → 次日进收件箱逐条审阅打标 → 周末在画廊按标签/状态回查。启动自检参数 `--curator-dump-stats` / `--curator-autoquit` 支持无头冒烟。
+所有入口最终走 `WikiCaptureService.submit`：类型启发式识别（视频域名表含 bilibili.com/b23.tv）→ canonicalKey 判重 → 元数据抓取（GitHub 仓库走 API 三连拿全名/描述/README）→ 原子写 `_inbox/`。
 
-## 关键非目标
+### 资料库浏览
 
-不写手册、不同步网络、多人协作;无 REST API;头像仅只读拉取 GitHub 公开 URL。
+- 三栏 Wiki 界面（侧栏 | 列表 | 详情），**列表/网格双模式**可切换（网格卡片带预览图）。
+- 侧栏：全部 / 星标 / 待整理 / 待确认（agent 建议）+ 真实磁盘目录树 + 高频标签。
+- 搜索：多词 AND · 字段加权（标题 100 / 标签 60 / 链接 40 / 描述 30 / 正文 10）。
+- 详情：markdown 正文经 cmark-gfm → WKWebView 渲染（GitHub 同款还原度）；标题/描述/标签/笔记/正文可编辑（400ms 防抖落盘）；状态四段（想试/已装/在用/放弃）。
+- 删除一律进系统废纸篓（可恢复）。
+
+### MCP / agent 整理
+
+- `Curator --mcp` 进程作为 stdio 转发端，把 JSON-RPC 转给运行中的应用（与界面共用同一 WikiLibrary 实例——agent 归位对 UI 即刻可见）。
+- 10 个工具：`search` / `tree` / `list_inbox` / `get` / `create` / `update` / `move` / `propose_move` / `about` / `delete`。
+- 整理手册（`about` 工具返回）：先 `list_inbox` → `get` 读全文 → 高置信 `move`、拿不准 `propose_move` → 人拍板。
+- 待确认清单落 `~/Library/Application Support/Curator/pending-moves.jsonl`（应用与 MCP 转发进程共见）。
+
+### 站点元数据与图片
+
+- 收录时抓 og:title / og:site_name / og:description / favicon（favicon 落本地缓存）。
+- 网格卡片图源优先级：本地图片 > frontmatter `cover`（agent 可写）> 页面 og:image（PreviewImageResolver 后台解析 + 7 天负缓存 + 并发封顶 4）；图片下载/缩图/缓存交 Kingfisher。
+
+## 业务规则要点（代码在案）
+
+- 同一 URL 重复收录不建新条目（URLNormalizer 归并协议/www/尾斜杠/.git/大小写后 SHA256 前 4 字节 = 8 位 hex id）。
+- 404/410 的链接**拒收**（不落「域名壳」条目）；元数据抓取失败则降级收录（标注 degraded）。
+- 资料库**只经应用修改**（2026-11-14 用户裁决）：界面/MCP/扩展都走应用内 WikiLibrary，应用不监听外部文件变更。
+- 通道只绑 127.0.0.1（内核层排除对外网卡）；`/mcp` 只认主 token（扩展配对码不能借道改删资料库）。
+- 密度可配（紧凑/常规）、滚动条永远留位、样式值单一来源于 Design.swift——设计治理规则写入代码注释与 DESIGN.md。
+
+## 非 UI 消费面
+
+- `--curator-dump-stats --curator-autoquit`：发布后冒烟自检。
+- `--curator-export-wiki [--curator-wiki-root=]`：旧 SwiftData 库一次性导出到文件树（迁移收尾工具，非常驻功能）。
+
+> 组件清单见 component-inventory.md；接口签名见 api-documentation.md；技术栈版本见 technology-stack.md。

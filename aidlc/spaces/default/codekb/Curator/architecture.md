@@ -1,132 +1,214 @@
 # Architecture — Curator
 
+> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫）
+
 ## Architecture Analysis
 
 ### System Overview
 
-单进程 macOS SwiftUI 桌面应用,三层单向数据流:
+Curator 是**单进程 macOS 应用 + 两个卫星进程**的本地优先（local-first）系统：
 
-- **解析/领域层(纯函数)**:`DailyReportParser`(md → `ProjectEntry`)、`URLNormalizer`(URL → 规范 key)、`LibraryBuilder`(entries → `Project`)、`LibraryQuery`(分区/搜索/排序)——全部无状态、无 IO、可单测
-- **存储层**:`LibraryStore`(@Observable,三本手册的只读内存镜像,全量重扫)、`UserStateStore`(@Observable + SwiftData,用户主观状态)、`DirectoryWatcher`(VFS 监听)
-- **UI 层**:`CuratorApp`(组合根,environment 注入三个 store/model)→ `MainSplitView` → 侧栏/画廊/收件箱列表/详情浮层
+- **主应用进程**（`Curator.app`）：持有全部状态——`WikiLibrary`（内存投影 + 版本计数）、`CaptureServer`（回环 HTTP 通道，随应用启动、退出即失效）、`WikiMCPServer`（挂在 `/mcp` 端点上，与界面共用同一 library 实例）。
+- **MCP 转发进程**（`Curator --mcp`，由 agent 的 MCP 客户端按 stdio 拉起）：**零业务**。读 channel.json 找到运行中的应用，逐行 JSON-RPC 原样 `POST /mcp`；应用未运行时由本地「不可用」实例应答握手（如实报「Curator 未运行」，绝不自己读写文件）。
+- **ShareExtension 进程**（沙盒 appex）：现读 App Group 容器里的 channel.json，单次 `POST /capture`（5s 超时，不重试）。
+- **浏览器扩展**（独立 MV3，非本仓库构建产物运行时）：配对码 `host:port:token`，`POST /capture`（2s 客户端窗口）+ `GET /health` 探测。
 
-md 文件(事实来源)与 SwiftData(用户状态)两条数据通道在视图层汇合:视图同时读 `LibraryStore.projects` 与 `UserStateStore` 渲染。
+数据事实来源是**磁盘上的 markdown 文件树**（默认 `~/Curator/`，布局 `{_inbox, images, <主题>/...}`）；一切写路径收口在 `FileStore`（同卷 tmp+rename 原子写；删除 = 废纸篓）。
 
 ### Architectural Style
 
-单体(Monolithic)桌面应用,特征为:
+**单体应用 + 本地回环服务面（monolith with local loopback API）**，证据：
 
-- 单 target `Curator` + 测试 target,无子模块/包划分
-- MVVM 变体:@Observable store(状态)+ 纯函数查询层 + 声明式视图;无 Combine/回调绑定
-- 「只读镜像 + 全量重扫」而非增量同步(`LibraryStore.scan()` 注释明示此为有意取舍:毫秒级、免增量复杂度)
+- 唯一可执行 + 内嵌 appex（project.yml `Curator → ShareExtension` target 依赖）。
+- 进程间通信全部走 `127.0.0.1` HTTP（`NWListener` 强制 `requiredLocalEndpoint` 回环）+ 两个共享文件（channel.json / pair.json，均 0600 原子写）。
+- 无云端、无后台守护、无远端 CI——发布是本地脚本（build.sh：门禁 → archive → 手签 → DMG → /Applications）。
+
+并发模型：Swift 6 严格并发，`SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor` + Approachable Concurrency；纯函数/纯 IO 层显式 `nonisolated`（FileStore、FrontmatterCodec、WikiQuery、MultipartParser 等）；网络引擎状态封闭在自有串行队列（`@unchecked Sendable` 的唯一理由）。
 
 ### Component Relationships
 
 ```mermaid
-flowchart LR
-    MD["三本手册日报 md(事实来源)"] --> WS["DirectoryWatcher ×3(VFS)"]
-    WS -->|防抖 600ms| LS["LibraryStore(只读镜像)"]
-    LS --> PR["DailyReportParser"] --> EN["ProjectEntry"]
-    EN --> LB["LibraryBuilder(+URLNormalizer key)"] --> PJ["Project"]
-    PJ --> LS
-    SD[("SwiftData: ProjectState")] --> US["UserStateStore"]
-    subgraph UI["SwiftUI 视图层"]
-        CA["CuratorApp(组合根)"] --> MS["MainSplitView"]
-        MS --> SB["SidebarView"] & GV["GalleryView"] & PLV["ProjectListView"] & PD["ProjectDetailView"] & SV["SettingsView"]
+flowchart TB
+    subgraph entries["收录入口（四条，同一条编排）"]
+        HOTKEY["⌘⇧C 全局热键<br/>GlobalHotkeyCenter"]
+        PANEL["QuickCapturePanel<br/>玻璃面板"]
+        DROP["拖拽 WikiDropSupport"]
+        SHARE["ShareExtension 进程<br/>(沙盒 appex)"]
+        EXT["浏览器扩展 MV3<br/>extension/"]
+        AGENT["MCP 客户端<br/>(ZCode 等)"]
     end
-    CA -->|environment| LS & US & AM["AppModel"]
-    LS & US --> UI
-    AM -->|selectedKey/section| UI
-    UI -->|写| US
+
+    subgraph loopback["回环通道 127.0.0.1:随机端口"]
+        CS["CaptureServer<br/>(编排层, MainActor)"]
+        ENG["CaptureServerEngine + Connection<br/>(NWListener, 串行队列状态机)"]
+        MP["MultipartParser<br/>(流式, 10MB/1MB 上限)"]
+    end
+
+    subgraph mcp["MCP 面"]
+        FWD["WikiMCPForwarder<br/>Curator --mcp"]
+        SRV["WikiMCPServer<br/>(JSON-RPC 双代际)"]
+        TOOLS["WikiMCPTools<br/>10 个工具"]
+    end
+
+    subgraph core["领域核心（MainActor）"]
+        CAP["WikiCaptureService<br/>收录编排"]
+        LIB["WikiLibrary<br/>@Observable 运行时"]
+        FS["FileStore<br/>原子写/废纸篓"]
+        PPS["PendingProposalStore<br/>pending-moves.jsonl"]
+    end
+
+    subgraph outbound["出网点（各一个）"]
+        MF["MetadataFetcher<br/>GET-only/字节封顶"]
+        PIR["PreviewImageResolver<br/>(actor, og:image)"]
+    end
+
+    subgraph ui["SwiftUI 界面"]
+        SCENE["WikiSceneView<br/>列表/网格双模式"]
+    end
+
+    subgraph disk["磁盘"]
+        TREE[("~/Curator 文件树<br/>md + images/" )]
+        CHDIR[("channel.json / pair.json<br/>App Support + App Group 镜像")]
+        CACHE[("Caches: logos/<br/>preview-urls/")]
+    end
+
+    HOTKEY --> PANEL --> CAP
+    SCENE --> PANEL
+    DROP --> CAP
+    SHARE -->|POST /capture + 主token| ENG
+    EXT -->|POST /capture + 配对码| ENG
+    AGENT -->|stdio| FWD -->|POST /mcp + 主token| ENG
+    ENG --> MP --> CS --> CAP
+    ENG -->|/mcp| SRV --> TOOLS
+    TOOLS --> CAP
+    TOOLS --> LIB
+    CAP --> MF
+    CAP --> LIB --> FS --> TREE
+    LIB --> PPS
+    SRV --- CHDIR
+    CS --- CHDIR
+    SCENE --> LIB
+    SCENE --> PIR --> CACHE
+    MF --> CACHE
 ```
 
-文字版:md 文件 → DirectoryWatcher(变化时)→ LibraryStore.scan → DailyReportParser → ProjectEntry → LibraryBuilder(用 URLNormalizer 归一 key)→ Project 数组回到 LibraryStore;CuratorApp 把 LibraryStore / UserStateStore / AppModel 注入 environment,视图层读三者渲染,写操作只落在 UserStateStore。
+文本回退：四类入口（热键面板/拖拽/分享扩展/浏览器扩展/MCP 客户端）汇入回环通道或直接调用 WikiCaptureService；WikiLibrary 经 FileStore 读写 `~/Curator` 文件树；channel.json/pair.json 是扩展与转发进程找应用的唯一凭据；MetadataFetcher 与 PreviewImageResolver 是仅有的两个出网模块。
 
 ### Data Flow
 
-1. 启动:首帧后延迟 150ms(规避 AppKit NSTableView 重入断言)→ `scan()` + `startWatching()`
-2. 变更:任一手册目录写入事件 → 600ms 防抖 → 全量重扫 → `@Observable` 推动全 UI 刷新
-3. 读路径:视图每次求值调 `LibraryQuery.projects(section/search/tag/sort)` 纯函数过滤;`Project.searchText` 在构建时一次性预计算(搜索是每按键路径)
-4. 写路径:只有 `UserStateStore`(状态/收藏/笔记/已阅)→ SwiftData;`Project.key` = 所有归并 key 的字典序最小值,保证状态挂载与扫描顺序无关
+**写入（唯一同径）**：任意入口 → `WikiCaptureService.submit(CapturePayload)` → `CaptureTypeInference`（类型）→ `WikiID.derive(canonicalKey)`（判重，命中即返回 existing）→ `MetadataFetcher.fetch`（url 时：og 元数据 + favicon + GitHub README，失败降级/404 拒收）→ `WikiLibrary.create` → `FileStore.create`（`_inbox/<slug>-<id>.md` 原子写）→ 内存就地插入 + version+1 → SwiftUI 经 @Observable 即刻刷新。
+
+**读取**：启动首帧后 `WikiLibrary.refresh()` 全量扫描一次（DirectoryFingerprint stat 指纹去重解析）；此后内存即事实（用户裁决：不轮询不监听）。`filtered`/`tree`/`topTags` 按 version 记忆化。
+
+**agent 归位**：MCP `move` → `WikiLibrary.move` → `FileStore.move`（含建目录）；`propose_move` → `PendingProposalStore.add`（JSONL 原子替换）→ 侧栏「待确认」→ 人采纳 = 真 move。
 
 ### Key Design Decisions
 
-- **两条独立数据通道**:md 重扫永不触碰用户状态;项目消失后状态保留,同 URL 再收录即"复活"
-- **收件箱"邮件契约"**:选中即已阅(`AppModel.view` → `markTriaged`),状态标记是可选第二步;收件箱浏览期成员 = 进入时快照(已读行不消失,防点击行跳变,回归测试钉死)
-- **纯函数查询层**:分区/搜索/排序集中在 `LibraryQuery`,store 只存原始数组——所有列表逻辑可脱离 UI 单测
-- **跨源归并 key**:主链接 key + GitHub 别名 key(PH 条目的 `githubURL` 也参与),`keys.min()` 作规范 id
-- **解析容错优先**:两遍式解析 + 详情段字段覆盖表格 + 旧格式回填(「仓库」字段取 URL),fixtures 锁住三源格式行为
+1. **文件树即数据库**（替代 SwiftData 旧架构）：md+frontmatter 为事实，FrontmatterCodec 只支持 YAML 子集但**未知键原样保留回写**（agent 加的键不丢）；id 从 canonicalKey 恒定推导（SHA256 前 4 字节），move 不断链。
+2. **MCP 与界面同一写入路径**：`WikiMCPServer` 挂在应用进程内、共用 `WikiLibrary` 实例；`Curator --mcp` 只转发——「agent 归位即刻对 UI 可见，无需任何文件监听」。
+3. **安全边界=模块边界**：`MetadataFetcher`/`PreviewPageFetcher` 是唯二出网点（GET-only、两层超时、字节封顶、重定向封顶、无 DOM 解析）；CaptureServer 引擎层恒定时间 token 比对 + 401 同构响应；`/mcp` 只认主 token（配对码权限止于收录）；扩展 host_permissions 仅回环。
+4. **降级不阻断**：通道 degraded（目录写不进/端口耗尽）不拦主应用（NFR5.2）；favicon/README/预览图失败均独立降级留痕（Pulse 本地日志）。
+5. **性能三招**：DirectoryFingerprint（无变化整跳 761 文件解析）、WKWebView 复用池（maxIdle=2 + 预热，省 30-90ms web 进程启动）、系统 List/LazyVGrid + `.equatable()` 卡片（点选只重算新旧两张）。
+6. **Xcode 27 签名绕行**：`CODE_SIGNING_ALLOWED=NO` 编译（App Group entitlement 索要 profile 会挡构建），build.sh ③ 用自签身份 octok-dev 手签 .appex 与主 app。
 
 ### Improvement Opportunities
 
-- `scan()` 移出主线程(当前同步全量解析,规模增长后卡顿)
-- GalleryView 每次 render 重复计算 `projects` 两次(body 内未缓存)
-- 卡片/行的 `scoreView` 重复实现可上提共享
-- `try? context.save()` 静默吞错,应至少记日志
-- 无 CI/lint/覆盖率,质量门禁完全依赖本地
+- 旧 SwiftData 层（Stores/Models/LibraryItem/Parsing/Migration ~3.2k 行）与死代码 AppModel.swift 在仓无消费（除一次性导出），可整体退役收缩源码面（见 code-quality-assessment.md）。
+- WikiSceneView 头注释仍述「2s 轮询」——文档与 2026-11-14「不轮询」裁决矛盾，应更正以免误导后续开发。
+- `URLNormalizer.key` 与 `URLFixup.httpsURL` 语义相邻但分居两处；`sanitizeProposedDir`（MCP）与 `WikiSlug.sanitizedDirectory`（FileStore）是两份同语义实现（已知注释在案）。
+- 回环 HTTP 为手写帧（Content-Length-only、无 chunked/keep-alive），扩展面若要长连接/流式需评估。
 
 ## Interaction Diagrams
 
-### 1. 启动扫描(报告文件 → 解析 → 资料库)
+### 收录链路（三入口 → 通道/编排 → 落盘）
 
 ```mermaid
 sequenceDiagram
-    participant App as CuratorApp.task
-    participant LS as LibraryStore
-    participant P as DailyReportParser
-    participant B as LibraryBuilder
-    App->>LS: 延迟 150ms 后 scan()
-    loop 每个 Source(三本手册)
-        LS->>LS: 列目录,筛选 \d{4}-\d{2}-\d{2}.md
-        LS->>P: parse(markdown, fileName, source)
-        P-->>LS: [ProjectEntry](表格遍+详情段遍,BuilderIndex 同 URL 合并)
+    participant U as 用户/Agent
+    participant EX as 浏览器扩展/分享扩展
+    participant ENG as CaptureServerEngine(回环)
+    participant CS as CaptureServer(编排)
+    participant CAP as WikiCaptureService
+    participant MF as MetadataFetcher(出网)
+    participant LIB as WikiLibrary
+    participant FS as FileStore
+
+    alt 入口 A：应用内（热键⌘⇧C / 拖拽）
+        U->>CAP: QuickCapturePanel / WikiDropSupport<br/>submit(CapturePayload)
+    else 入口 B：浏览器扩展 / 分享菜单
+        EX->>ENG: POST /capture (multipart, X-Curator-Token)
+        ENG->>ENG: 恒定时间 token 比对(主token/配对码)
+        ENG->>MP: 流式喂体 MultipartParser(10MB/1MB 上限)
+        MP->>CS: finish() → CaptureMultipart
+        CS->>CS: 5s 硬预算竞速
+        CS->>CAP: submit(payload + body/title/favicon)
+    else 入口 C：MCP create
+        U->>SRV: tools/call create (经 --mcp 转发 POST /mcp)
+        SRV->>CAP: submit(payload, source=.manual)
     end
-    LS->>B: buildProjects(entries)
-    B-->>LS: [Project](主链接 key + GitHub 别名 key 归并)
-    LS->>LS: 发布 projects/@Observable 刷新 UI
-    App->>LS: startWatching()(3× DirectoryWatcher)
+    CAP->>CAP: CaptureTypeInference.infer<br/>(视频域名表含 bilibili/b23.tv)
+    CAP->>CAP: WikiID.derive(canonicalKey) 判重
+    alt 已在库
+        CAP-->>U: .existing(item)
+    else 新条目(source=.url)
+        CAP->>MF: fetch(url) GET-only·8s/15s·字节封顶
+        alt GitHub 仓库
+            MF->>MF: API 三连(repo元数据+README+favicon)
+        else 通用页面
+            MF->>MF: head 区声明级提取 og:*
+        end
+        MF-->>CAP: title/site/description/favicon(失败降级,404/410拒收)
+        CAP->>LIB: create(item)
+        LIB->>FS: 原子写 _inbox/<slug>-<id>.md
+        LIB-->>U: .created(item, degraded) · @Observable 即刻刷新 UI
+    end
 ```
 
-文字版:启动后延迟 150ms 调 `LibraryStore.scan()`,依次读三本手册目录下匹配日期命名的 md,每个文件交给 `DailyReportParser.parse`(第一遍速览表、第二遍详情段,同 URL 在 `BuilderIndex` 内合并),全部条目交 `LibraryBuilder.buildProjects` 归并成 `Project` 数组发布;随后 `startWatching()` 挂三个 `DirectoryWatcher`。
+文本回退：三个入口（应用内面板/拖拽、扩展 HTTP、MCP create）最终都到 `WikiCaptureService.submit`；HTTP 通道多两层（token 鉴权、multipart 流式解析、5s 预算）；MCP 路径上 `/mcp` 端点只认主 token，且由 `Curator --mcp` 转发进程把 stdio 行转成 POST。
 
-### 2. 画廊浏览与用户状态叠加(资料库 → 画廊 → overlay)
+### 网格渲染链路（卡片图源解析 + Kingfisher）
+
+```mermaid
+flowchart TD
+    CARD["WikiGridCard(item)"] --> PS["PreviewSource.forItem<br/>优先级: 本地image > cover > 页面page"]
+    CARD --> LPI["LinkPreviewImage"]
+    LPI --> MEMO{"PreviewURLMemo<br/>(内存, 页面→图址)"}
+    MEMO -->|命中| KF["KFImage(Kingfisher)<br/>下载·Downsampling缩图·内存+磁盘缓存"]
+    MEMO -->|未命中且源=page| RES["PreviewImageResolver (actor)<br/>并发≤4 · 同页合并 in-flight"]
+    RES --> DISK{"磁盘记录<br/>Caches/Curator/preview-urls/&lt;sha256&gt;"}
+    DISK -->|有图址/7天内负缓存| KF
+    DISK -->|unknown| FETCH["PreviewPageFetcher<br/>GET-only·8s/15s·4MB封顶·离主线程"]
+    FETCH --> HEAD["HeadMetadataParser.previewImageURL<br/>og:image:secure_url → og:image → twitter:image"]
+    HEAD --> WRITE["写回磁盘记录(空文件=负缓存7天)"]
+    WRITE --> KF
+    KF -->|成功| IMG["卡片预览图(淡入)"]
+    KF -->|失败| LOGO["SiteLogoView 兜底<br/>LogoStore favicon 缓存 → 字母芯片"]
+    LOGO --> CACHE2["~/Library/Caches/Curator/logos/<br/>魔数嗅探·同域仅尝试一次"]
+```
+
+文本回退：卡片先按 `image`（本地）→ `cover`（frontmatter，agent 可写）→ `page`（og:image 现解析）选源；页面类图源经 PreviewImageResolver（actor，磁盘正/负缓存 + 并发闸门）拿到图片地址后交 Kingfisher 下载缓存；任一环节失败回落站点图标，再失败落字母芯片——联网不是硬依赖。
+
+### MCP 转发时序（agent ↔ 应用）
 
 ```mermaid
 sequenceDiagram
-    participant U as 用户
-    participant GV as GalleryView
-    participant Q as LibraryQuery
-    participant LS as LibraryStore
-    participant US as UserStateStore
-    participant PD as ProjectDetailView
-    U->>GV: 点击卡片
-    GV->>US: model.view(key, states)
-    US->>US: markTriaged(key)→SwiftData 保存
-    GV->>PD: 抽屉浮层展示(480pt 右缘)
-    PD->>LS: project(selectedKey)
-    PD->>US: status/favorite/note 读取渲染
-    U->>PD: 改状态(分段控件)/ 收藏 / 笔记
-    PD->>US: setStatus / toggleFavorite / setNote(500ms 防抖)
-    US-->>GV: @Observable 变更,卡片圆点/星标即时更新
+    participant A as MCP 客户端(ZCode)
+    participant F as Curator --mcp(转发进程)
+    participant E as CaptureServerEngine
+    participant S as WikiMCPServer(应用内)
+    participant L as WikiLibrary
+
+    A->>F: initialize (stdio, 每行一条 JSON-RPC)
+    F->>F: 读 channel.json(端口+token+pid)·pid 存活探测
+    F->>E: POST /mcp (X-Curator-Token=主token, 120s 上限)
+    E->>S: handleLine (MainActor)
+    S-->>F: 200 JSON (双代际协议握手)
+    A->>F: tools/call list_inbox / get / move / propose_move
+    F->>S: 同上转发
+    S->>L: 与界面同径读写(就地更新内存)
+    S-->>F: 结果(markdown 文本)
+    F-->>A: content text (stdio 回写)
+    Note over F,S: 应用未运行 → 转发进程本地「不可用」实例应答:<br/>握手照常、工具调用如实报「Curator 未运行」
 ```
 
-文字版:视图同时读 `LibraryStore`(项目事实)与 `UserStateStore`(主观状态)渲染;用户在画廊点卡片 → `AppModel.view` 选中并标记已阅 → 右缘抽屉 `ProjectDetailView` 打开;状态/收藏/笔记写入 `UserStateStore`(SwiftData 持久化),`@Observable` 立即回推卡片圆点、星标与列表过滤结果。
-
-### 3. 收件箱审阅(⌘1-3 打标 → 自动跳下一条)
-
-```mermaid
-sequenceDiagram
-    participant U as 用户
-    participant PLV as ProjectListView(收件箱)
-    participant AM as AppModel
-    participant US as UserStateStore
-    participant Q as LibraryQuery
-    Note over PLV: 进入收件箱时对未阅成员做快照(inboxSnapshot)
-    U->>PLV: 选中行(点开即已阅,行留在快照里)
-    U->>AM: ⌘1/⌘2/⌘3
-    AM->>US: setStatus(想试/已装/放弃, for key)
-    AM->>Q: projects(section: .inbox, ...)取剩余
-    AM-->>PLV: selectedKey = 剩余第一条(自动跳下一条)
-```
-
-文字版:进入收件箱时 `ProjectListView` 对当时的未阅成员做快照(`LibraryQuery.projects(.inbox).map(\.key)`);浏览期选中行即经 `AppModel.view` 标记已阅但行不消失;按 ⌘1-3 触发 `AppModel.triage` → `UserStateStore.setStatus` 写库,再重查收件箱剩余项,把选中移到下一条;离开再进入才重算成员。
+文本回退：`Curator --mcp` 进程不含业务，逐行转发给运行中应用的 `/mcp`；结果原样回写 stdio；应用不在时握手仍成立但工具调用报不可用。

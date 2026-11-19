@@ -1,0 +1,13 @@
+{
+  "stage": "functional-design",
+  "unit": "u2-video-presentation",
+  "upstream_ids": ["US5.1", "US5.2", "FR5.1", "FR5.2", "FR5.3", "NFR5"],
+  "coverage": [
+    { "id": "US5.1", "status": "OK", "target": "W1, DurationBadge, PR5.1/PR5.2" },
+    { "id": "US5.2", "status": "OK", "target": "W2, MetaSegment/metaSegments, PR5.4" },
+    { "id": "FR5.1", "status": "OK", "target": "PR5.1, DurationBadge.shouldShow(含 0 秒保护)" },
+    { "id": "FR5.2", "status": "OK", "target": "W2(MetaSegment 段模型,列表/浮层同实现)" },
+    { "id": "FR5.3", "status": "OK", "target": "PR5.3, durationBadge*+durationBadgeForeground+metaMono token" },
+    { "id": "NFR5", "status": "OK", "target": "PR5.2(装饰性+文字冗余)" }
+  ]
+}

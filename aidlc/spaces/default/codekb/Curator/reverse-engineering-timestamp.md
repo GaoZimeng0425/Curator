@@ -2,41 +2,66 @@
 
 ## Run Record
 
-- Date: 2026-10-26
-- Commit: 4cd7d738018486f8769652609183119452c9ba27
+- Date: 2026-11-18
+- Commit: d61cc06573b0844b6c6662d94bfb4eae9a2d2495
 
-首次全量扫描(Standard 深度):16 个 Swift 源文件、20 个测试用例、5 个 fixtures 逐行读完;构建配置(project.yml 及生成物)与 DESIGN.md 一并核对。扫描明细见同 intent 的 `inception/reverse-engineering/developer-scan.md`。
+（全量重扫：既有 CodeKB 的 SwiftData/LibraryStore 旧架构描述已废弃，本次 9 件产物整体替换。扫描覆盖面、跳过项与交接结论见 `inception/reverse-engineering/developer-scan.md`。）
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
 kind: full
-intent: unified-library
-fingerprint: b8f1e70c48c1ee96a5c533430ac325d6388b3209
+intent: 261118-bilibili-capture
+fingerprint: 81c95c5e929ca72dfb77c562a0d454c250dd395d
 analyzed:
   paths:
     - ./
   components:
-    - "CuratorApp(App 入口与组合根)"
-    - "AppModel(UI 状态机)"
-    - "LibraryQuery(查询层)"
-    - "LibraryStore(资料库镜像)"
-    - "UserStateStore(用户状态库)"
-    - "DirectoryWatcher(目录监听)"
-    - "DailyReportParser(日报解析器)"
-    - "Domain Models(领域模型)"
-    - "MainSplitView(主分栏)"
-    - "SidebarView(侧栏)"
-    - "GalleryView(画廊)"
-    - "ProjectListView(收件箱列表)"
-    - "ProjectDetailView(详情浮层)"
-    - "ProjectCard / ProjectRow(卡片与行)"
-    - "Shared Components(共享组件)"
-    - "SettingsView(设置)"
-    - "Design Tokens(主题令牌)"
+    - CuratorApp（组合根与菜单/启动参数）
+    - MainWindowPresenter
+    - WikiLibrary
+    - FileStore
+    - FrontmatterCodec
+    - WikiItem（值模型与 WikiID/WikiSlug）
+    - WikiQuery
+    - WikiTree
+    - WikiCaptureService
+    - MetadataFetcher
+    - CaptureTypeInference
+    - CapturePayload（C2 契约形状）
+    - URLFixup / URLNormalizer
+    - CaptureServer
+    - CaptureServerEngine / Connection
+    - MultipartParser
+    - ChannelDirectoryStore / PairTokenStore
+    - WikiMCPServer
+    - WikiMCPTools / WikiMCPToolDefinitions
+    - WikiMCPForwarder
+    - AgentManual / AgentHints
+    - PendingProposalStore
+    - QuickCaptureCenter / QuickCapturePanel / WikiQuickCaptureView
+    - GlobalHotkeyCenter
+    - WikiSceneView（场景与键盘层）
+    - WikiListView
+    - WikiGridView / WikiGridCard
+    - WikiDetailView
+    - MarkdownHTML / MarkdownBodyView（WKWebView 渲染层）
+    - WikiSidebarView / PendingConfirmSheet
+    - SiteLogoView / LogoStore
+    - PreviewImageResolver / PreviewPageFetcher
+    - Design（设计令牌）
+    - SettingsView / SettingsPanes
+    - ShareExtension（ShareViewController / ShareSubmission / ShareFailureReason）
+    - 浏览器扩展 extension/（WXT MV3）
+    - 旧架构遗留层（SwiftData/迁移/日报解析）
 shallow:
   paths:
-    - Curator.xcodeproj/project.pbxproj
-    - Curator.xcodeproj/xcshareddata/xcschemes/Curator.xcscheme
+    - Curator/Theme/Design.swift 中段数值令牌逐项
+    - Curator/Views/Wiki/WikiListView.swift 400 行以后纯布局段
+    - Curator/Views/Wiki/WikiDetailView.swift 400 行以后纯布局段
+    - Curator/Parsing/DailyReportParser.swift 正则实现细节
+    - extension/entrypoints/popup/main.ts
+    - extension/entrypoints/options/main.ts
+    - design/
 ```

@@ -1,45 +1,59 @@
 # Code Quality Assessment — Curator
 
-## 测试覆盖状态
+> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫）
 
-- **框架**:XCTest;20 个用例、5 个套件,全部 `@MainActor`,经 `UserStateStore(inMemory: true)` 隔离存储(无磁盘副作用)
-- **覆盖面(按层)**:
-  - URLNormalizer:1 用例(协议/www/.git/尾斜杠/大小写)— 完整
-  - DailyReportParser:6 用例,三源格式 + 旧 macOS 格式 + 边界样例(全角冒号、尾斜杠合并、标签覆盖、`—` 空定价)+ star 解析 — 对格式容错行为锁得很实
-  - LibraryBuilder:3 用例(跨源 URL 合并、GitHub 别名合并、不相关不合并)
-  - LibraryQuery:6 用例(收件箱成员语义、分区过滤、搜索含笔记、标签频次、排序、收件箱浏览快照回归)
-  - UserStateStore/AppModel:4 用例(状态生命周期、收藏笔记、点开即阅、标为未读 no-op)
-- **缺口**:UI 层(Views/)零测试;`LibraryStore.scan()` 的目录遍历/权限拒绝路径未测(依赖真实文件系统);无 UI 测试/XCUITest
-- **fixtures 策略**:真实日报节选作 bundle 资源(`CuratorTests/Fixtures/*.md`),测试随格式漂移失败——良好的契约测试实践
-- **覆盖率配置**:absent(未开 xccov/覆盖率门禁,具体百分比未知)
+## 测试覆盖形态
 
-## Lint / 格式化
+- **Swift 单测**（CuratorTests/，30 文件 / **251 个 test 函数**，XCTest，TEST_HOST=主应用）：按套件分布——MigrationRunner 21、WikiMCPServer 20、CuratorTests.swift（URLNormalizer/DailyReportParser/AppModel 等）19、CaptureServer 19、FrontmatterCodec 17、ShareSubmission 15、MetadataFetcher 15、FileStore 9、MarkdownHTML 9、ImageStore 9、MultipartParser 8、LibraryCoreStore 8、LogoStore 7、其余（Query 打分/时间分节/PreviewImageResolver/PreviewImageParser/ChannelDirectory/Pairing/Hotkey/URLFixup/QuickCapture/DesignDensity/MCPForwarder/LibraryCorePort/CapturePort/WritePath/WikiExport）2–6。
+- **形态特征**：纯函数/协议注桩为主（MetadataFetching、Submitter、directoryReader、fetchImpl 等接缝密布）；临时目录注入替代真实容器（沿 u3 惯例）；fixture 驱动（Fixtures/ 5 个真实格式日报 md）；MCP 测试直接调 handleLine 断言 JSON-RPC 文本。
+- **UI 测试**（CuratorUITests/，2 文件 6 用例）：可访问性 lite 走查（performAccessibilityAudit 在 macOS XCTest 缺失，降级为标签/命中区检查——偏差说明写在文件头）+ ZZProbe。
+- **扩展测试**（extension/tests/，5 文件 **49 用例**，Vitest + jsdom）：captureClient 12、pairing 12、popupState 11、extractor 7、typeInference 7（含回环目的地 pinning 测试）。
+- **覆盖率**：build.sh 门 A 开 `-enableCodeCoverage YES`（xcresult 留档）、vitest coverage-v8；无最低阈值门。
+- **测试纪律（AGENTS.md 2026-11-12 用户指令）**：用户不明确说跑，就不跑任何测试（单测与 e2e/UI 皆然）——验证口径为 `xcodegen generate` + `xcodebuild build` 编译通过，UI 由用户眼验。背景：未签名 Debug 测试宿主触发「文稿」授权弹窗 + 历史环境红绿噪音。
 
-- 无 SwiftLint / SwiftFormat 配置(仓库内无任何 lint 文件);风格靠人工维持(实测一致性较好:命名、注释密度、结构分区)
+## Lint / Format 配置
+
+- **SwiftFormat**（.swiftformat）：swiftversion 6.0、indent 4、stripunusedargs closure-only、排除 .dd/aidlc/.git/Curator.xcodeproj。
+- **SwiftLint**（.swiftlint.yml）：included 白名单三目录（含共源 ShareExtension，lint 不豁免）；`trailing_comma` 整条关闭（规则内联 disabled 写法无效，注释在案）；`force_try` 降 warning；`identifier_name` min_length 1（存量单字符闭包参数）；`line_length` 160/280。
+- **extension**：eslint 9 flat config + prettier（.prettierrc/.prettierignore），`npx prettier --check .` 进门 C。
+- 校准哲学（配置注释原文）：「样式规则迁就 v0.1 存量风格，不为 lint 重写既有代码；缩进与格式交给 SwiftFormat，避免两工具打架」。
 
 ## CI/CD
 
-- 无任何流水线(无 .github/workflows 等);验证完全依赖本地 `xcodebuild test -scheme Curator`。启动自检参数 `--curator-dump-stats`/`--curator-autoquit` 提供了一个轻量冒烟通道
+- **无远端 CI**。build.sh 本地双栈门（门 C swiftformat+prettier / 门 D swiftlint+eslint / 门 A xcodebuild test / 门 A′ wxt+tsc build / 门 A″ vitest+coverage）→ Release archive（无签名）→ codesign octok-dev（.appex→app）→ DMG keep-last 轮换 → /Applications recreate（跳过 `--mcp` 转发进程不误杀）→ 冒烟自检（dump-stats/autoquit 退出码 0）→ 重启正式实例。
+- 版本取值：版本=最后 git tag（回退 0.1.0）、build=commit 数（environment-inventory V8 约束）。
+- `--skip-gates` 旁路存在但注释限定「仅限冒烟/调试用，正式发布禁止」。
 
 ## 文档质量
 
-- 无 README;`DESIGN.md`(中文,v4「画廊主场」)是 UI/交互的需求侧规范,与 Theme/Design.swift 令牌一一对应
-- 源内中文文档注释密度高、质量好:不只写"是什么",大量记录"为什么"与实测坑(如 CuratorApp.swift:18-20 启动 150ms 延迟的 AppKit 重入断言、AppModel.swift:105-108 收件箱快照语义、SidebarView badge 吞点击、定价字段不互相覆盖)
-- 无架构文档(本 CodeKB 即首次系统化)
+- README 无（单人项目选择），但有：AGENTS.md（工作规则+测试纪律）、DESIGN.md（设计规范 v6 + 持续有效硬规则如「滚动条永远留位」）、AGENT-FLOW-SKELETON.md（五门开发流程）、design/ 全程设计档案（线稿/竞品/tokens/需求稿 v6→v7 迭代）。
+- 代码内中文「为什么」注释密度极高且带依据编号（BR/NFR/ADR/fd/AC + 日期/用户裁决），关键并发与安全决策都有档案式注释——**可维护性最好的部分**。
+- 文档漂移一处：WikiSceneView 头注释仍述「2s 轮询 + 窗口激活刷新拉齐」，与 2026-11-14「只读一次盘、不轮询不监听」的用户裁决及实现（全仓无 Timer）矛盾。
 
-## 技术债(Tech Debt)
+## 快评（3 点 scale）
 
-按影响排序;TODO/FIXME/HACK 标记:0 个。
+| 维度 | 评级 | 说明 |
+|---|---|---|
+| 命名清晰 | good | 中文 title + 英文标识符自文档；枚举案例语义明确 |
+| 函数尺寸 | good | 绝大多数 <30 行单职责；最长 WikiListView 814 行但是布局分段 |
+| 错误处理 | good | throws 语义一致、留痕不吞错（Pulse）、错误前缀供 agent 自愈；mark 类按契约不抛错 |
+| 测试在场 | good | 251+49 用例覆盖全部核心路径；无覆盖率阈值 |
+| 重复 | fair | 目录安全化两份实现（WikiSlug.sanitizedDirectory vs WikiMCPTools.sanitizeProposedDir，注释已自知）；String.nonEmpty 私有扩展重复 3 处 |
+| 死代码 | poor | 旧 SwiftData 层 ~3.2k 行 + AppModel.swift 142 行零引用（见下） |
 
-1. **key 稳定性与存量状态耦合(隐性高危)**:用户状态挂在 `URLNormalizer.key` 派生的规范 key 上;改动归一化或 key 推导会让 SwiftData 存量状态失联。无迁移机制
-2. **主线程同步全量解析**:`LibraryStore.scan()` 在 @MainActor 上同步读盘 + 正则解析所有 md(当前"毫秒级"是有意取舍,规模增长即卡顿源)
-3. **`try!` 静态正则 × 5**(ProjectEntry.swift:63;DailyReportParser.swift:101/170/185/223):常量模式现下安全,编辑模式串即启动崩溃
-4. **错误静默**:`UserStateStore.commit` 的 `try? context.save()` 吞保存错误(UserStateStore.swift:105);init 失败 `fatalError`(UserStateStore.swift:44)
-5. **重复代码**:`scoreView` 在 ProjectCard 与 ProjectRow 几乎逐行重复(ProjectCard.swift:86-109 / ProjectRow.swift:71-94)
-6. **render 重复计算**:GalleryView 的 `projects` 计算属性每次 body 求值跑两遍过滤+排序(GalleryView.swift:10-18,被 ForEach 与空态判断各引用一次;ProjectListView.swift:37 已示范 body 内 let 缓存的修法)
-7. **格式耦合无版本**:解析器对三本手册 md 格式的容错靠正则 + fixtures 锁定,格式无版本号,上游改版只能靠测试红灯发现
-8. **杂项**:硬编码默认根路径 `~/Documents/Learn/macos`(单人假设);Components.swift 单文件 7 组件 294 行;中文 UI 字符串直写、无本地化表;UI 无自动化测试标识(仅 .help 提示,无 accessibility identifier 约定)
+## 技术债清单
 
-## 综合评价
+1. **旧 SwiftData 架构遗留层在仓**（Stores/、Models/LibraryItem、Parsing/DailyReportParser、Ports/、Migration/ 共 ~3.2k 行）：现役消费点仅 `--curator-export-wiki` 一次性导出与 ShareExtension 共源类型。误导风险：新贡献者可能以为 ItemStore 是存储层——实际事实来源是 FileStore/文件树。
+2. **AppModel.swift 死代码**（Curator/App/AppModel.swift，142 行 LibrarySection/LibraryQuery/AppModel）：全仓 grep 零引用。
+3. **WikiSceneView 头注释漂移**（「2s 轮询」）：应更正为「只读一次盘，写路径全经应用内」。
+4. **try! ×5**（ProjectEntry.swift:67 + DailyReportParser ×4）：NSRegularExpression 静态字面量，编译期可证合法；swiftlint force_try 已降 warning 的既知存量（.swiftlint.yml 注释在案）。
+5. **swiftlint:disable:next ×3**（optional_data_string_conversion）：lossy UTF-8 解码的既知用法（MetadataFetcher 1 + PreviewImageResolver 2）。
+6. **签名环境债**：CODE_SIGNING_ALLOWED=NO 绕过 Xcode 27 App Group profile 门 + build.sh 手签补回——换正式开发者账号需回拨开关（注释在案，可控）。
+7. **目录安全化双实现**与 **String.nonEmpty 三处私有重复**：小面额，收敛即可。
+8. **手写 HTTP/1.1 帧**（Content-Length-only、无 chunked/keep-alive）：当前契约足够；扩展面若需流式需评估。
 
-小而整洁的个人代码库:分层清晰(纯函数领域/查询层 + 薄 store + 声明式 UI)、注释质量高于平均水平、契约测试锁住了最脆弱的解析与收件箱语义。主要短板是工程配套(无 CI/lint/覆盖率/README)与少量已知性能/重复债,均可在后续 intent 中低成本补齐。
+## 改进机会（优先级）
+
+1. 退役旧 SwiftData 层与 AppModel（保留 WikiExporter 所需最小面或整体移入一次性工具 target）——最大净删量。
+2. 更正 WikiSceneView 头注释；顺手把「轮询」语义从所有注释清掉。
+3. 目录安全化合并到 WikiSlug 单一实现（MCP 侧调用它）。

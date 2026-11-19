@@ -1,0 +1,12 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-video-presentation",
+  "version": 1,
+  "writes": [
+    { "path": "Curator/Theme/Design.swift" },
+    { "path": "Curator/Views/Wiki/DurationBadge.swift" },
+    { "path": "Curator/Views/Wiki/WikiGridCard.swift" },
+    { "path": "Curator/Views/Wiki/WikiDetailView.swift" },
+    { "path": "CuratorTests/VideoPresentationTests.swift" }
+  ]
+}

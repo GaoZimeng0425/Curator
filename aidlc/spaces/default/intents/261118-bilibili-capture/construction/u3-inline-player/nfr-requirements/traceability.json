@@ -1,0 +1,10 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u3-inline-player",
+  "upstream_ids": ["NFR4", "NFR5", "NFR2"],
+  "coverage": [
+    { "id": "NFR4", "status": "OK", "target": "NFR-P1(懒加载/销毁/单实例)+NFR-P3(渲染无额外开销)" },
+    { "id": "NFR5", "status": "OK", "target": "functional-spec PR4.6(键盘可达/44pt 触达/播放键标签)+NFR-S4(状态不只靠颜色:unavailable 有文案)" },
+    { "id": "NFR2", "status": "OK", "target": "functional-spec PR4.4/PR4.5(播放不可用→压暗+外链回退,不阻断其它功能)+NFR-S2(拦截不跳走)" }
+  ]
+}
