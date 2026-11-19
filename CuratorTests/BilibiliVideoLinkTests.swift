@@ -105,8 +105,8 @@ final class BilibiliVideoLinkTests: XCTestCase {
         var item = WikiItem(id: "a1b2c3d4", title: "t", type: .videoLink)
         item.duration = 65
         XCTAssertEqual(item.durationLabel, "01:05", "分钟补零")
-        item.duration = 5999
-        XCTAssertEqual(item.durationLabel, "99:59", "不足一小时始终 mm:ss")
+        item.duration = 3599
+        XCTAssertEqual(item.durationLabel, "59:59", "不足一小时始终 mm:ss（边界 3599；5999 属超一小时，见下例 h:mm:ss 口径）")
     }
 
     func testDurationLabelFormatsHMMSS() {

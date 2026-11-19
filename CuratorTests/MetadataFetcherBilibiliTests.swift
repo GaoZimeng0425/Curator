@@ -40,7 +40,7 @@ import XCTest
         let metadata = try XCTUnwrap(try MetadataFetcher.bilibiliMetadata(fromJSON: fixture()))
         XCTAssertEqual(metadata.title, "【MV】示例标题")
         XCTAssertEqual(metadata.siteName, "bilibili.com", "成功时 site 固定主域（BR2.1）")
-        XCTAssertEqual(metadata.description, "一行 简介 第二行", "空白折叠与 og:description 同口径（FR2.6）")
+        XCTAssertEqual(metadata.description, "一行简介 第二行", "空白折叠与 og:description 同口径（FR2.6；首尾去空、\n+空格折叠为单空格）")
         XCTAssertEqual(metadata.coverURL, "https://i0.hdslb.com/bfs/archive/cover.jpg")
         XCTAssertEqual(metadata.durationSeconds, 630)
         XCTAssertEqual(metadata.ownerName, "某 UP 主")
