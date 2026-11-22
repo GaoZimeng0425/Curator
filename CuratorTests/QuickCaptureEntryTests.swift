@@ -30,10 +30,11 @@ import XCTest
     }
 
     /// 热键入口：剪贴板是链接时不再静默落库，行为恒定 = 开收录面板 + 预填（面板不激活应用）。
+    /// frontmostReader 注入 { nil }：真机前台浏览器依赖授权与环境，进测试只会环境红。
     func testHotkeyTriggerAlwaysOpensPanelWithPrefill() {
         setClipboard("https://example.com/a")
         let quickCapture = QuickCaptureCenter()
-        let trigger = CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture)
+        let trigger = CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture, frontmostReader: { nil })
 
         XCTAssertFalse(quickCapture.isPresented)
         trigger()
@@ -45,10 +46,26 @@ import XCTest
     func testHotkeyTriggerOpensPanelWithoutClipboardLink() {
         setClipboard("只是普通文本，不是链接")
         let quickCapture = QuickCaptureCenter()
-        CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture)()
+        CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture, frontmostReader: { nil })()
 
         XCTAssertTrue(quickCapture.isPresented)
         XCTAssertEqual(quickCapture.seed, "")
+    }
+
+    /// 前台浏览器读到页面：URL+标题预填（热键主路径，reader 注入钉确定性）。
+    func testHotkeyTriggerPrefillsFrontmostBrowserPage() {
+        setClipboard("https://example.com/clip")
+        let quickCapture = QuickCaptureCenter()
+        CuratorApp.makeHotkeyTrigger(quickCapture: quickCapture, frontmostReader: {
+            FrontmostPage(
+                appName: "Dia", bundleID: "company.thebrowser.dia",
+                url: URL(string: "https://example.com/front"), pageTitle: "前台页面标题"
+            )
+        })()
+
+        XCTAssertTrue(quickCapture.isPresented)
+        XCTAssertEqual(quickCapture.seed, "https://example.com/front")
+        XCTAssertEqual(quickCapture.suggestedTitle, "前台页面标题")
     }
 
     /// 裸域名预填补全为绝对 https URL（URLFixup 口径）。

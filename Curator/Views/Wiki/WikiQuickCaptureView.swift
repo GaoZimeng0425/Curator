@@ -10,15 +10,14 @@ import SwiftUI
 // 下面一行次级灰反馈 + 系统强调按钮；不画描边盒、不用等宽小字。
 
 struct WikiQuickCaptureView: View {
-    @Environment(WikiLibrary.self) private var library
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
-    @Environment(MainWindowPresenter.self) private var mainWindowPresenter
+    @Environment(ToastCenter.self) private var toastCenter
 
     @State private var text = ""
     @State private var errorText: String?
     @State private var isSubmitting = false
-    /// 连续收录模式下的就地反馈（非连续模式直接收起面板，不提示）
+    /// 连续收录模式下的就地反馈（非连续模式面板即收，结果走独立 toast）
     @State private var lastCaptured: String?
     @FocusState private var focused: Bool
 
@@ -139,59 +138,73 @@ struct WikiQuickCaptureView: View {
     private func submit(continuous: Bool) {
         let value = trimmed
         guard !value.isEmpty, !isSubmitting else { return }
-        isSubmitting = true
-        errorText = nil
-        Task {
-            defer { isSubmitting = false }
-            do {
-                let resolvedURL = URLFixup.httpsURL(from: value)
-                let payload = if let resolvedURL {
-                    CapturePayload(source: .url, value: resolvedURL.absoluteString)
-                } else {
-                    CapturePayload(source: .name, value: value)
-                }
-                switch try await captureService.submit(payload) {
-                case let .created(item, degraded):
-                    // 非连续模式直接关浮层（待整理角标 +1 即反馈）；连续模式就地亮一行 ✓
-                    if continuous {
+        let resolvedURL = URLFixup.httpsURL(from: value)
+        // 预填 URL 原样收下时带上热键读到的页面标题（编排层只补空缺）；
+        // 用户改过输入就不再对应当初读到的那一页，标题作废
+        let suggestedTitle = trimmed == quickCapture.seed && !quickCapture.suggestedTitle.isEmpty
+            ? quickCapture.suggestedTitle
+            : nil
+        let payload = if let resolvedURL {
+            CapturePayload(source: .url, value: resolvedURL.absoluteString, title: suggestedTitle)
+        } else {
+            CapturePayload(source: .name, value: value)
+        }
+
+        if continuous {
+            // 连续模式留在面板里：就地一行反馈，等提交完继续输入
+            isSubmitting = true
+            errorText = nil
+            Task {
+                defer { isSubmitting = false }
+                do {
+                    switch try await captureService.submit(payload) {
+                    case let .created(item, degraded):
                         lastCaptured = degraded
                             ? "已收下《\(item.title)》· 标题未抓到"
                             : "已收下《\(item.title)》"
-                    }
-                case let .existing(item):
-                    // 连续模式不打断：就地提示已在库；非连续模式关浮层并选中那条
-                    if continuous {
+                    case let .existing(item):
                         lastCaptured = "已在库：《\(item.title)》"
-                    } else {
-                        revealExisting(item)
-                        return
                     }
-                }
-                if continuous {
                     text = ""
                     focused = true
-                } else {
-                    dismiss()
+                } catch {
+                    errorText = "收录失败：\(error.localizedDescription)"
                 }
-            } catch {
-                errorText = "收录失败：\(error.localizedDescription)"
+            }
+        } else {
+            // 2026-11-21 用户裁决：面板即收、默认成功，结果（成功/已在库/失败）
+            // 由独立 toast 告知——收录不等网络，面板里不再 loading。
+            // Task 挂在本视图上：面板 orderOut 后宿主视图仍被控制器持有，任务照跑
+            dismiss()
+            Task {
+                do {
+                    switch try await captureService.submit(payload) {
+                    case let .created(item, degraded):
+                        // 成功/失败字样要明示（2026-11-21 用户裁决）：图标只是辅助
+                        toastCenter.show(ToastCenter.Message(
+                            style: .success,
+                            text: "收录成功：《\(item.title)》",
+                            detail: degraded ? "标题未抓到" : nil
+                        ))
+                    case let .existing(item):
+                        toastCenter.show(ToastCenter.Message(
+                            style: .success,
+                            text: "已在库：《\(item.title)》"
+                        ))
+                    }
+                } catch {
+                    toastCenter.show(ToastCenter.Message(
+                        style: .failure,
+                        text: "收录失败",
+                        detail: error.localizedDescription
+                    ))
+                }
             }
         }
     }
 
     private func dismiss() {
         quickCapture.dismiss()
-    }
-
-    /// 已在库：收起面板、把主窗口带到前台并选中该条；被当前筛选挡住时先回「全部」。
-    private func revealExisting(_ item: WikiItem) {
-        dismiss()
-        mainWindowPresenter.bringAppForward()
-        library.scope = .all
-        if !library.filtered.contains(where: { $0.id == item.id }) {
-            library.query = ""
-        }
-        library.selectedID = item.id
     }
 }
 

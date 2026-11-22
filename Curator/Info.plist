@@ -26,6 +26,8 @@
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Curator 读取前台浏览器的当前页标题与链接，用于快捷收录预填。</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

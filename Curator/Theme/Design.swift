@@ -200,6 +200,8 @@ nonisolated enum Design {
 
         /// 浮层阴影（网格模式的详情浮层）
         static let floatingShadow = SwiftUI.Color.black.opacity(0.18)
+        /// 胶囊分段选中滑块的浮起阴影（轻一档，槽内微浮）
+        static let segmentKnobShadow = SwiftUI.Color.black.opacity(0.12)
 
         /// 视频时长角标底（封面上的胶囊 scrim，黑 60%；覆盖在任意封面上都要可读，
         /// 浅深两态同值）〔FR5.3 / US5.1〕
@@ -268,6 +270,9 @@ nonisolated enum Design {
         /// 「40:12」刷新/变宽时不推挤相邻段（评审 N-01：既有 detailMeta 无 monospacedDigit，
         /// 时长段为本族新增，非复用）
         static let metaMono = SwiftUI.Font.system(size: 12).monospacedDigit()
+        /// 页头收起态的 meta / 描述 / 标签：缩一档保文字，不删信息
+        static let detailMetaCompactSize: CGFloat = 11
+        static let detailMetaCompact = SwiftUI.Font.system(size: detailMetaCompactSize)
         /// 详情页头副标题（一句话描述）
         static let detailSubtitle = SwiftUI.Font.system(size: 13)
         /// 播放区不可用态文案「该视频不支持站内播放」（13pt 次要色口径：字号本档，
@@ -305,6 +310,8 @@ nonisolated enum Design {
         static let micro = SwiftUI.Font.system(size: 11, weight: .semibold)
         static let button = SwiftUI.Font.system(size: 13, weight: .medium)
         static let buttonSmall = SwiftUI.Font.system(size: 12, weight: .medium)
+        /// 胶囊分段 Compact 档（页头收起态）
+        static let buttonCompact = SwiftUI.Font.system(size: 11, weight: .medium)
 
         /// mono：计数 / 路径 / 时间 / 面包屑
         static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
@@ -430,6 +437,8 @@ nonisolated enum Design {
         static let captureFieldLineHeight: CGFloat = 28
         static let capturePanelPadding: CGFloat = 18
         static let capturePanelTopRatio: CGFloat = 0.22
+        /// 收录结果 toast：垂直中心位于屏幕可见区下沿上方的比例（2026-11-21 用户裁决 ≈20%）
+        static let toastBottomRatio: CGFloat = 0.2
         /// 页头收起后两行（面包屑 / 标题行）的行距
         static let detailHeaderSpacingCompact: CGFloat = 4
         /// 正文滚过这个距离页头收起；回到顶部（< detailHeaderExpandOffset）才展开——中间留滞回，防抖动
@@ -474,10 +483,20 @@ nonisolated enum Design {
         static let skeletonDimOpacity: Double = 0.5
 
         static let focusRingWidth: CGFloat = 1.5
-        static let statusSegmentHeight: CGFloat = 30
-        static let statusSegmentPaddingH: CGFloat = 12
         static let statusFillOpacity: Double = 0.14
-        static let statusStrokeOpacity: Double = 0.7
+        /// 自绘胶囊分段（状态四段 / 正文·原文）：槽高、每段水平内边距、滑块与槽的间隙；
+        /// Compact 档供页头收起态（整体压一档，标题行不被胶囊撑高）
+        static let capsuleSegmentHeight: CGFloat = 26
+        static let capsuleSegmentHeightCompact: CGFloat = 22
+        static let capsuleSegmentPaddingH: CGFloat = 12
+        static let capsuleSegmentPaddingHCompact: CGFloat = 10
+        static let capsuleSegmentKnobInset: CGFloat = 3
+        static let capsuleSegmentKnobInsetCompact: CGFloat = 2
+        /// 状态分段旁「清除」小图标的命中区
+        static let capsuleSegmentClearHit: CGFloat = 20
+        /// 胶囊分段滑块浮起阴影
+        static let segmentKnobShadowRadius: CGFloat = 2
+        static let segmentKnobShadowY: CGFloat = 1
         static let noteGuideOpacity: Double = 0.55
         static let fieldPadding: CGFloat = 10
         static let editorNoteMinHeight: CGFloat = 80
@@ -665,6 +684,8 @@ extension Design {
 
     nonisolated enum Motion {
         static let hover = Animation.easeOut(duration: 0.12)
+        /// 胶囊分段选中滑块的滑移
+        static let capsuleSegment = Animation.smooth(duration: 0.18)
         /// 播放键 hover 缩放（M2 状态A：smooth ≤0.2s 取 0.15；只动 scale）
         static let playButtonHover = Animation.smooth(duration: 0.15)
         /// 详情页头收起 / 展开

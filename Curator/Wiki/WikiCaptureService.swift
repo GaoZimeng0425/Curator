@@ -24,11 +24,25 @@ final class WikiCaptureService: WikiCaptureSubmitting {
     private let fetcher: any MetadataFetching
     /// 通道来源：HTTP 通道（浏览器扩展/分享）按 .extension 记账，应用内按 .manual。
     let defaultSource: WikiSource
+    /// App 内正文提取（离屏 WKWebView + 共享提取 bundle）：nil = 该实例不提取
+    /// （HTTP 通道有 5s 预算，扩展自己带正文；MCP create 自带 body 入参）。
+    private let articleExtractor: (any ArticleExtracting)?
+    /// 落库后是否自动派后台提取任务（默认开）。单测注入 false 钉确定性：
+    /// 提交路径不再等待/触发提取，回填经 enrichBody 直测。
+    private let schedulesBackgroundExtraction: Bool
 
-    init(library: WikiLibrary, fetcher: any MetadataFetching, defaultSource: WikiSource = .manual) {
+    init(
+        library: WikiLibrary,
+        fetcher: any MetadataFetching,
+        defaultSource: WikiSource = .manual,
+        articleExtractor: (any ArticleExtracting)? = nil,
+        schedulesBackgroundExtraction: Bool = true
+    ) {
         self.library = library
         self.fetcher = fetcher
         self.defaultSource = defaultSource
+        self.articleExtractor = articleExtractor
+        self.schedulesBackgroundExtraction = schedulesBackgroundExtraction
     }
 
     func submit(_ payload: CapturePayload) async throws -> WikiCaptureOutcome {
@@ -45,6 +59,9 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         if let existing = library.item(id: id) {
             return .existing(existing)
         }
+        // 落库后的后台提取目标（2026-11-21 用户裁决：收录即收不等待，正文提取
+        // 转为落库后异步回填）。此处只登记 URL，真正的派发在 create 之后。
+        var pendingExtractionURL: URL?
 
         var item = WikiItem(
             id: id,
@@ -66,57 +83,18 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         switch payload.source {
         case .url:
             if let url = URL(string: payload.value) {
-                do {
-                    let metadata = try await fetcher.fetch(url)
-                    // B 站 canonical 归一（BR3.1）：二段判重 + 新建条目 id/url 一律由 canonicalURL 派生。
-                    // canonicalURL 为 nil（非 B 站/短链失败/接口失败回落）时辅助方法零动作，
-                    // 既有单段判重行为原样保留（AC3.1.3/BR0.1）。
-                    if let existing = canonicalReroute(metadata, originalKey: keyItem.canonicalKey, item: &item) {
-                        return .existing(existing)
-                    }
-                    if payload.title?.nonEmpty == nil {
-                        item.title = metadata.title
-                    }
-                    item.site = metadata.siteName ?? url.host
-                    // og:description 只补空缺——扩展已带的不被覆盖
-                    if item.description == nil {
-                        item.description = metadata.description
-                    }
-                    // GitHub README 正文同样只补空缺——扩展/手动已带的不被覆盖
-                    if item.body.isEmpty, let body = metadata.body {
-                        item.body = body
-                    }
-                    // B 站补全字段同口径（AC2.1.4/BR2.2）：显式传入优先、接口只补空缺；
-                    // author/duration 无显式入口，恒为补全
-                    if item.cover == nil {
-                        item.cover = metadata.coverURL
-                    }
-                    if item.author == nil {
-                        item.author = metadata.ownerName
-                    }
-                    if item.duration == nil {
-                        item.duration = metadata.durationSeconds
-                    }
-                    // 抓到的 favicon 落本地缓存（Caches/Curator/logos，不进资料库树）——
-                    // B 站条目按 canonical 域名归档：条目 url=canonical，呈现层按它查图标
-                    let faviconHost = metadata.canonicalURL.flatMap(URL.init(string:))?.host ?? url.host
-                    if let faviconData = metadata.faviconData, let host = faviconHost {
-                        _ = LogoStore.shared.store(host: host, data: faviconData)
-                    }
-                } catch let error as MetadataFetchError {
-                    // 404/410 = 链接已死：报错拒收，不落「域名壳」条目
-                    if case let .httpStatus(code) = error, code == 404 || code == 410 {
-                        throw CaptureError.pageNotFound
-                    }
-                    degraded = true
-                    if item.site == nil {
-                        item.site = url.host
-                    }
-                } catch {
-                    degraded = true
-                    if item.site == nil {
-                        item.site = url.host
-                    }
+                let merged = try await mergeURLMetadata(
+                    url: url, payload: payload, item: &item, originalKey: keyItem.canonicalKey
+                )
+                if let existing = merged.existing {
+                    return .existing(existing)
+                }
+                degraded = merged.degraded
+                // App 内正文提取（只补空缺）：优先级 = 显式传入 > 元数据（GitHub README）
+                // > 离屏提取。失败/超时/门控跳过都不影响落库，也不计入 degraded
+                // （正文缺失的链接条目是合法形态）——提取转为落库后的异步回填。
+                if item.body.isEmpty, ArticleExtractorLogic.shouldExtract(url) {
+                    pendingExtractionURL = url
                 }
             } else {
                 degraded = true
@@ -137,10 +115,94 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         }
 
         let saved = try library.create(item, preferredDirectory: "_inbox")
+        // 正文提取 = 落库后的后台增强：不拖住 submit 返回（面板即收、toast 即显）。
+        // 提取完成经 enrichBody patch 回填；条目其间被删/正文被手改时静默让位。
+        if schedulesBackgroundExtraction, let url = pendingExtractionURL, articleExtractor != nil {
+            let id = saved.id
+            Task { await enrichBody(id: id, url: url) }
+        }
         return .created(saved, degradedMetadata: degraded)
     }
 
+    /// 落库后的正文回填：提取 → patch（只补空缺语义——body 已非空即让位，
+    /// 标题只在仍是域名壳占位时才轮到提取标题）。失败静默，不影响条目。
+    /// 与 submit 登记处同款门控（B 站视频页跳过）：本方法可被单独调用，不赌调用方。
+    func enrichBody(id: String, url: URL) async {
+        guard let articleExtractor,
+              ArticleExtractorLogic.shouldExtract(url),
+              let current = library.item(id: id),
+              current.body.isEmpty,
+              let extraction = await articleExtractor.extract(url) else { return }
+        // 标题只补空缺：现行标题还是 placeholder（域名壳）时才轮到提取标题
+        let title = (current.title == url.host || current.title.isEmpty) ? extraction.title : nil
+        try? library.patch(id: id, title: title, body: extraction.body)
+    }
+
     // MARK: 内部
+
+    /// `.url` 分支的元数据抓取与合并（从 submit 拆出控复杂度）：
+    /// 抓取成功按「显式传入优先、接口只补空缺」合并进 item，B 站 canonical 命中
+    /// 既有条目时经 existing 返回；抓取失败置 degraded（404/410 抛 pageNotFound 拒收）。
+    private func mergeURLMetadata(
+        url: URL,
+        payload: CapturePayload,
+        item: inout WikiItem,
+        originalKey: String
+    ) async throws -> (existing: WikiItem?, degraded: Bool) {
+        do {
+            let metadata = try await fetcher.fetch(url)
+            // B 站 canonical 归一（BR3.1）：二段判重 + 新建条目 id/url 一律由 canonicalURL 派生。
+            // canonicalURL 为 nil（非 B 站/短链失败/接口失败回落）时辅助方法零动作，
+            // 既有单段判重行为原样保留（AC3.1.3/BR0.1）。
+            if let existing = canonicalReroute(metadata, originalKey: originalKey, item: &item) {
+                return (existing, false)
+            }
+            if payload.title?.nonEmpty == nil {
+                item.title = metadata.title
+            }
+            item.site = metadata.siteName ?? url.host
+            // og:description 只补空缺——扩展已带的不被覆盖
+            if item.description == nil {
+                item.description = metadata.description
+            }
+            // GitHub README 正文同样只补空缺——扩展/手动已带的不被覆盖
+            if item.body.isEmpty, let body = metadata.body {
+                item.body = body
+            }
+            // B 站补全字段同口径（AC2.1.4/BR2.2）：显式传入优先、接口只补空缺；
+            // author/duration 无显式入口，恒为补全
+            if item.cover == nil {
+                item.cover = metadata.coverURL
+            }
+            if item.author == nil {
+                item.author = metadata.ownerName
+            }
+            if item.duration == nil {
+                item.duration = metadata.durationSeconds
+            }
+            // 抓到的 favicon 落本地缓存（Caches/Curator/logos，不进资料库树）——
+            // B 站条目按 canonical 域名归档：条目 url=canonical，呈现层按它查图标
+            let faviconHost = metadata.canonicalURL.flatMap(URL.init(string:))?.host ?? url.host
+            if let faviconData = metadata.faviconData, let host = faviconHost {
+                _ = LogoStore.shared.store(host: host, data: faviconData)
+            }
+            return (nil, false)
+        } catch let error as MetadataFetchError {
+            // 404/410 = 链接已死：报错拒收，不落「域名壳」条目
+            if case let .httpStatus(code) = error, code == 404 || code == 410 {
+                throw CaptureError.pageNotFound
+            }
+            if item.site == nil {
+                item.site = url.host
+            }
+            return (nil, true)
+        } catch {
+            if item.site == nil {
+                item.site = url.host
+            }
+            return (nil, true)
+        }
+    }
 
     /// BR3.1 canonical 二段判重与落盘派生（仅 B 站分支的 metadata 携带 canonicalURL）：
     /// - canonical 派生 key 与原始不同 → 以 canonical 重派生 id 再查一次库，命中返回既有条目

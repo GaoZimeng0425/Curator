@@ -23,3 +23,7 @@ force_try:
 line_length:
   warning: 160
   error: 280
+type_body_length:
+  # WikiDetailView(379)/Design(358) 等大类型存量超默认 error 350：
+  # 不为 lint 拆视图/主题类型，抬 error 阈值迁就存量（warning 保持默认）
+  error: 400

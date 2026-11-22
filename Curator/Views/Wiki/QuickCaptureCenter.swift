@@ -13,8 +13,11 @@ import Observation
 @MainActor
 final class QuickCaptureCenter {
     var isPresented = false
-    /// 预填的初始文本（剪贴板 URL 或空）；浮层每次 begin 时覆盖。
+    /// 预填的初始文本（前台浏览器当前页 URL 或剪贴板 URL 或空）；浮层每次 begin 时覆盖。
     var seed = ""
+    /// 预填 URL 随行的页面标题（热键从前台浏览器读到的）：输入框未被改动地收下时
+    /// 作为条目标题参与收录（只补空缺）；每次 begin 时覆盖。
+    var suggestedTitle = ""
     /// 面板已成为 key 窗口后由面板控制器递增：内容视图据此聚焦输入框。
     /// （内容在面板上屏前就已建好，onAppear 时设焦点会落空）
     private(set) var focusRequest = 0
@@ -23,8 +26,9 @@ final class QuickCaptureCenter {
         focusRequest += 1
     }
 
-    func requestBegin(seed: String? = nil) {
+    func requestBegin(seed: String? = nil, title: String? = nil) {
         self.seed = seed ?? ClipboardReader.likelyURL() ?? ""
+        suggestedTitle = title ?? ""
         isPresented = true
     }
 

@@ -69,6 +69,9 @@ targets:
         LSMinimumSystemVersion: "15.0"
         LSApplicationCategoryType: public.app-category.productivity
         NSHighResolutionCapable: true
+        # 热键预填走 AppleScript 兜底（Safari front document / Chromium active tab）
+        # 时系统要展示的用途说明；AX 主路不需要它
+        NSAppleEventsUsageDescription: "Curator 读取前台浏览器的当前页标题与链接，用于快捷收录预填。"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.curator.Curator
