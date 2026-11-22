@@ -92,6 +92,17 @@ final class WikiLibrary {
         items.first { $0.id == id }
     }
 
+    /// 远程只读面的图片字节入口（FR1.2/FR4.1）：只读库内路径（images/<id>.<ext>），
+    /// 经 FileStore 安全化解析拒绝逃逸根目录；无本地图/读失败 = nil（端侧收 404）。
+    /// 唯一新增的读方法——零写路径（261122-android-viewer 范围铁律）。
+    func imageData(id: String) -> RemoteReadImageData? {
+        guard let item = item(id: id), let ref = item.image, let url = fileStore.assetURL(forRelativeRef: ref), let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+        return RemoteReadImageData(
+            data: data,
+            contentType: RemoteReadImageData.contentType(forImageRef: ref)
+        )
+    }
+
     /// 条目的原始文件内容（frontmatter+正文原文）；MCP get 直接回吐 agent。
     func rawText(id: String) throws -> String? {
         guard let item = item(id: id) else { return nil }

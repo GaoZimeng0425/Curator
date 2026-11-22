@@ -1,0 +1,19 @@
+{
+  "id": "a1b2c3d4",
+  "title": "详情样例",
+  "url": "https://example.com/detail",
+  "site": "example.com",
+  "type": "article",
+  "tags": ["swift", "网络"],
+  "starred": false,
+  "created": 1763800000,
+  "description": "一句话描述",
+  "cover": "https://example.com/cover.jpg",
+  "hasImage": false,
+  "status": "using",
+  "author": "某 UP",
+  "duration": 3725,
+  "combo": ["swift", "network"],
+  "note": "用户笔记",
+  "body": "## 正文标题\n\n正文内容。"
+}

@@ -1,0 +1,17 @@
+{
+  "nodes": [
+    {
+      "name": "开发",
+      "path": "开发",
+      "count": 2,
+      "children": [
+        {
+          "name": "工具",
+          "path": "开发/工具",
+          "count": 1,
+          "children": []
+        }
+      ]
+    }
+  ]
+}

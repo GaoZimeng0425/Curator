@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI 全 Compose：XML 主题只做无 ActionBar 宿主（跟随系统深浅色由 Compose 侧处理） -->
+    <style name="Theme.CuratorReader" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

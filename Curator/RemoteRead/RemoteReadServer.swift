@@ -1,0 +1,218 @@
+import Foundation
+import Observation
+
+// MARK: - 启动结果（两态显式承载，与 CaptureServerStartResult 同形）
+
+enum RemoteReadStartResult {
+    case running(host: String, port: Int)
+    case degraded(reason: String)
+}
+
+// MARK: - 远程只读服务（编排层，FR1.1/FR1.5）
+
+/// 生命周期与数据接线：引擎管帧与准入，本类管「读什么」——全部读自与 UI/MCP
+/// 同一 `WikiLibrary` 内存投影（FR1.5 同源一致性），零写路径（范围外铁律）。
+/// 与 CaptureServer 完全独立：不共享端口/路由/token（FR1.1 写通道隔离）。
+/// @Observable：设置页实时反映 running/degraded 态（FR8 前置）。
+@Observable
+@MainActor
+final class RemoteReadServer {
+    /// 只读面固定端口：紧邻回环通道 43180 但彼此独立；QR 里带端口，端侧零配置。
+    static let fixedPort: UInt16 = 43181
+    static let portRetryLimit = 3
+
+    private let library: WikiLibrary
+    private let tokenStore: RemoteReadTokenStore
+    private let hostProvider: () -> String?
+    private let portProvider: () -> UInt16
+    private let engine = RemoteReadEngine()
+
+    private(set) var runningHost: String?
+    private(set) var runningPort: Int?
+    /// 最近一次 degraded 原因（设置页展示；running 后清除）
+    private(set) var lastDegradedReason: String?
+
+    var isRunning: Bool {
+        runningPort != nil
+    }
+
+    /// 当前生效 token（QR 载荷用）：盘上现读——再生成后即新值。
+    var pairingToken: String? {
+        tokenStore.currentToken()
+    }
+
+    /// hostProvider 注入位：生产取首个 tailnet 地址（未装 Tailscale 返 nil → degraded）；
+    /// 测试注入 127.0.0.1 绑回环保持封闭（与 CaptureServerTests 同口径）。
+    init(
+        library: WikiLibrary,
+        tokenStore: RemoteReadTokenStore,
+        hostProvider: @escaping () -> String? = { TailnetInterface.tailnetIPv4Addresses().first },
+        portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort }
+    ) {
+        self.library = library
+        self.tokenStore = tokenStore
+        self.hostProvider = hostProvider
+        self.portProvider = portProvider
+    }
+
+    // MARK: 生命周期（幂等）
+
+    func start() -> RemoteReadStartResult {
+        stop() // 幂等清场：旧监听不跨 start 存活
+        guard let host = hostProvider() else {
+            let reason = "未检测到 Tailscale 接口（100.64.0.0/10）"
+            lastDegradedReason = reason
+            return .degraded(reason: reason)
+        }
+        let token = tokenStore.loadOrCreate()
+        for _ in 0 ..< Self.portRetryLimit {
+            guard let port = engine.bind(host: host, port: portProvider()) else { continue }
+            engine.activate(token: token, handler: { [weak self] route, respond in
+                Task { @MainActor in
+                    self?.handleRoute(route, respond: respond)
+                }
+            })
+            runningHost = host
+            runningPort = Int(port)
+            lastDegradedReason = nil
+            return .running(host: host, port: Int(port))
+        }
+        let reason = "端口绑定重试耗尽（\(Self.portRetryLimit) 次）"
+        lastDegradedReason = reason
+        return .degraded(reason: reason)
+    }
+
+    func stop() {
+        engine.shutdown()
+        runningHost = nil
+        runningPort = nil
+    }
+
+    /// token 再生成即吊销（FR1.4）：运行中换入新值；未运行只落盘（下次 start 用新值）。
+    @discardableResult
+    func refreshToken() -> String {
+        let token = tokenStore.regenerate()
+        if isRunning {
+            engine.updateToken(token)
+        }
+        return token
+    }
+
+    // MARK: 路由分发（MainActor：WikiLibrary 同源投影，FR1.5/NFR2）
+
+    private func handleRoute(
+        _ route: RemoteReadRouter.Route,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        switch route {
+        case .tree:
+            respondTree(respond)
+        case let .items(dir, page, pageSize):
+            respondItems(dir: dir, page: page, pageSize: pageSize, respond: respond)
+        case let .item(id):
+            respondItem(id: id, respond: respond)
+        case let .search(query, page, pageSize):
+            respondSearch(query: query, page: page, pageSize: pageSize, respond: respond)
+        case let .image(id, _):
+            respondImage(id: id, respond: respond)
+        }
+    }
+
+    /// 目录树（FR1.2）：WikiTree 同口径——_inbox 不入树，count 含子目录。
+    private func respondTree(_ respond: @Sendable (Int, String, Data) -> Void) {
+        let response = RemoteReadModels.TreeResponse(
+            nodes: library.tree.map(RemoteReadModels.treeNode(from:))
+        )
+        respondJSON(response, respond)
+    }
+
+    /// 条目列表（FR1.2/FR1.3）：dir=nil 全部（含 _inbox，与 UI scope .all 同语义）；
+    /// 目录过滤复用 WikiQuery.directoryMatches（含子目录）；分页口径 50/200。
+    private func respondItems(
+        dir: String?,
+        page: Int,
+        pageSize: Int,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        let scoped: [WikiItem] = if let dir {
+            library.items.filter { WikiQuery.directoryMatches($0.path, directory: dir) }
+        } else {
+            library.items
+        }
+        let (slice, meta) = RemoteReadModels.paginate(scoped, page: page, pageSize: pageSize)
+        let response = RemoteReadModels.ItemsResponse(
+            items: slice.map(RemoteReadModels.summary(of:)),
+            page: meta
+        )
+        respondJSON(response, respond)
+    }
+
+    /// 条目详情（FR1.2）：frontmatter 元数据 + 正文 markdown；不存在 → 404。
+    private func respondItem(
+        id: String,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        guard let item = library.item(id: id) else {
+            return respond(404, "application/json", RemoteReadResponses.notFoundBody)
+        }
+        respondJSON(RemoteReadModels.detail(of: item), respond)
+    }
+
+    /// 搜索（FR1.3/FR3）：Mac 端执行——WikiQuery 权重语义（标题 100/标签 60/
+    /// 链接 40/描述 30/正文 10，多词 AND），分页不受 MCP search 100 条截断约束。
+    private func respondSearch(
+        query: String,
+        page: Int,
+        pageSize: Int,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        let ranked = WikiQuery.filtered(library.items, scope: .all, query: query)
+        let (slice, meta) = RemoteReadModels.paginate(ranked, page: page, pageSize: pageSize)
+        let response = RemoteReadModels.SearchResponse(
+            items: slice.map(RemoteReadModels.summary(of:)),
+            page: meta
+        )
+        respondJSON(response, respond)
+    }
+
+    /// 图片字节（FR1.2/FR4.1）：只读库内路径（images/<id>.<ext>，经 FileStore
+    /// 安全化解析）；无本地图/不可读 → 404。远程封面 URL 随 JSON 下发不经此端点（NFR4）。
+    private func respondImage(
+        id: String,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        guard let payload = library.imageData(id: id) else {
+            return respond(404, "application/json", RemoteReadResponses.notFoundBody)
+        }
+        respond(200, payload.contentType, payload.data)
+    }
+
+    private func respondJSON(
+        _ value: some Codable & Sendable,
+        _ respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        guard let data = try? JSONEncoder().encode(value) else {
+            return respond(500, "application/json", RemoteReadResponses.serverErrorBody)
+        }
+        respond(200, "application/json", data)
+    }
+}
+
+// MARK: - 图片字节载荷
+
+/// 库内图片读取结果：字节 + 依扩展名推导的 Content-Type（白名单外按二进制流下发）。
+nonisolated struct RemoteReadImageData: Sendable {
+    let data: Data
+    let contentType: String
+
+    static func contentType(forImageRef ref: String) -> String {
+        let ext = (ref as NSString).pathExtension.lowercased()
+        switch ext {
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        default: return "application/octet-stream"
+        }
+    }
+}

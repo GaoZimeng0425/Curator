@@ -54,14 +54,15 @@ struct SettingsView: View {
         case .library: LibrarySettingsPane()
         case .capture: CaptureSettingsPane()
         case .mcp: MCPSettingsPane()
+        case .remoteRead: RemoteReadSettingsPane()
         }
     }
 }
 
-// MARK: - 分类
+// MARK: 分类
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case appearance, library, capture, mcp
+    case appearance, library, capture, mcp, remoteRead
 
     var id: String {
         rawValue
@@ -73,6 +74,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .library: "资料库"
         case .capture: "收录"
         case .mcp: "MCP"
+        case .remoteRead: "远程只读"
         }
     }
 
@@ -82,6 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .library: "folder"
         case .capture: "tray.and.arrow.down"
         case .mcp: "terminal"
+        case .remoteRead: "iphone.gen3"
         }
     }
 
@@ -92,6 +95,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .library: Design.Palette.scopeInbox
         case .capture: Design.Palette.accent
         case .mcp: Design.Palette.statusAbandoned
+        case .remoteRead: Design.Palette.accent
         }
     }
 }

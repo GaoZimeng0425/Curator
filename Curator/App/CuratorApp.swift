@@ -34,15 +34,19 @@ struct CuratorApp: App {
     @State private var library: WikiLibrary
     @State private var captureService: WikiCaptureService
     @State private var hotkeyCenter: GlobalHotkeyCenter
-    /// u7 配对凭据：pair.json 的生成/重置（扩展走 /health 校验配对码）。
-    @State private var pairTokenStore: PairTokenStore
     /// 通道（u3）：回环 HTTP 服务，/capture 转接收录编排；degraded 不阻断主应用。
     @State private var captureServer: CaptureServer
+    /// 远程只读面：tailnet 监听 + token 准入（261122-android-viewer）；设置页控制启停。
+    @State private var remoteReadServer: RemoteReadServer
     /// ⌘⇧C：剪贴板 URL 直接收下；否则最小浮层（QuickCaptureCenter）。
     @State private var quickCapture = QuickCaptureCenter()
     @State private var mainWindowPresenter = MainWindowPresenter()
+    /// 收录结果 toast（独立玻璃浮窗：收录即收面板后由它报成功/失败）
+    @State private var toastCenter = ToastCenter()
     /// 快捷收录玻璃面板（不依附主窗口；跟随 quickCapture.isPresented 呈现 / 收起）
     @State private var capturePanel: QuickCapturePanelController
+    /// toast 玻璃浮窗（跟随 toastCenter.message 呈现 / 收起）
+    @State private var toastPanel: ToastPanelController
 
     init() {
         // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
@@ -53,33 +57,41 @@ struct CuratorApp: App {
         let library = WikiLibrary()
         _library = State(initialValue: library)
         let fetcher = MetadataFetcher()
-        let capture = WikiCaptureService(library: library, fetcher: fetcher)
+        // 面板/热键走的收录编排带正文提取（离屏 WKWebView，同一引擎与扩展共享）；
+        // HTTP 通道与 MCP 实例不注入——通道有 5s 预算、扩展自带正文，MCP create 自带 body
+        let capture = WikiCaptureService(library: library, fetcher: fetcher, articleExtractor: WebArticleExtractor())
         _captureService = State(initialValue: capture)
         let presenter = MainWindowPresenter()
         _mainWindowPresenter = State(initialValue: presenter)
         let quickCapture = QuickCaptureCenter()
         _quickCapture = State(initialValue: quickCapture)
+        let toastCenter = ToastCenter()
+        _toastCenter = State(initialValue: toastCenter)
         _capturePanel = State(initialValue: QuickCapturePanelController(quickCapture: quickCapture) {
             AnyView(
                 WikiQuickCaptureView()
                     .environment(library)
                     .environment(capture)
                     .environment(quickCapture)
+                    .environment(toastCenter)
                     .environment(presenter)
+            )
+        })
+        _toastPanel = State(initialValue: ToastPanelController(toast: toastCenter) {
+            AnyView(
+                WikiToastView()
+                    .environment(toastCenter)
             )
         })
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
         _hotkeyCenter = State(initialValue: hotkeyCenter)
-        let pairStore = PairTokenStore()
-        _pairTokenStore = State(initialValue: pairStore)
         let server = CaptureServer(
             submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .extension),
             // 主端点落应用自有目录（MCP 转发端读这里）；App Group 只作分享扩展的尽力镜像
             directoryStore: ChannelDirectoryStore(baseURL: ChannelDirectoryStore.localBaseURL()),
-            mirrorStores: [ChannelDirectoryStore()],
-            pairTokenStore: pairStore
+            mirrorStores: [ChannelDirectoryStore()]
         )
         // MCP 挂在同一条本地通道上，与界面共用这个 library（`Curator --mcp` 只做转发）
         let mcpServer = WikiMCPServer(
@@ -99,6 +111,14 @@ struct CuratorApp: App {
         if !Self.isTestLaunch {
             _ = server.start()
         }
+        // 远程只读面（261122-android-viewer）：独立于回环收录通道，只监听 tailnet；
+        // 默认关——仅在设置里开过后随启动自动拉起（FR1.1 绑定面可开关）。
+        // degraded（未装 Tailscale 等）不阻断启动，原因由设置页呈现；测试宿主不占端口
+        let remoteReadServer = RemoteReadServer(library: library, tokenStore: RemoteReadTokenStore())
+        _remoteReadServer = State(initialValue: remoteReadServer)
+        if !Self.isTestLaunch, UserDefaults.standard.bool(forKey: "remoteRead.enabled") {
+            _ = remoteReadServer.start()
+        }
         // 全局热键随应用就绪注册，不等窗口：无窗口时 ⌘⇧C 照样能唤起收录面板。
         // 测试宿主不注册，免得抢走正在运行的正式版的热键
         if !Self.isTestLaunch {
@@ -117,9 +137,10 @@ struct CuratorApp: App {
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
-        ) { [weak captureServer] _ in
+        ) { [weak captureServer, weak remoteReadServer] _ in
             MainActor.assumeIsolated {
                 captureServer?.stop()
+                remoteReadServer?.stop()
             }
         }
     }
@@ -186,16 +207,27 @@ struct CuratorApp: App {
             SettingsView()
                 .environment(library)
                 .environment(hotkeyCenter)
+                .environment(remoteReadServer)
         }
     }
 
     // MARK: 热键回调
 
-    /// 热键触发：开快捷收录面板（剪贴板链接预填，可改可取消）。面板是非激活浮层，
-    /// 不再先 bringAppForward——收录不打断当前应用（2026-11-16 用户裁决）。
-    static func makeHotkeyTrigger(quickCapture: QuickCaptureCenter) -> () -> Void {
+    /// 热键触发：先读前台浏览器当前页（必须在自家面板上屏前拿 frontmost；
+    /// AX 主路 + AppleScript 兜底），读到就预填 URL+标题，否则回落剪贴板预填。
+    /// 面板是非激活浮层，不再先 bringAppForward——收录不打断当前应用（2026-11-16 用户裁决）。
+    /// frontmostReader 注入位：单测注入 { nil } 钉死剪贴板路径——真机前台浏览器
+    /// 依赖授权与环境，进测试只会产出环境红（2026-11-22 实录）。
+    static func makeHotkeyTrigger(
+        quickCapture: QuickCaptureCenter,
+        frontmostReader: @escaping () -> FrontmostPage? = { FrontmostSource.read() }
+    ) -> () -> Void {
         {
-            quickCapture.requestBegin()
+            let page = frontmostReader()
+            quickCapture.requestBegin(
+                seed: page?.url?.absoluteString,
+                title: page?.pageTitle
+            )
         }
     }
 
