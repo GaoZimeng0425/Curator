@@ -1,0 +1,25 @@
+{
+  "name": "curator-extractor",
+  "description": "Curator shared article extractor: Readability + turndown, one engine for the macOS app's offscreen WKWebView (was also the browser extension's, deleted 2026-11-22)",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:bundle": "rolldown app-extractor-entry.ts --format iife --platform browser --minify --file ../Curator/Resources/extractor-bundle.js",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@types/turndown": "^5.0.6",
+    "turndown": "^7.2.5"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.0.5",
+    "jsdom": "^30.1.3",
+    "prettier": "^3.9.10",
+    "rolldown": "^1.2.16",
+    "typescript": "^5.9.2",
+    "vitest": "^5.0.5"
+  }
+}

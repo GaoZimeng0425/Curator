@@ -93,13 +93,18 @@ enum ServerFixtures {
     }
 
     static func captureRequest(
-        baseURL: URL, token: String?, payloadJSON: String, imageBytes: Data? = nil
+        baseURL: URL, authorized: Bool = true, hostOverride: String? = nil,
+        payloadJSON: String, imageBytes: Data? = nil
     ) -> URLRequest {
         var request = URLRequest(url: baseURL.appending(path: "capture"))
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        if let token {
-            request.setValue(token, forHTTPHeaderField: "X-Curator-Token")
+        if authorized {
+            request.setValue("1", forHTTPHeaderField: "X-Curator")
+        }
+        if let hostOverride {
+            // rebinding 形态复现:通道头正确但 Host 带外部域名
+            request.setValue(hostOverride, forHTTPHeaderField: "Host")
         }
         request.httpBody = multipartBody(payloadJSON: payloadJSON, imageBytes: imageBytes)
         return request
@@ -111,7 +116,6 @@ enum ServerFixtures {
 @MainActor final class CaptureServerTests: XCTestCase {
     private var baseDir: URL!
     private var directoryStore: ChannelDirectoryStore!
-    private var pairStore: PairTokenStore!
     private var submitter: ScriptedSubmitter!
     private var server: CaptureServer!
     private var directory: ChannelDirectory!
@@ -122,10 +126,11 @@ enum ServerFixtures {
         baseDir = FileManager.default.temporaryDirectory
             .appending(path: "curator-u3-server-\(UUID().uuidString)")
         directoryStore = ChannelDirectoryStore(baseURL: baseDir)
-        pairStore = PairTokenStore(baseURL: baseDir)
         submitter = ScriptedSubmitter(root: baseDir.appending(path: "wiki"))
+        // 测试注入随机端口保持封闭：生产默认已是固定端口（独立用例钉），
+        // 若真跑时正式版占着 43180 会连坐一片——{ 0 } 回到系统分配
         server = CaptureServer(
-            submitter: submitter, directoryStore: directoryStore, pairTokenStore: pairStore
+            submitter: submitter, directoryStore: directoryStore, portProvider: { 0 }
         )
         // 回环请求全走真 URLSession：测的就是 C4 wire 面，不做 URLProtocol mock
         session = URLSession(configuration: .ephemeral)
@@ -172,7 +177,6 @@ enum ServerFixtures {
         try startRunningServer()
         let request = ServerFixtures.captureRequest(
             baseURL: baseURL,
-            token: directory.token,
             payloadJSON: #"{"source":"url","value":"https://example.com/loopback"}"#
         )
 
@@ -192,27 +196,32 @@ enum ServerFixtures {
         XCTAssertEqual(submitter.submitCount, 2, "每次请求恰一次 C2 转接（BR3.7）")
     }
 
-    /// BR3.5：401 缺失与错误 token 响应字节级一致（状态码+正文+Content-Length）。
+    /// BR3.5（零配对版）：三类拒绝——通道头缺失 / 通道头错值 / Host 异常
+    /// （rebinding 形态）——401 响应字节级一致（状态码+正文+Content-Length）。
     func testUnauthorizedResponsesAreByteIdentical() async throws {
         try startRunningServer()
+        let payloadJSON = #"{"source":"url","value":"https://example.com/401-forms"}"#
 
         let missing = ServerFixtures.captureRequest(
-            baseURL: baseURL,
-            token: nil,
-            payloadJSON: #"{"source":"url","value":"https://example.com/no-token"}"#
+            baseURL: baseURL, authorized: false, payloadJSON: payloadJSON
         )
-        let wrong = ServerFixtures.captureRequest(
-            baseURL: baseURL,
-            token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            payloadJSON: #"{"source":"url","value":"https://example.com/wrong-token"}"#
+        var wrongValue = ServerFixtures.captureRequest(
+            baseURL: baseURL, authorized: false, payloadJSON: payloadJSON
+        )
+        wrongValue.setValue("2", forHTTPHeaderField: "X-Curator")
+        let foreignHost = ServerFixtures.captureRequest(
+            baseURL: baseURL, hostOverride: "evil.example.com", payloadJSON: payloadJSON
         )
 
         let (missingBody, missingResponse) = try await send(missing)
-        let (wrongBody, wrongResponse) = try await send(wrong)
+        let (wrongBody, wrongResponse) = try await send(wrongValue)
+        let (foreignBody, foreignResponse) = try await send(foreignHost)
 
         XCTAssertEqual(missingResponse.statusCode, 401)
         XCTAssertEqual(wrongResponse.statusCode, 401)
+        XCTAssertEqual(foreignResponse.statusCode, 401, "Host 校验挡下 rebinding 形态")
         XCTAssertEqual(missingBody, wrongBody, "401 正文必须字节级一致（防探测）")
+        XCTAssertEqual(missingBody, foreignBody, "与 Host 拒绝路径字节级一致")
         XCTAssertEqual(
             missingResponse.value(forHTTPHeaderField: "Content-Length"),
             wrongResponse.value(forHTTPHeaderField: "Content-Length"),
@@ -227,7 +236,6 @@ enum ServerFixtures {
         try startRunningServer()
         let request = ServerFixtures.captureRequest(
             baseURL: baseURL,
-            token: directory.token,
             payloadJSON: "not-json{{"
         )
 
@@ -244,7 +252,6 @@ enum ServerFixtures {
         let oversized = Data(repeating: 0xCD, count: MultipartParser.imageByteLimit + 1)
         let request = ServerFixtures.captureRequest(
             baseURL: baseURL,
-            token: directory.token,
             payloadJSON: #"{"source":"imageData","value":"超大图"}"#,
             imageBytes: oversized
         )
@@ -263,7 +270,6 @@ enum ServerFixtures {
         submitter.behavior = .fail
         let failing = ServerFixtures.captureRequest(
             baseURL: baseURL,
-            token: directory.token,
             payloadJSON: #"{"source":"url","value":"https://example.com/boom"}"#
         )
         let (_, failureResponse) = try await send(failing)
@@ -272,7 +278,7 @@ enum ServerFixtures {
         // running --请求处理异常--> running：下一请求照常服务
         submitter.behavior = .passthrough
         var health = URLRequest(url: baseURL.appending(path: "health"))
-        health.setValue(directory.token, forHTTPHeaderField: "X-Curator-Token")
+        health.setValue("1", forHTTPHeaderField: "X-Curator")
         let (_, healthResponse) = try await send(health)
         XCTAssertEqual(healthResponse.statusCode, 200, "500 不退服务（W3）")
     }
@@ -284,7 +290,6 @@ enum ServerFixtures {
         submitter.behavior = .hang(seconds: 20)
         let request = ServerFixtures.captureRequest(
             baseURL: baseURL,
-            token: directory.token,
             payloadJSON: #"{"source":"url","value":"https://example.com/slow"}"#
         )
 
@@ -333,23 +338,24 @@ enum ServerFixtures {
         }
     }
 
-    /// C4：/health 同样鉴权——无 token 401、有 token 200 ok。
-    func testHealthEndpointRequiresToken() async throws {
-        try startRunningServer()
-
-        var anonymous = URLRequest(url: baseURL.appending(path: "health"))
-        let (_, anonymousResponse) = try await send(anonymous)
-        XCTAssertEqual(anonymousResponse.statusCode, 401)
-
-        var authorized = URLRequest(url: baseURL.appending(path: "health"))
-        authorized.setValue(directory.token, forHTTPHeaderField: "X-Curator-Token")
-        let (body, authorizedResponse) = try await send(authorized)
-        XCTAssertEqual(authorizedResponse.statusCode, 200)
-        XCTAssertEqual(String(decoding: body, as: UTF8.self), "ok")
+    /// 零配对通道：生产默认绑 ChannelConstants.fixedPort（扩展凭常量直连，
+    /// 服务端同源对齐见 ChannelConstants.fixedPort 注释）。
+    /// 固定端口可能被正在运行的正式版占用——跳过而非误红（测试封闭性优先）。
+    func testDefaultPortIsFixedChannelPort() throws {
+        let fixedServer = CaptureServer(
+            submitter: submitter, directoryStore: directoryStore
+        )
+        defer { fixedServer.stop() }
+        let result = fixedServer.start()
+        guard case let .running(fixedDirectory) = result else {
+            throw XCTSkip("固定端口被占用（正式版可能在运行），留待空闲环境")
+        }
+        XCTAssertEqual(fixedDirectory.port, Int(ChannelConstants.fixedPort), "默认绑固定端口")
+        XCTAssertEqual(fixedDirectory.pid, Int(ProcessInfo.processInfo.processIdentifier))
     }
 
     /// BR3.4 生命周期：start 写目录（与 running 结果一致）→ stop 删除；
-    /// 重启 token 轮换（stale token 不得复用）。
+    /// 重启 token 轮换（stale token 不得复用——主 token 守 /mcp，仍按此生命周期）。
     func testStartWritesDirectoryStopDeletesAndTokenRotates() {
         let first = server.start()
         guard case let .running(firstDirectory) = first else {
@@ -370,7 +376,8 @@ enum ServerFixtures {
         )
     }
 
-    /// NFR7.7：正常路径端口为回环随机（系统分配的临时端口，非固定口）。
+    /// NFR7.7（注入 { 0 } 口径）：注入随机端口时拿系统分配的临时端口——
+    /// 固定端口的生产行为由上方 testDefaultPortIsFixedChannelPort 钉。
     func testBoundPortIsLoopbackEphemeral() {
         let result = server.start()
         guard case let .running(directory) = result else {
@@ -381,105 +388,27 @@ enum ServerFixtures {
         XCTAssertEqual(directory.pid, Int(ProcessInfo.processInfo.processIdentifier))
     }
 
-    // MARK: u7 扩展配对（pairToken 双凭据，NFR7.11）
+    // MARK: 零配对通道准入（2026-11-20：X-Curator 通道头 + Host 校验）
 
-    /// 健康检查请求的小工厂：pairToken 用例反复用到同一形态。
-    private func healthRequest(token: String?) -> URLRequest {
+    /// 健康检查请求的小工厂：authorized=false 即不带通道头。
+    private func healthRequest(authorized: Bool = true) -> URLRequest {
         var request = URLRequest(url: baseURL.appending(path: "health"))
-        if let token {
-            request.setValue(token, forHTTPHeaderField: "X-Curator-Token")
+        if authorized {
+            request.setValue("1", forHTTPHeaderField: "X-Curator")
         }
         return request
     }
 
-    /// W1/C4 增补：pairToken 与主 token 同权——GET /health 与 POST /capture 双端点放行。
-    func testPairTokenAuthorizesHealthAndCapture() async throws {
-        try startRunningServer()
-        let pairToken = try XCTUnwrap(pairStore.read(), "start 后 pair.json 必须已有配对码")
-        XCTAssertEqual(pairToken.count, 64, "SecRandom 32 字节的 hex 形态")
-
-        let (_, healthResponse) = try await send(healthRequest(token: pairToken))
-        XCTAssertEqual(healthResponse.statusCode, 200, "pairToken 过 /health（W1 校验动词）")
-
-        let request = ServerFixtures.captureRequest(
-            baseURL: baseURL,
-            token: pairToken,
-            payloadJSON: #"{"source":"url","value":"https://example.com/paired"}"#
-        )
-        let (body, response) = try await send(request)
-        XCTAssertEqual(response.statusCode, 200, "pairToken 过 /capture")
-        XCTAssertTrue(
-            String(decoding: body, as: UTF8.self).contains(#""outcome":"created""#),
-            "pairToken 路径的收录语义与主 token 无差别"
-        )
-    }
-
-    /// BR3.5 同构扩展到双凭据：pairToken 错误 / 缺失 / 主 token 错误三种 401 字节级一致。
-    func testPairToken401MatchesOtherUnauthorizedFormsByteForByte() async throws {
-        try startRunningServer()
-        let payloadJSON = #"{"source":"url","value":"https://example.com/401-forms"}"#
-        let wrongPair = ServerFixtures.captureRequest(
-            baseURL: baseURL,
-            token: String(repeating: "f", count: 64),
-            payloadJSON: payloadJSON
-        )
-        let missing = ServerFixtures.captureRequest(
-            baseURL: baseURL, token: nil, payloadJSON: payloadJSON
-        )
-        let wrongMain = ServerFixtures.captureRequest(
-            baseURL: baseURL,
-            token: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            payloadJSON: payloadJSON
-        )
-
-        let (wrongPairBody, wrongPairResponse) = try await send(wrongPair)
-        let (missingBody, missingResponse) = try await send(missing)
-        let (wrongMainBody, wrongMainResponse) = try await send(wrongMain)
-
-        XCTAssertEqual(wrongPairResponse.statusCode, 401)
-        XCTAssertEqual(missingResponse.statusCode, 401)
-        XCTAssertEqual(wrongMainResponse.statusCode, 401)
-        XCTAssertEqual(wrongPairBody, missingBody, "pairToken 错误与缺失 401 字节级一致（防探测）")
-        XCTAssertEqual(wrongPairBody, wrongMainBody, "与主 token 路径的 401 字节级一致")
-        XCTAssertEqual(
-            wrongPairResponse.value(forHTTPHeaderField: "Content-Length"),
-            missingResponse.value(forHTTPHeaderField: "Content-Length")
-        )
-        XCTAssertEqual(submitter.submitCount, 0, "任一 401 都不触达业务编排")
-    }
-
-    /// W1 重置语义：原子替换后旧 pairToken 立即失效（比对只读当前文件）。
-    func testResetPairingInvalidatesOldTokenImmediately() async throws {
-        try startRunningServer()
-        let oldToken = try XCTUnwrap(pairStore.read())
-
-        let (_, beforeReset) = try await send(healthRequest(token: oldToken))
-        XCTAssertEqual(beforeReset.statusCode, 200, "前置：旧配对码可用")
-
-        let newToken = pairStore.regenerate()
-        XCTAssertNotEqual(newToken, oldToken, "重置必须轮换出全新配对码")
-
-        let (_, oldAfterReset) = try await send(healthRequest(token: oldToken))
-        XCTAssertEqual(oldAfterReset.statusCode, 401, "旧配对码即刻失效")
-        let (_, newAfterReset) = try await send(healthRequest(token: newToken))
-        XCTAssertEqual(newAfterReset.statusCode, 200, "新配对码即刻可用")
-    }
-
-    /// NFR7.11 存储面：pair.json 0600 属主独占；重置为原子替换——文件始终处于可解码终态。
-    func testPairFileIsOwnerOnlyAndResetKeepsDecodableState() throws {
+    /// C4（零配对版）：/health 同样要通道头——匿名 401、带 X-Curator: 1 → 200 ok。
+    func testHealthEndpointRequiresChannelHeader() async throws {
         try startRunningServer()
 
-        let attributes = try FileManager.default.attributesOfItem(atPath: pairStore.fileURL.path)
-        XCTAssertEqual(
-            (attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600,
-            "pair.json 权限必须 0600（配对码在文件里）"
-        )
-        let first = try XCTUnwrap(pairStore.read(), "start 已生成并落盘配对码")
-        XCTAssertFalse(first.isEmpty)
+        let (_, anonymousResponse) = try await send(healthRequest(authorized: false))
+        XCTAssertEqual(anonymousResponse.statusCode, 401)
 
-        _ = pairStore.regenerate()
-        let second = try XCTUnwrap(pairStore.read(), "重置是原子替换，读侧永远看到完整 JSON")
-        XCTAssertNotEqual(first, second)
+        let (body, authorizedResponse) = try await send(healthRequest())
+        XCTAssertEqual(authorizedResponse.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "ok")
     }
 }
 
@@ -515,21 +444,23 @@ extension CaptureServerTests {
         XCTAssertTrue(body.isEmpty)
     }
 
-    /// 配对码只够收录：/mcp 能改删整个资料库，扩展持有的配对码一律 401（与缺失 token 同一份字节）
-    func testMCPRouteRejectsPairTokenWithIdenticalUnauthorized() async throws {
+    /// 零配对准入只够收录：/mcp 能改删整个资料库，仅通道头（无主 token）一律 401
+    /// （与缺失 token 同一份字节）。
+    func testMCPRouteRequiresMainTokenWithIdenticalUnauthorized() async throws {
         var handled = false
         server.mcpHandler = { _ in
             handled = true
             return "should-not-run"
         }
         try startRunningServer()
-        let pairToken = try XCTUnwrap(pairStore.read())
 
-        let (pairBody, pairResponse) = try await send(mcpRequest(token: pairToken, body: "{}"))
+        var channelOnly = mcpRequest(token: nil, body: "{}")
+        channelOnly.setValue("1", forHTTPHeaderField: "X-Curator")
+        let (channelOnlyBody, channelOnlyResponse) = try await send(channelOnly)
         let (missingBody, missingResponse) = try await send(mcpRequest(token: nil, body: "{}"))
-        XCTAssertEqual(pairResponse.statusCode, 401)
+        XCTAssertEqual(channelOnlyResponse.statusCode, 401)
         XCTAssertEqual(missingResponse.statusCode, 401)
-        XCTAssertEqual(pairBody, missingBody)
+        XCTAssertEqual(channelOnlyBody, missingBody)
         XCTAssertFalse(handled, "鉴权失败不得进入处理器")
     }
 }
@@ -545,7 +476,8 @@ extension CaptureServerTests {
         try Data("x".utf8).write(to: blocker)
         let mirror = ChannelDirectoryStore(baseURL: blocker.appending(path: "nested"))
         server = CaptureServer(
-            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror], pairTokenStore: pairStore
+            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror],
+            portProvider: { 0 }
         )
         try startRunningServer()
         XCTAssertEqual(directoryStore.read(), directory, "主端点照常写入，通道 running")
@@ -556,7 +488,8 @@ extension CaptureServerTests {
         server.stop()
         let mirror = ChannelDirectoryStore(baseURL: baseDir.appending(path: "mirror"))
         server = CaptureServer(
-            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror], pairTokenStore: pairStore
+            submitter: submitter, directoryStore: directoryStore, mirrorStores: [mirror],
+            portProvider: { 0 }
         )
         try startRunningServer()
         XCTAssertEqual(mirror.read(), directory)

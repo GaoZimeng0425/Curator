@@ -15,7 +15,9 @@ enum CaptureServerStartResult {
 // MARK: - 通道准入凭据（NFR7.9）
 
 /// 启动期一次性生成：SecRandomCopyBytes 32 字节（256bit ≥ 契约的 128bit 下限），
-/// hex 编码进 X-Curator-Token 比对基与 channel.json；每次 start 重新生成（轮换）。
+/// hex 编码进 X-Curator-Token 比对基与 channel.json——零配对改造（2026-11-20）后
+/// 这枚主 token 只守 /mcp（改删整个库的口子）；/health 与 /capture 走零配对准入
+/// （Host 校验 + X-Curator 通道头）。每次 start 重新生成（轮换）。
 nonisolated enum CaptureToken {
     static func generate() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -131,9 +133,9 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
     let queue = DispatchQueue(label: "dev.curator.capture-server")
     private var listener: NWListener?
     private var connections: [Connection] = []
+    /// 已绑端口：Host 头校验的比对基——只认 `127.0.0.1` 或 `127.0.0.1:<port>`
+    private(set) var boundPort: UInt16?
     private var token = ""
-    /// u7 双凭据（NFR7.11）：pairToken 比对基的现读入口——重置配对即刻生效。
-    private var pairTokenProvider: (() -> String?)?
     private var onCapture: CaptureHandler?
     private var onMCP: MCPHandler?
 
@@ -177,20 +179,21 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             listener.cancel()
             return nil
         }
-        queue.sync { self.listener = listener }
+        queue.sync {
+            self.listener = listener
+            self.boundPort = port
+        }
         return port
     }
 
     /// 鉴权基与 /capture 编排回调就位（bind 成功后由 CaptureServer 调用）。
     func activate(
         token: String,
-        pairTokenProvider: (() -> String?)? = nil,
         onMCP: MCPHandler? = nil,
         onCapture: @escaping CaptureHandler
     ) {
         queue.sync {
             self.token = token
-            self.pairTokenProvider = pairTokenProvider
             self.onMCP = onMCP
             self.onCapture = onCapture
         }
@@ -202,8 +205,8 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             connections.removeAll()
             listener?.cancel()
             listener = nil
+            boundPort = nil
             token = ""
-            pairTokenProvider = nil
             onMCP = nil
         }
     }
@@ -221,21 +224,28 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
         connections.removeAll { $0 === connection }
     }
 
-    /// 鉴权中间层（BR3.5）：一切请求先过 token；通过才进路由。
-    /// u7 双凭据（NFR7.11）：主 token 与 pairToken 各自恒定时间比对，任一命中即过；
-    /// 401 构造不变——错误/缺失任一凭据仍是同一份字节（防探测语义不因增凭据放宽）。
-    func authorized(_ requestToken: String?) -> Bool {
-        // 空 token 的窗口（activate 前）一律拒绝——宁可误拒也不放过
-        guard !token.isEmpty, let requestToken else { return false }
-        if TokenComparison.constantTimeEquals(token, requestToken) {
-            return true
-        }
-        guard let pairToken = pairTokenProvider?(), !pairToken.isEmpty else { return false }
-        return TokenComparison.constantTimeEquals(pairToken, requestToken)
+    /// 通道头校验（零配对改造，2026-11-20）：/health 与 /capture 的唯一准入——
+    /// 必带 `X-Curator: 1`。它不是秘密，是「浏览器网页发不出」的结构性门槛：
+    /// form 提交无法携带自定义头；fetch 带自定义头必先 CORS 预检，本服务端不回
+    /// 预检（OPTIONS 落 default 404），预检失败则实际请求根本不发出。两条路都把
+    /// 「任意网页免预检投毒 multipart（安全名单 content-type，无自定义头即直达）」
+    /// 挡在发不出/过不来。真正的本机进程本可读 channel.json，对它无秘密可言。
+    func hasChannelHeader(_ headers: [String: String]) -> Bool {
+        headers["x-curator"] == "1"
+    }
+
+    /// Host 头校验：只认 `127.0.0.1` 或 `127.0.0.1:<boundPort>`。DNS rebinding
+    /// 攻击里浏览器按「同源」发请求、任意头发得出，唯独 Host 带的是攻击者域名——
+    /// 此校验即 rebinding 防线；对本机直连进程（curl 等）恒为回环形态零影响。
+    /// 对全部路由生效（含 /mcp）。
+    /// 措辞注意：不得出现出网符号字面量——NFR7.7 守卫用例对本目录做裸 contains 扫描。
+    func isLocalHostHeader(_ host: String?) -> Bool {
+        guard let host, !host.isEmpty else { return false }
+        return host == "127.0.0.1" || host == "127.0.0.1:\(boundPort ?? 0)"
     }
 
     /// 只认主 token（channel.json 里那枚，仅本用户可读）：/mcp 能改删整个资料库，
-    /// 浏览器扩展持有的配对码只够收录，不许借道 MCP。
+    /// 收录通道（浏览器扩展/分享扩展）的零配对准入只够 /capture，不许借道 MCP。
     func authorizedMain(_ requestToken: String?) -> Bool {
         guard !token.isEmpty, let requestToken else { return false }
         return TokenComparison.constantTimeEquals(token, requestToken)
@@ -258,18 +268,24 @@ final nonisolated class CaptureServerEngine: @unchecked Sendable {
             headers[name] = value
         }
 
-        // 鉴权先于路由与错误细分：401 不区分 token 缺失/错误（BR3.5）
-        guard authorized(headers["x-curator-token"]) else {
+        // 准入先于路由与错误细分：四类拒绝（Host 异常/通道头缺失/通道头错值/
+        // mcp token 缺失或错误）全部同一份 401 字节——外部无从区分拒绝原因（BR3.5）
+        guard isLocalHostHeader(headers["host"]) else {
             return respondAndClose(HTTPResponses.unauthorized(), on: connection)
         }
 
         switch (method, path) {
         case ("GET", "/health"):
+            guard hasChannelHeader(headers) else {
+                return respondAndClose(HTTPResponses.unauthorized(), on: connection)
+            }
             respondAndClose(HTTPResponses.ok(), on: connection)
         case ("POST", "/capture"):
+            guard hasChannelHeader(headers) else {
+                return respondAndClose(HTTPResponses.unauthorized(), on: connection)
+            }
             beginCaptureBody(headers: headers, bodyPrefix: bodyPrefix, connection: connection)
         case ("POST", "/mcp"):
-            // 401 同构：配对码过了上面的总闸，但在这里与缺失/错误 token 同一份字节
             guard authorizedMain(headers["x-curator-token"]) else {
                 return respondAndClose(HTTPResponses.unauthorized(), on: connection)
             }
@@ -489,8 +505,6 @@ final class CaptureServer {
     private let mirrorStores: [ChannelDirectoryStore]
     private let portProvider: () -> UInt16
     private let tokenProvider: () -> String
-    /// u7：配对码存储——与主 token 轮换周期解耦（NFR7.11）
-    private let pairTokenStore: PairTokenStore
     private let logger: any CaptureLogging
     private let engine = CaptureServerEngine()
 
@@ -502,9 +516,9 @@ final class CaptureServer {
         submitter: any WikiCaptureSubmitting,
         directoryStore: ChannelDirectoryStore,
         mirrorStores: [ChannelDirectoryStore] = [],
-        portProvider: @escaping () -> UInt16 = { 0 },
+        // 默认绑固定端口（零配对通道）：扩展凭常量直连；注入 { 0 } 仍走系统随机
+        portProvider: @escaping () -> UInt16 = { ChannelConstants.fixedPort },
         tokenProvider: @escaping () -> String = CaptureToken.generate,
-        pairTokenStore: PairTokenStore = PairTokenStore(),
         logger: any CaptureLogging = PulseCaptureLog()
     ) {
         self.submitter = submitter
@@ -512,7 +526,6 @@ final class CaptureServer {
         self.mirrorStores = mirrorStores
         self.portProvider = portProvider
         self.tokenProvider = tokenProvider
-        self.pairTokenStore = pairTokenStore
         self.logger = logger
     }
 
@@ -521,9 +534,6 @@ final class CaptureServer {
     func start() -> CaptureServerStartResult {
         stop() // 幂等清场：旧监听与旧目录不许跨 start 存活（stale 复用即红灯）
         let token = tokenProvider()
-        // 首启生成一次配对码（fd W1）：pairToken 只随用户重置轮换——
-        // 与主 token 每次 start 轮换的生命周期在此解耦（NFR7.11 additive）
-        _ = pairTokenStore.loadOrGenerate()
         for _ in 0 ..< Self.portRetryLimit {
             guard let port = engine.bind(port: portProvider()) else { continue }
             let directory = ChannelDirectory(
@@ -545,10 +555,8 @@ final class CaptureServer {
                     logger.recordFailure("通道目录镜像写入（分享扩展用）", error: error)
                 }
             }
-            // 比对基现读文件（不缓存 start 时刻的值）：重置配对在下一请求即生效
             engine.activate(
                 token: token,
-                pairTokenProvider: { [pairTokenStore] in pairTokenStore.read() },
                 onMCP: { [weak self] body, respond in
                     Task { @MainActor in
                         // 非 UTF-8 体按空串交给 MCP 服务，由它回 JSON-RPC Parse error

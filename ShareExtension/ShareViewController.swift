@@ -6,12 +6,10 @@ import UniformTypeIdentifiers
 /// 成功 ✓ 自动关；失败静态文本 + 系统按钮「打开 Curator」（NFR6.2 系统控件）。
 /// 零队列、零缓存、零自动重试（BR3.8）：一次提交，一个结局，绝无后台滞留。
 final class ShareViewController: NSViewController {
-    /// 扩展进程组合根：生产接缝注入（现读目录 + 单次回环 POST）
+    /// 扩展进程组合根：生产接缝注入（现读目录 + 单次回环 POST，零配对头）
     private lazy var submission = ShareSubmission(
         directoryReader: ShareSubmission.channelDirectoryReader(),
-        submitter: ShareSubmission.loopbackSubmitter(
-            directoryReader: ShareSubmission.channelDirectoryReader()
-        )
+        submitter: ShareSubmission.loopbackSubmitter()
     )
 
     private var payload: CapturePayload?

@@ -175,7 +175,8 @@ struct ShareSubmission {
     // MARK: C4 wire 构造
 
     /// multipart body：payload JSON 部件 + 可选 image 二进制部件。
-    /// token 不在体内——鉴权走 X-Curator-Token 头（C4 契约）。
+    /// 鉴权不在体内——零配对通道（2026-11-20）走 `X-Curator: 1` 头 +
+    /// 服务端 Host 校验，无需任何凭据。
     static func multipartBody(payload: CapturePayload) -> Data {
         var json: [String: Any] = [
             "source": payload.source.rawValue,
@@ -236,24 +237,20 @@ extension ShareSubmission {
     }
 
     /// 生产 submitter：单次 POST，5s 请求级超时；只发往 directoryReader 给出的回环地址。
-    /// 为什么发送侧再现读一次目录：接缝形状冻结为 (URL, Data)，鉴权头不进接缝——
-    /// 两次现读同一文件语义等价于一次快照，仍零缓存（stale 目录时两读一致失效）。
-    static func loopbackSubmitter(directoryReader: @escaping DirectoryReader) -> Submitter {
+    /// 零配对通道（2026-11-20）：鉴权只需 `X-Curator: 1` 通道头——发送侧不再需要
+    /// 读目录取 token，接缝保持 (URL, Data)（URL 由提交入口的现读目录构造）。
+    static func loopbackSubmitter() -> Submitter {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = requestTimeoutSeconds
         configuration.timeoutIntervalForResource = requestTimeoutSeconds + 1
         let session = URLSession(configuration: configuration)
         return { url, body in
-            guard let directory = directoryReader() else {
-                // 目录读不到 → 视同连接拒绝（appNotRunning 语义，BR3.8）
-                throw URLError(.cannotConnectToHost)
-            }
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
             request.setValue(
                 "multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type"
             )
-            request.setValue(directory.token, forHTTPHeaderField: "X-Curator-Token")
+            request.setValue("1", forHTTPHeaderField: "X-Curator")
             request.httpBody = body
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {

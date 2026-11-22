@@ -27,11 +27,10 @@ mkdir -p "$BUILD_DIR"
 if [ "$SKIP_GATES" != "--skip-gates" ]; then
   step "门 C 格式：swiftformat --lint"
   swiftformat --lint . >"$BUILD_DIR/gate-swiftformat.log" 2>&1 || { cat "$BUILD_DIR/gate-swiftformat.log"; die "门 C swiftformat 有违规"; }
-  ( cd extension && npx prettier --check . ) || die "门 C prettier 有违规"
+  ( cd extractor && npx prettier --check . ) || die "门 C prettier 有违规"
 
-  step "门 D 静态检查：swiftlint / eslint"
+  step "门 D 静态检查：swiftlint"
   swiftlint lint >"$BUILD_DIR/gate-swiftlint.log" 2>&1 || { cat "$BUILD_DIR/gate-swiftlint.log"; die "门 D swiftlint 非 0"; }
-  ( cd extension && npx eslint . ) || die "门 D eslint 非 0"
 
   step "门 A 全量测试：xcodebuild test（Swift 238 基线）"
   set -o pipefail
@@ -43,9 +42,10 @@ if [ "$SKIP_GATES" != "--skip-gates" ]; then
     || { grep -E "error:|failed" "$BUILD_DIR/gate-xcodebuild-test.log" | head; die "门 A Swift 测试有失败"; }
   set +o pipefail
 
-  step "门 A′/A″ extension：build（wxt+tsc）/ test（vitest）"
-  ( cd extension && npm run build ) || die "门 A′ extension build 失败"
-  ( cd extension && npm test -- --coverage ) || die "门 A″ vitest 有失败"
+  # 提取引擎门（2026-11-22 起替代原 extension 双门：扩展壳已删，只剩 extractor 包）
+  step "门 A′/A″ extractor：tsc / vitest"
+  ( cd extractor && npx tsc --noEmit ) || die "门 A′ extractor tsc 有错误"
+  ( cd extractor && npm test -- --coverage ) || die "门 A″ vitest 有失败"
   step "发布前门全绿 ✓"
 else
   step "跳过发布前门（--skip-gates）——仅限冒烟/调试用，正式发布禁止"
@@ -103,9 +103,15 @@ rm -rf "/Applications/$APP_NAME"
 cp -R "$APP" "/Applications/$APP_NAME"
 
 # ── 安装后冒烟：启动自检（退出码 0 + 统计输出 = 健康；deployment-strategy 在案）──
+# 看门狗（2026-11-22）：autoquit 正常 2s 退出，但实测存在非确定性启动挂死
+# （窗口恢复到副屏的时序，3 挂 2 过）——有 timeout 就套上，防流水线无限等。
 step "冒烟：--curator-dump-stats --curator-autoquit"
 set +e
-"/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+if command -v timeout >/dev/null 2>&1; then
+  timeout 60 "/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+else
+  "/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+fi
 SMOKE_RC=$?
 set -e
 cat "$BUILD_DIR/smoke.log"

@@ -294,7 +294,10 @@ import XCTest
         defer { try? FileManager.default.removeItem(at: baseDir) }
         let directoryStore = ChannelDirectoryStore(baseURL: baseDir)
         let scripted = ScriptedSubmitter(root: baseDir.appending(path: "wiki"))
-        let server = CaptureServer(submitter: scripted, directoryStore: directoryStore)
+        // 随机端口注入保持封闭（生产默认固定端口，见 CaptureServerTests 固定口用例）
+        let server = CaptureServer(
+            submitter: scripted, directoryStore: directoryStore, portProvider: { 0 }
+        )
         let started = server.start()
         defer { server.stop() }
         guard case let .running(directory) = started else {
@@ -302,10 +305,9 @@ import XCTest
         }
         XCTAssertEqual(directoryStore.read(), directory, "扩展读的就是这份 channel.json")
 
-        let reader = ShareSubmission.channelDirectoryReader(store: directoryStore)
         let submission = ShareSubmission(
-            directoryReader: reader,
-            submitter: ShareSubmission.loopbackSubmitter(directoryReader: reader)
+            directoryReader: ShareSubmission.channelDirectoryReader(store: directoryStore),
+            submitter: ShareSubmission.loopbackSubmitter()
         )
         let shareResult = await submission.submit(payload: CapturePayload(
             source: .imageData,

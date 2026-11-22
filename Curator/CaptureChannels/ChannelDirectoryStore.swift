@@ -8,6 +8,11 @@ import Foundation
 nonisolated enum ChannelConstants {
     static let appGroupID = "group.dev.curator.channels"
     static let fileName = "channel.json"
+    /// 固定回环端口（零配对通道，2026-11-20）：服务端默认绑这里，浏览器扩展
+    /// 的 CURATOR_PORT（extension/core/captureClient.ts）同值对齐——扩展不再需要
+    /// 任何配置即可找到服务端。选段 1024-49151 的 IANA 稀疏区，避开常见开发端口
+    /// 与 macOS 临时端口段（49152-65535）；被占走既有 3 次重试 → degraded 兜底。
+    static let fixedPort: UInt16 = 43180
 }
 
 // MARK: - 通道目录值对象（entities.md ChannelDirectory）

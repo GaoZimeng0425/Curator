@@ -34,6 +34,9 @@ xcuserdata/
 
 # u7 extension build artifacts（extension/ 前缀锚定，防误伤仓库其它生成物）
 extension/node_modules/
+extractor/node_modules/
+extractor/coverage/
+extractor/aidlc/
 extension/.output/
 extension/.wxt/
 extension/coverage/
