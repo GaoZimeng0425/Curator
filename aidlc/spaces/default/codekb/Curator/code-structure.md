@@ -1,107 +1,44 @@
 # Code Structure — Curator
 
-> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫）
+## 包/模块组织（仓库根）
+- `Curator/` — 主应用 target（SwiftUI，按功能域分目录，feature-first）
+- `ShareExtension/` — 分享扩展 target（3 个源文件 + entitlements + Info.plist）
+- `CuratorTests/` — 单元测试 target（38 文件 + `Fixtures/` 日报样本）
+- `CuratorUITests/` — UI/audit 测试 target（2 文件）
+- `extractor/` — npm 子包（TypeScript 提取引擎；`content/extractor.ts` 规格 + `app-extractor-entry.ts` App 入口 shim + `tests/`）
+- `scripts/build-extractor.sh` — extractor → `Curator/Resources/extractor-bundle.js` 打包脚本
+- `project.yml` / `build.sh` / `.swiftformat` / `.swiftlint.yml` / `DESIGN.md` / `AGENT-FLOW-SKELETON.md` — 构建与规范根文件
+- `design/` — 设计过程文档（线稿/规范/评审，非代码）
+- 已删（工作区未提交）：`extension/`（WXT 浏览器扩展整目录）
 
-## 目录组织
+## 主应用目录与文件分类
+- `Curator/App/`（Configuration）：`CuratorApp.swift`（组合根：装配 WikiLibrary/WikiCaptureService/CaptureServer/MCP/热键/面板，处理 `--mcp`/`--curator-*` 启动参数）、`AppModel.swift`（旧代 UI 纯状态，遗留）
+- `Curator/Wiki/`（Model/Repository，核心域）：`WikiLibrary`（运行时投影）、`WikiItem`/`WikiID`/`WikiSlug`（值类型与 id 推导）、`FileStore`（唯一写盘面）、`FrontmatterCodec`（YAML 子集编解码）、`WikiQuery`/`WikiTree`（查询纯函数）、`PendingProposalStore`（建议归位 JSONL）、`URLFixup`/`DirectoryFingerprint`/`WikiExporter`（工具/一次性导出）
+- `Curator/Capture/`（Service）：`CapturePayload`（契约 C2 载荷形状）、`CaptureTypeInference`（类型启发式）、`MetadataFetcher`（唯一出网点：通用/GitHub/B 站三分支）、`ArticleExtractor`（离屏 WKWebView 提取）、`BilibiliVideoLink`（B 站链接纯函数）、`FrontmostSource`（AX/AppleScript 读前台浏览器）
+- `Curator/CaptureChannels/`（Controller/Middleware）：`CaptureServer`（回环 HTTP 引擎+编排）、`MultipartParser`（流式收体状态机）、`ChannelDirectoryStore`（channel.json）、`ImageStore`（图片库+缩略图，遗留画廊路径仍在用）
+- `Curator/MCP/`（Controller/Service）：`WikiMCPServer`（JSON-RPC 双代际）、`WikiMCPTools`/`WikiMCPToolDefinitions`（10 工具实现与 schema）、`WikiMCPForwarder`（stdio→HTTP 转发）、`AgentManual`（about 手册）
+- `Curator/Views/` + `Curator/Views/Wiki/`（Static/UI）：三栏场景、列表/网格/卡片、详情、markdown 渲染（WKWebView）、快捷收录面板/中心、toast、原文查看器、B 站播放器、待确认清单、设置（`SettingsView`/`SettingsPanes` 四分类）
+- `Curator/Models/`（Model，旧代 SwiftData 时代为主）：`LibraryItem`/`ItemDraft`/`ItemChange`/`LibraryItemValidation`（@Model 持久实体）、`Project`/`ProjectEntry`/`ProjectStatus`/`Source`/`UserMark`（三手册时代）、`URLNormalizer`（新旧共用归一）
+- `Curator/Stores/`（旧代 Repository）：`ItemStore`（SwiftData 统一资料库）、`UserStateStore`（ProjectState）、`LibraryStore`（三手册只读镜像）、`DirectoryWatcher`（VFS 监听）
+- `Curator/Ports/`：`LibraryCorePort.swift`（契约 C1 端口聚合，旧代）
+- `Curator/Migration/`（Migration）：检测即迁编排器 + 差异清单 + 旧库读取（一次性）
+- `Curator/Parsing/`：`DailyReportParser`（三手册日报两遍式解析，旧代）
+- `Curator/Support/`（Utility）：`LogoStore`（favicon 缓存）、`PreviewImageResolver`（预览图源解析 actor）、`PulseLog`（错误留痕）
+- `Curator/Hotkey/`：`GlobalHotkeyCenter`（Carbon 热键 + 偏好）
+- `Curator/Theme/`：`Design.swift`（设计令牌单一来源：颜色/字阶/间距/圆角/密度）
+- `Curator/Resources/`：`extractor-bundle.js`（生成产物，提交进仓）
+- `Curator/Resources`/`Assets.xcassets`/`AppIcon.icns`/`Info.plist`（经 project.yml properties）/`Curator.entitlements`
 
-```
-Curator/                         # 仓库根
-├── project.yml                  # XcodeGen 工程声明（唯一工程真相，Curator.xcodeproj 是生成物）
-├── build.sh                     # 本地发布流水线（门禁→archive→手签→DMG→安装→冒烟）
-├── .swiftlint.yml / .swiftformat# Swift 质量链配置
-├── .mcp.json                    # 开发期 MCP 服务（context7/aws 等，非产品面）
-├── AGENTS.md                    # 仓库工作规则（测试纪律：不明确说跑就不跑）
-├── DESIGN.md                    # 设计规范 v6 + 滚动条留位硬规则
-├── AGENT-FLOW-SKELETON.md       # 开发流程骨架（五门 checklist）
-├── Curator/                     # 主应用源码（72 个 .swift，~12.9k 行）
-│   ├── App/                     # 组合根（CuratorApp / AppModel / MainWindowPresenter）
-│   ├── Wiki/                    # 文件树领域核心（11 文件：FileStore→WikiLibrary→视图）
-│   ├── Capture/                 # 收录契约与元数据抓取（C2 契约形状在此）
-│   ├── CaptureChannels/         # 回环 HTTP 通道（引擎/解析/凭据/配对）
-│   ├── MCP/                     # MCP 服务面（server/tools/definitions/forwarder/manual）
-│   ├── Models/                  # 条目模型（现役 WikiItem 相关 + 旧 SwiftData LibraryItem）
-│   ├── Views/ + Views/Wiki/     # SwiftUI 界面（18 文件）
-│   ├── Stores/ Ports/ Parsing/ Migration/  # 旧 SwiftData 架构遗留层
-│   ├── Support/                 # PreviewImageResolver / LogoStore / PulseLog
-│   ├── Hotkey/                  # Carbon 全局热键
-│   └── Theme/                   # Design.swift 设计令牌单一来源
-├── ShareExtension/              # 分享扩展（5 文件；2 文件共源编入主应用供单测）
-├── extension/                   # 浏览器扩展（WXT MV3, TypeScript, npm 子包）
-│   ├── core/                    # 纯逻辑（captureClient/pairing/popupState/typeInference）
-│   ├── content/                 # Readability 正文提取器
-│   ├── entrypoints/             # background(service worker)/popup/options/extractor
-│   └── tests/                   # vitest（5 文件 49 用例）
-├── CuratorTests/                # 单元测试（30 文件 251 用例 + Fixtures/ 5 个 md）
-├── CuratorUITests/              # XCUI 可访问性 audit（2 文件 6 用例）
-├── design/                      # 设计过程档案（线稿/tokens/竞品分析/需求稿，非源码）
-└── aidlc/ .claude/ .zcode/ ...  # AI-DLC 工作区与工具（扫描跳过）
-```
+## 代码模式（team.md Code Style 在代码里的兑现）
+- **Swift 6.0 默认 MainActor + 纯层 nonisolated**：状态对象 `@Observable @MainActor final class`（WikiLibrary/WikiCaptureService/CaptureServer/GlobalHotkeyCenter/ToastCenter/QuickCaptureCenter），经 `.environment()` 注入视图；纯函数集中 `nonisolated enum` 命名空间 + static（WikiQuery/BilibiliVideoLink/HeadMetadataParser/CaptureTypeInference/URLNormalizer/FrontmostLogic/ArticleExtractorLogic/WikiID/WikiSlug/MarkdownHTML）。
+- **队列封闭并发**：`CaptureServerEngine`/`Connection`/`MultipartParser` 用 `@unchecked Sendable` + 自有串行队列；跨隔离域单值传递用 `final class Box`（semaphore happens-before 注释成文）。
+- **协议端口 + 注入**：编排只依赖 `WikiCaptureSubmitting`/`MetadataFetching`/`ArticleExtracting`/`ImageStoring`/`CaptureLogging` 形状，测试注入桩；扩展进程组合根在 `ShareSubmission` 生产接缝。
+- **中文注释密度高且带依据编号**：注释普遍引用 FR/BR/AC/NFR/ADR/契约编号（如 BR3.4/NFR7.7/契约 C2）。
+- **安全纪律**：写盘一律原子（同卷 tmp+rename）；路径安全化拒绝绝对路径与 `..`；扩展名白名单；恒定时间 token 比较；HTTP 响应同构 401 防探测；CSP 禁脚本的 WebView 渲染。
+- **降级不阻断**：通道 degraded、favicon 缺席、正文提取失败、缩略图失败全部静默降级 + Pulse 留痕（NFR5 主线）。
+- **共源 membership**（project.yml）：`ShareSubmission`/`ShareFailureReason` 编进主 target（单测直测扩展进程逻辑）；Capture 纯函数 6 文件编进扩展 target（类型预览共源）。
 
-## 文件分类（按 code-analysis-guide 口径）
-
-| 分类 | 位置 | 说明 |
-|---|---|---|
-| Model/Entity | `Wiki/WikiItem.swift`、`Models/*`、`CaptureChannels/ChannelDirectoryStore.swift`（值对象部分） | WikiItem 纯值类型；LibraryItem 为旧 @Model |
-| Service/UseCase | `Wiki/WikiLibrary.swift`、`Wiki/WikiCaptureService.swift`、`MCP/WikiMCPTools.swift`、`Capture/MetadataFetcher.swift`、`Migration/MigrationRunner.swift` | 领域编排，全部 @MainActor @Observable 或显式隔离 |
-| Repository/DAO | `Wiki/FileStore.swift`、`Wiki/PendingProposalStore.swift`、`CaptureChannels/ChannelDirectoryStore.swift`、`CaptureChannels/PairTokenStore.swift`、`Stores/ItemStore.swift`(旧) | 唯一写盘面；原子写/0600/废纸篓语义统一 |
-| Controller/Handler | `CaptureChannels/CaptureServer.swift`、`MCP/WikiMCPServer.swift`、`ShareExtension/ShareViewController.swift`、`extension/entrypoints/background.ts` | 请求路由/协议处理 |
-| Middleware | `CaptureChannels/MultipartParser.swift`、`WikiMCPForwarder.swift`、TokenComparison/HTTPResponses（CaptureServer.swift 内） | 鉴权/解析/转发中间层 |
-| Utility/Helper | `Wiki/URLFixup.swift`、`Models/URLNormalizer.swift`、`Wiki/DirectoryFingerprint.swift`、`Support/*` | 纯函数与缓存 |
-| Configuration | `App/CuratorApp.swift`（组合根）、`Theme/Design.swift`、`project.yml`、`build.sh` | 装配/令牌/构建 |
-| Test | `CuratorTests/`、`CuratorUITests/`、`extension/tests/` | 见 code-quality-assessment.md |
-| Static/Asset | `Assets.xcassets`、`AppIcon.icns`、`extension/entrypoints/*/popup.css` | 极少量 |
-
-## 代码模式（实测归纳）
-
-### 1. enum 命名空间 + static 纯函数（无例子的类型一律 enum）
-
-工具/纯逻辑零状态的类型全部用 `enum` 防实例化，是全库最一致的约定：
-
-- `FrontmatterCodec`、`WikiQuery`、`WikiTree`、`WikiID`、`WikiSlug`、`URLFixup`、`URLNormalizer`、`CaptureTypeInference`、`MarkdownHTML`、`HeadMetadataParser`、`GitHubRepoDetection`、`DirectoryFingerprint`、`AgentManual`、`WikiMCPTools`、`WikiMCPToolDefinitions`、`TokenComparison`、`HTTPResponses`、`CaptureToken`、`WikiExporter`、`LibraryItemValidation`、`ShareFailureMapping`、`LibraryBuilder`、`DailyReportParser`、`ClipboardReader`。
-
-### 2. @Observable + @MainActor 状态对象，环境注入
-
-Swift 6 默认 MainActor 隔离下，状态面一律 `@Observable @MainActor final class`，经 `.environment()` 注入视图树：`WikiLibrary`、`WikiCaptureService`、`QuickCaptureCenter`、`MainWindowPresenter`、`GlobalHotkeyCenter`、`ExtensionPairingModel`、`CaptureServer`。纯 IO / 跨线程类显式 `nonisolated`（FileStore、ChannelDirectoryStore、PairTokenStore、PendingProposalStore、LogoStore、MultipartParser）或 actor（PreviewImageResolver）。
-
-### 3. 中文「为什么」注释 = 决策档案
-
-几乎每个非平凡决策的注释都写明**为什么 + 依据编号 + 日期/用户裁决**，例如：
-
-- `FileStore`：「删除=移入废纸篓（FileManager.trashItem，可逆）」
-- `WikiLibrary.refresh`：「stat-only 指纹：无文件变化整跳——否则每 2s 全量解析 761 个 md，点击被它堵住」
-- `CuratorApp`：「测试宿主不占端口」「退出即失效（BR3.4）」
-- `project.yml`：「为什么 CODE_SIGNING_ALLOWED=NO：App Group entitlement 会被 Xcode 27 的 GatherProvisioningInputs 判定需 provisioning profile…」
-- 依据体系：BR（业务规则）/ NFR / ADR / fd / nfr-design / AC 编号 + 「2026-11-XX 用户裁决」——注释即微型 ADR。
-
-### 4. 契约编号注释（u1-u7 单元划分痕迹）
-
-早期按单元（u1 library-core / u2 capture / u3 channel / u4 UI / u5 / u6 migration / u7 extension）开发，代码里保留 `契约 C1/C2/C4`、`W1-W5`、`T5/T6/T7` 等接缝标注；协议位（`WikiCaptureSubmitting`、`MetadataFetching`、`ItemDraftSourcing`、`FetchDeps` in TS）作为测试注入接缝。
-
-### 5. 性能注释带实测数据
-
-注释里写实测数字与日期：「单次 30–90ms（web 进程字体登记）」「首点 ~80ms」「~500KB 页面全量下载需 ~4s（2026-11-04 实测）」——优化皆可追溯。
-
-### 6. 记忆化 + 版本计数
-
-`WikiLibrary` 用 `version: UInt64` 驱动 `filtered`/`tree`/`topTags` 三组 memo；`.equatable()` 视图（WikiGridCard/WikiListView 行卡）配合 List/LazyVGrid 控制重算面。
-
-### 7. 错误前缀约定（agent 自愈面）
-
-MCP 工具错误文本统一前缀：`not_found:` / `invalid_id:` / `invalid_params:` / `io_error:` / `invalid_status:`（`WikiMCPTools.call` 注释在案）。
-
-### 8. Swift/TS 双侧镜像 + pinning 测试
-
-`extension/core/typeInference.ts` 是 `CaptureTypeInference` 的 TS 忠实复刻（含同一份视频域名表），注释声明「drift-free via pinned tests」——展示型推导不回传 suggestedType，服务端推导保持权威。
-
-## 依赖方向（包内）
-
-- `Views/*` → `WikiLibrary` / `WikiCaptureService` / `QuickCaptureCenter` / Design / Support（严格单向，视图不碰 FileStore）
-- `WikiCaptureService` → `WikiLibrary` + `MetadataFetching`（协议注入）
-- `WikiLibrary` → `FileStore` + `PendingProposalStore` + `WikiQuery`/`WikiTree`（纯函数）
-- `FileStore` → `FrontmatterCodec` + `WikiSlug`
-- `CaptureServer` → `WikiCaptureSubmitting`（协议）+ Engine + 目录/凭据 store
-- `WikiMCPServer`/`WikiMCPTools` → `WikiLibrary` + `WikiCaptureService` + `URLFixup`
-- 旧层（Stores/Migration/Parsing/Models-LibraryItem）只被 `--curator-export-wiki` 路径与 ShareExtension 共源引用，不进新链路
-- 无循环依赖（同文件共置的互逆类型除外，如 CaptureServer ↔ Connection 弱引用）
-
-> 完整组件清单与职责见 component-inventory.md；依赖版本见 dependencies.md。
+## extractor 包结构
+- `content/extractor.ts` — 唯一规格源：Readability 打分（深 clone 防改写活页）、turndown 转 markdown（`_` 不转义、微信 data-src 懒图规则、列表标记单空格）、64 字下限、3s 提取守卫
+- `app-extractor-entry.ts` — 同步入口 shim：`window.__curatorExtractArticle()` 返回 JSON 串或 null（evaluateJavaScript 桥不了 Promise）
+- `tests/extractor.test.ts` — jsdom + 静态 HTML fixture 直测提取

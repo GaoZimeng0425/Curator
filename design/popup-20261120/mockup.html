@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Curator 收录弹窗 · 状态走查 v2 · 2026-11-20</title>
+    <style>
+      /* ============================================================
+         Curator Extension Popup · 静态稿 v2(现代 Apple)· 2026-11-20
+         v1(管制台语法:发丝线 + 全大写 micro + LED)被否,重出。
+         v2 语法:iOS systemGroupedBackground 分层卡 ——
+           底 #F2F2F7 / #1C1C1E,白卡 / #2C2C2E,r16 + 柔和环境阴影;
+           分隔线只出现在卡内行间(黑 12% / 白 10%);
+           v2.1:主按钮 = 毛玻璃材质胶囊(半透 + backdrop blur/saturate +
+           顶缘高光 + 双细描边),墨色文字;琥珀退出按钮,只留图标;
+           无全大写标签;动效只动 transform/opacity;
+           类型五色重饱和为 Apple tint 胶囊,与标题同行对齐。
+         ============================================================ */
+
+      :root {
+        color-scheme: light;
+
+        /* 面层:iOS systemGroupedBackground 族 */
+        --base: #f2f2f7;
+        --card: #ffffff;
+
+        /* 文字:iOS label 语义族 */
+        --label: #1c1c1e;
+        --label-2: rgba(60, 60, 67, 0.62);
+        --label-3: rgba(60, 60, 67, 0.34);
+
+        /* 卡内行间分隔(极淡) */
+        --sep: rgba(60, 60, 67, 0.12);
+
+        /* 阴影:柔和环境层级(替代 v1 发丝线) */
+        --card-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+        --win-shadow: 0 18px 50px rgba(0, 0, 0, 0.16);
+
+        /* 品牌:琥珀唯一强调(按钮深浅各调一档保白字对比) */
+        --amber: #b8860b;
+        --amber-40: rgba(184, 134, 11, 0.4);
+
+        /* 状态点:系统绿 / 系统灰 */
+        --dot-on: #34c759;
+        --dot-off: #8e8e93;
+
+        /* 成功反馈:created 系统绿 / existing 冷静灰 */
+        --ok-green: #34c759;
+        --ok-gray: #8e8e93;
+
+        /* danger 仅 failed(iOS systemRed 族) */
+        --red-main: #d70015;
+        --red-sub: rgba(215, 0, 21, 0.78);
+        --red-bg: rgba(255, 59, 48, 0.12);
+
+        /* favicon 兜底单字母芯片 */
+        --fav-bg: rgba(120, 120, 128, 0.14);
+        --fav-ink: #58585d;
+
+        /* 类型胶囊(Apple tint 语系重饱和;15% 底 + 深字,无边框) */
+        --chip-tech: #0967d2;     --chip-tech-bg: rgba(0, 122, 255, 0.14);
+        --chip-article: #1e7d3a;  --chip-article-bg: rgba(52, 199, 89, 0.15);
+        --chip-design: #8b3fc7;   --chip-design-bg: rgba(175, 82, 222, 0.14);
+        --chip-video: #b85c00;    --chip-video-bg: rgba(255, 149, 0, 0.15);
+
+        /* 字体:tokens.css O1 豁免链 = Apple 方向 */
+        --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", sans-serif;
+        --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          --base: #1c1c1e;
+          --card: #2c2c2e;
+          --label: #f5f5f7;
+          --label-2: rgba(235, 235, 245, 0.62);
+          --label-3: rgba(235, 235, 245, 0.34);
+          --sep: rgba(255, 255, 255, 0.1);
+          --card-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+          --win-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+          --amber: #a67c0e;
+          --amber-40: rgba(166, 124, 14, 0.4);
+          --dot-on: #30d158;
+          --dot-off: #8e8e93;
+          --ok-green: #30d158;
+          --ok-gray: #98989e;
+          --red-main: #ff6961;
+          --red-sub: rgba(255, 105, 97, 0.85);
+          --red-bg: rgba(255, 69, 58, 0.16);
+          --fav-bg: rgba(120, 120, 128, 0.26);
+          --fav-ink: #c7c7cc;
+          --chip-tech: #7abaff;    --chip-tech-bg: rgba(10, 132, 255, 0.2);
+          --chip-article: #6cd97f; --chip-article-bg: rgba(48, 209, 88, 0.2);
+          --chip-design: #c98af0;  --chip-design-bg: rgba(191, 90, 242, 0.2);
+          --chip-video: #ffab40;   --chip-video-bg: rgba(255, 159, 10, 0.2);
+        }
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --base: #1c1c1e;
+        --card: #2c2c2e;
+        --label: #f5f5f7;
+        --label-2: rgba(235, 235, 245, 0.62);
+        --label-3: rgba(235, 235, 245, 0.34);
+        --sep: rgba(255, 255, 255, 0.1);
+        --card-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+        --win-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+        --amber: #a67c0e;
+        --amber-40: rgba(166, 124, 14, 0.4);
+        --dot-on: #30d158;
+        --dot-off: #8e8e93;
+        --ok-green: #30d158;
+        --ok-gray: #98989e;
+        --red-main: #ff6961;
+        --red-sub: rgba(255, 105, 97, 0.85);
+        --red-bg: rgba(255, 69, 58, 0.16);
+        --fav-bg: rgba(120, 120, 128, 0.26);
+        --fav-ink: #c7c7cc;
+        --chip-tech: #7abaff;    --chip-tech-bg: rgba(10, 132, 255, 0.2);
+        --chip-article: #6cd97f; --chip-article-bg: rgba(48, 209, 88, 0.2);
+        --chip-design: #c98af0;  --chip-design-bg: rgba(191, 90, 242, 0.2);
+        --chip-video: #ffab40;   --chip-video-bg: rgba(255, 159, 10, 0.2);
+      }
+
+      * { box-sizing: border-box; }
+
+      ::selection { background: rgba(184, 134, 11, 0.25); }
+      :root[data-theme="dark"] ::selection,
+      :root:not([data-theme="light"]) ::selection { background: rgba(224, 179, 79, 0.3); }
+
+      body {
+        margin: 0;
+        padding: 40px 32px 48px;
+        background: #e2e2e7;
+        color: var(--label);
+        font: 13px/1.6 var(--font-system);
+        -webkit-font-smoothing: antialiased;
+      }
+      :root:not([data-theme="light"]) body,
+      :root[data-theme="dark"] body { background: #060607; }
+
+      .wrap { max-width: 680px; margin: 0 auto; }
+
+      /* ---------- 走查页页头 ---------- */
+
+      .doc-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 24px;
+        margin-bottom: 36px;
+      }
+      .doc-head h1 { font-size: 17px; font-weight: 600; margin: 6px 0 4px; letter-spacing: -0.01em; }
+      .doc-meta { font: 400 11px/1.5 var(--font-mono); color: #58585d; }
+      :root:not([data-theme="light"]) .doc-meta,
+      :root[data-theme="dark"] .doc-meta { color: #98989e; }
+
+      /* 分段控件(UISegmentedControl 观感) */
+      .switch {
+        display: inline-flex;
+        flex: none;
+        padding: 2px;
+        gap: 2px;
+        border-radius: 9px;
+        background: rgba(120, 120, 128, 0.18);
+      }
+      .switch button {
+        font: 500 12px/1 var(--font-system);
+        padding: 6px 12px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--label-2);
+        cursor: pointer;
+        transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .switch button:active { transform: scale(0.96); }
+      .switch button[aria-pressed="true"] {
+        background: #ffffff;
+        color: #1c1c1e;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+      }
+      :root:not([data-theme="light"]) .switch button[aria-pressed="true"],
+      :root[data-theme="dark"] .switch button[aria-pressed="true"] {
+        background: #636366;
+        color: #f5f5f7;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+      }
+
+      /* ---------- 状态舞台 ---------- */
+
+      .stages { display: flex; flex-direction: column; gap: 36px; }
+      .stage {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+      .stage-note h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; letter-spacing: -0.01em; }
+      .stage-note p { margin: 0; font-size: 12px; line-height: 1.7; color: #58585d; }
+      .stage-note p + p { margin-top: 4px; }
+      :root:not([data-theme="light"]) .stage-note p,
+      :root[data-theme="dark"] .stage-note p { color: #98989e; }
+
+      .mono { font-family: var(--font-mono); }
+
+      /* ---------- 弹窗本体(356px) ---------- */
+
+      .popup {
+        width: 356px;
+        padding: 16px;
+        background: var(--base);
+        border-radius: 12px;
+        box-shadow: var(--win-shadow);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      /* 内容卡:浮起靠环境阴影,层级不再靠描边 */
+      .card {
+        background: var(--card);
+        border-radius: 16px;
+        box-shadow: var(--card-shadow);
+      }
+
+      .page-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+      }
+      .fav {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        background: var(--fav-bg);
+        color: var(--fav-ink);
+        display: grid;
+        place-items: center;
+        font: 600 12px/1 var(--font-system);
+        flex: none;
+      }
+      .page-meta { min-width: 0; flex: 1; display: block; }
+      /* v2.1:标题行 = 标题 + 类型胶囊同行——胶囊与标题精确对齐,
+         不再跟着两行内容整体垂直居中 */
+      .title-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .page-title {
+        display: block;
+        min-width: 0;
+        flex: 1;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--label);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .page-host {
+        display: block;
+        margin-top: 2px;
+        font: 400 12px/1 var(--font-mono);
+        color: var(--label-2);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* 类型胶囊:淡彩底 + 同色深字,无边框,r999 */
+      .chip {
+        flex: none;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1;
+        padding: 4px 10px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      .chip--tech   { color: var(--chip-tech);   background: var(--chip-tech-bg); }
+      .chip--article { color: var(--chip-article); background: var(--chip-article-bg); }
+      .chip--design { color: var(--chip-design); background: var(--chip-design-bg); }
+      .chip--video  { color: var(--chip-video);  background: var(--chip-video-bg); }
+
+      /* 状态行:小圆点 + 常规灰字;分隔线缩进到文字对齐(48px = 14+24+10) */
+      .status-row {
+        margin: 0 14px 0 48px;
+        padding: 10px 0;
+        border-top: 1px solid var(--sep);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: var(--label-2);
+      }
+      .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dot-on); flex: none; }
+      .dot.off { background: var(--dot-off); }
+
+      /* 主按钮:毛玻璃材质胶囊(v2.1)——半透面板 + backdrop 模糊/增饱和 +
+         顶缘高光 + 内外双细描边,墨色文字;按下 scale 0.97。
+         琥珀自此退出按钮,只留在图标与选区。 */
+      .btn {
+        width: 100%;
+        height: 38px;
+        border: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.58);
+        -webkit-backdrop-filter: blur(18px) saturate(1.7);
+        backdrop-filter: blur(18px) saturate(1.7);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.9),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+          0 0 0 1px rgba(0, 0, 0, 0.05),
+          0 3px 12px rgba(0, 0, 0, 0.1);
+        color: var(--label);
+        font: 600 15px/1 var(--font-system);
+        letter-spacing: -0.01em;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+        transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      .btn:not([disabled]):active { transform: scale(0.97); }
+      .btn[disabled] { opacity: 0.55; cursor: default; }
+      :root:not([data-theme="light"]) .btn,
+      :root[data-theme="dark"] .btn {
+        background: rgba(120, 120, 128, 0.26);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.26),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+          0 3px 12px rgba(0, 0, 0, 0.38);
+      }
+
+      .hint { margin: 0; text-align: center; font-size: 12px; line-height: 1.45; color: var(--label-3); }
+
+      /* submitting:按钮内嵌小圆环 spinner(v2.1 随玻璃按钮改墨色) */
+      .spinner {
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        border: 2px solid rgba(120, 120, 128, 0.35);
+        border-top-color: var(--label);
+        animation: spin 0.8s linear infinite;
+        flex: none;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      /* success:check 圆 + 主/副文案 + 3px 圆头倒计时条 */
+      .result { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+      .ok {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        flex: none;
+        background: var(--ok-green);
+      }
+      .ok.gray { background: var(--ok-gray); }
+      .ok svg { width: 14px; height: 14px; color: #ffffff; }
+      .result-col { min-width: 0; }
+      .result-main {
+        display: block;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--label);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .result-sub { margin-top: 1px; font-size: 12px; color: var(--label-2); }
+      .timer { height: 3px; border-radius: 999px; background: var(--sep); overflow: hidden; }
+      .timer i {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: var(--ok-green);
+        transform-origin: left center;
+        animation: timer 2s linear forwards;
+      }
+      .timer.gray i { background: var(--ok-gray); }
+      @keyframes timer {
+        from { transform: scaleX(1); }
+        to { transform: scaleX(0); }
+      }
+
+      /* failed:淡红圆角卡 + 深红文字 + SF 风格感叹图标 */
+      .error-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: var(--red-bg);
+      }
+      .error-card svg { width: 19px; height: 19px; color: var(--red-main); flex: none; margin-top: 1px; }
+      .err-main { font-size: 13px; font-weight: 600; color: var(--red-main); }
+      .err-sub { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--red-sub); }
+
+      .doc-foot {
+        margin-top: 44px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(120, 120, 128, 0.24);
+        font: 400 11px/1.7 var(--font-mono);
+        color: #58585d;
+      }
+      :root:not([data-theme="light"]) .doc-foot,
+      :root[data-theme="dark"] .doc-foot { color: #98989e; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .spinner, .timer i { animation: none; }
+        .btn, .switch button { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="doc-head">
+        <div>
+          <h1>收录弹窗 · 状态走查</h1>
+          <div class="doc-meta">356px · 零配对 · 2026-11-20 · v2.1 现代 Apple</div>
+        </div>
+        <div class="switch" role="group" aria-label="主题切换">
+          <button type="button" data-theme-btn="" aria-pressed="true">跟随</button>
+          <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+          <button type="button" data-theme-btn="dark" aria-pressed="false">深色</button>
+        </div>
+      </header>
+
+      <main class="stages">
+        <!-- 01 · 收录就绪 -->
+        <section class="stage">
+          <aside class="stage-note">
+            <h2>01 · 收录就绪</h2>
+            <p>白卡浮在 #F2F2F7 底上:圆角 16 + 柔和环境阴影,层级不靠描边。分隔线只出现在卡内行间,且缩进到与标题文字对齐。</p>
+            <p>状态 = 系统绿小圆点 + 常规灰字「Curator 运行中」;主按钮 = 毛玻璃材质胶囊(半透面板 + backdrop 模糊 + 顶缘高光 + 内外细描边),墨色文字,按下 scale 0.97。</p>
+          </aside>
+          <div class="popup">
+            <div class="card">
+              <div class="page-row">
+                <span class="fav">G</span>
+                <span class="page-meta">
+                  <span class="title-line">
+                    <span class="page-title">microsoft / TypeScript · GitHub</span>
+                    <span class="chip chip--tech">技术栈</span>
+                  </span>
+                  <span class="page-host">github.com</span>
+                </span>
+              </div>
+              <div class="status-row">
+                <span class="dot"></span>
+                Curator 运行中
+              </div>
+            </div>
+            <button type="button" class="btn">收录</button>
+            <p class="hint">类型自动识别,收下后先进入待整理</p>
+          </div>
+        </section>
+
+        <!-- 02 · 收录中 -->
+        <section class="stage">
+          <aside class="stage-note">
+            <h2>02 · 收录中</h2>
+            <p>按钮内嵌 15px 白色圆环 spinner(Apple ProgressView 习语)+「收录中…」,无遮罩、无大转圈、不改布局尺寸。</p>
+            <p>等待期间按钮不可再点;页面卡与状态行保持原位,无跳动。</p>
+          </aside>
+          <div class="popup">
+            <div class="card">
+              <div class="page-row">
+                <span class="fav">S</span>
+                <span class="page-meta">
+                  <span class="title-line">
+                    <span class="page-title">Swift 6.2 Released - Swift.org</span>
+                    <span class="chip chip--article">文章</span>
+                  </span>
+                  <span class="page-host">swift.org</span>
+                </span>
+              </div>
+              <div class="status-row">
+                <span class="dot"></span>
+                Curator 运行中
+              </div>
+            </div>
+            <button type="button" class="btn" disabled>
+              <span class="spinner" aria-hidden="true"></span>
+              收录中…
+            </button>
+          </div>
+        </section>
+
+        <!-- 03 · 已入库 -->
+        <section class="stage">
+          <aside class="stage-note">
+            <h2>03 · 已入库</h2>
+            <p>系统绿 check 圆(Apple 成功习语)+「已入库《标题》」,标题中段截断。</p>
+            <p>3px 圆头细条以 scaleX 读出自动关闭倒计时,颜色与 check 圆同源(绿);reduced-motion 下静止。</p>
+          </aside>
+          <div class="popup">
+            <div class="card">
+              <div class="page-row">
+                <span class="fav">R</span>
+                <span class="page-meta">
+                  <span class="title-line">
+                    <span class="page-title">科技爱好者周刊(第 300 期)- 阮一峰的网络日志</span>
+                    <span class="chip chip--article">文章</span>
+                  </span>
+                  <span class="page-host">ruanyifeng.com</span>
+                </span>
+              </div>
+            </div>
+            <div class="result">
+              <span class="ok">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </span>
+              <span class="result-col">
+                <span class="result-main">已入库《科技爱好者周刊(第 300 期)》</span>
+                <span class="result-sub">即将自动关闭</span>
+              </span>
+            </div>
+            <div class="timer" aria-hidden="true"><i></i></div>
+          </div>
+        </section>
+
+        <!-- 04 · 已在库 -->
+        <section class="stage">
+          <aside class="stage-note">
+            <h2>04 · 已在库</h2>
+            <p>重复不是错误:灰色 check 圆保持冷静,不绿不红;与「已入库」同构,只换配色与文案。</p>
+            <p>倒计时条同步换灰,整套反馈不升调。</p>
+          </aside>
+          <div class="popup">
+            <div class="card">
+              <div class="page-row">
+                <span class="fav">Y</span>
+                <span class="page-meta">
+                  <span class="title-line">
+                    <span class="page-title">Designing Fluid Interfaces - WWDC18 - YouTube</span>
+                    <span class="chip chip--video">视频</span>
+                  </span>
+                  <span class="page-host">youtube.com</span>
+                </span>
+              </div>
+            </div>
+            <div class="result">
+              <span class="ok gray">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </span>
+              <span class="result-col">
+                <span class="result-main">已在库《Designing Fluid Interfaces》</span>
+                <span class="result-sub">即将自动关闭</span>
+              </span>
+            </div>
+            <div class="timer gray" aria-hidden="true"><i></i></div>
+          </div>
+        </section>
+
+        <!-- 05 · Curator 未运行 -->
+        <section class="stage">
+          <aside class="stage-note">
+            <h2>05 · Curator 未运行</h2>
+            <p>danger 仅此态出场:12% 红底圆角卡 + 深红文字 + SF 风格感叹圆标,主说明 + 副文案;此态下页面卡不再带状态行(错误卡接管状态语义)。</p>
+            <p>主按钮同步挂起(玻璃整体降透明 55%);「收录失败」「收录超时」复用同结构换文案。</p>
+          </aside>
+          <div class="popup">
+            <div class="card">
+              <div class="page-row">
+                <span class="fav">F</span>
+                <span class="page-meta">
+                  <span class="title-line">
+                    <span class="page-title">Curator Icon Set · Library - Figma</span>
+                    <span class="chip chip--design">设计图</span>
+                  </span>
+                  <span class="page-host">figma.com</span>
+                </span>
+              </div>
+            </div>
+            <div class="error-card">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" fill="currentColor"/>
+                <rect x="10.9" y="6.2" width="2.2" height="7.2" rx="1.1" fill="#ffffff"/>
+                <circle cx="12" cy="16.6" r="1.3" fill="#ffffff"/>
+              </svg>
+              <span>
+                <span class="err-main">Curator 未运行</span>
+                <span class="err-sub" style="display: block">打开 Curator 应用后即可收录,无需任何配对</span>
+              </span>
+            </div>
+            <button type="button" class="btn" disabled>收录</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="doc-foot">
+        底/卡 = iOS systemGroupedBackground 族 · 类型五色为品牌保留(琥珀退守图标) · 动效只动 transform/opacity
+        <br />v2(2026-11-20):弃发丝线/全大写/LED 管制台语法,转现代 Apple 分层卡语系
+        <br />v2.1:主按钮毛玻璃化(琥珀退出按钮)、类型胶囊与标题同行对齐、标题/结果行截断修复
+      </footer>
+    </div>
+
+    <script>
+      // 内建浅/深切换;默认跟 prefers-color-scheme(data-theme 留空 = 跟随)。
+      const root = document.documentElement;
+      const buttons = Array.from(document.querySelectorAll("[data-theme-btn]"));
+      function applyTheme(mode) {
+        if (mode) root.dataset.theme = mode;
+        else delete root.dataset.theme;
+        for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.themeBtn === mode));
+      }
+      for (const b of buttons) b.addEventListener("click", () => applyTheme(b.dataset.themeBtn));
+    </script>
+  </body>
+</html>

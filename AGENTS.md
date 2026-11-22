@@ -1,9 +1,17 @@
 # AGENTS.md — 本仓库工作规则
 
-## 测试纪律（2026-11-12 用户指令）
+## 每轮改动的验证口径（2026-11-21 用户指令，两次强调）
 
-- **用户不明确说跑，就不跑任何测试**——单测（`xcodebuild test` 的 CuratorTests）与 e2e/UI 测试（CuratorUITests / XCUI）都包括在内。
-- **e2e / UI 测试尤其如此**：只有用户明确点名要跑，才可以跑；默认一律不碰。
-- 改代码的验证口径：动了文件/目录结构后 `xcodegen generate`；`xcodebuild build` 编译通过即可。界面效果由用户在检查点眼验，不自测 UI。
+- **每轮改动后自动执行 `./build.sh`，不需要用户提醒**——这是完整流水线：门 C/D 格式与静态检查 → 门 A 全量单测 + extractor tsc/vitest → Release archive/真签名/DMG → 装 /Applications → 冒烟 → 重启正式实例。build.sh 失败要修到绿才算本轮完成。
+- 动了文件/目录结构后先 `xcodegen generate` 再跑 build.sh。
+- 格式违规优先用修复模式（`swiftformat Curator CuratorTests ShareExtension`、extractor 里 `npx prettier --write <file>`），修完重跑 build.sh 过门。
+- 改 `extractor/content/extractor.ts` 后要重跑 `scripts/build-extractor.sh` 更新 App 内嵌 bundle（浏览器扩展壳已删，2026-11-22；提取引擎独立成 `extractor/` 包）。
 
-> 背景：测试宿主是未签名 Debug 构建，跑单测会触发「文稿」文件夹的系统授权弹窗；且历史上自行跑测试产生过环境红绿噪音。有测试需求时先问用户。
+## 测试纪律（2026-11-12 用户指令；2026-11-21 修订）
+
+- **不单独主动跑任何测试**——`xcodebuild test`（CuratorTests 单测）与 e2e/UI 测试（CuratorUITests / XCUI）都包括在内；用户明确点名才单独跑。
+- **例外：`./build.sh` 的门 A 全量单测随脚本自动运行**——用户 2026-11-21 指令「每次自动执行 build.sh」已把这条授权内化进流水线；门 A 失败照常修到绿。
+- **e2e / UI 测试（XCUI）永远只有用户明确点名才跑**，build.sh 门 A 也不含它们。
+- 界面效果由用户在检查点眼验，不自测 UI。
+
+> 背景：测试宿主曾是未签名 Debug 构建，单独跑单测会触发「文稿」文件夹的系统授权弹窗，且历史上自行跑测试产生过环境红绿噪音；build.sh 流水线内的门 A 是用户指定的固定口径，不在此列。

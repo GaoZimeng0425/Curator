@@ -1,70 +1,76 @@
 # API Documentation — Curator
 
-> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫）
-> 注：现网 MCP 工具为 **10 个**（brief 所写 8 个为旧口径；`propose_move`/`about` 为后增）。
+## 回环 HTTP 通道（CaptureServer · `Curator/CaptureChannels/CaptureServer.swift`）
 
-## 1. MCP 工具面（stdio JSON-RPC 2.0，经 `Curator --mcp` 转发）
+- **绑定**：`NWParameters.requiredLocalEndpoint = 127.0.0.1`（内核级排除对外网卡），默认固定端口 `43180`（`ChannelConstants.fixedPort`，IANA 稀疏区）；绑定失败重试 3 次后整体 degraded（通道关闭，进程内收录不受影响）。手写 HTTP/1.1 帧：仅 Content-Length 定长、无 chunked、无 keep-alive、响应后即断（Connection: close）。
+- **全局准入（先于路由）**：
+  - Host 头必须为 `127.0.0.1` 或 `127.0.0.1:<boundPort>`（DNS rebinding 防线，全部路由生效）；
+  - 四类拒绝（Host 异常/通道头缺失/通道头错值/主 token 错误）回**同一份** 401 字节（`{"error":"unauthorized"}`，防探测）。
 
-宿主：`WikiMCPServer`（应用进程内，挂 `/mcp`）。协议双代际：现代 `2026-07-28`（`params._meta` 带 `io.modelcontextprotocol/protocolVersion` + `clientCapabilities`，结果带 `resultType: "complete"`，列表带 `ttlMs`/`cacheScope` 缓存提示）；旧代际 `2025-11-25`（initialize 握手）。stdin 每行一条；通知不回。serverName `curator` / serverVersion `0.1.0`。
+### GET /health
+- 准入：`X-Curator: 1` 通道头（非秘密的结构性门槛：网页 form 发不出自定义头，fetch 自定义头必先 CORS 预检而本服务端不回预检）。
+- 响应：200 `text/plain` 体 `ok`。
 
-工具清单与签名（`Curator/MCP/WikiMCPToolDefinitions.swift` + `WikiMCPTools.swift`）：
+### POST /capture
+- 准入：`X-Curator: 1`；`Content-Type: multipart/form-data; boundary=…`。
+- 限额：头 16KB；体总量闸门 = image 10MB + payload 1MB + 4KB（超限头部即判：先回 413 再断连，体不读）；image 部件累计 10MB（喂入途中即抛）；payload 文本部件 1MB。
+- 请求体（`MultipartParser` 白名单部件）：`payload`（JSON，形状 = `CapturePayloadWire`：`source`（url|imageData|name）/`value`/`suggestedType`?/`note`?/`tags`?/`comboItems`?/`purpose`?/`body`?/`title`?/`favicon`?（base64））+ `image`（可选二进制）；未知部件忽略不失败（前向兼容）。
+- 编排：5s 硬预算竞速（超期取消回 500；取消不保证赶在 upsert 前，「收 500 但已入库」是合法终态）；404/410 页面拒收映射 400 语义外的业务错误（经 500 通道呈现 CaptureError）。
+- 响应：200 `application/json` `{"outcome":"created"|"existing","item":{"canonicalKey","type","title","url"}}`；400 `{"error":"bad-payload"}`；413 `{"error":"payload-too-large"}`；500 `{"error":"server-error"}`。
 
-| # | 工具 | 参数（inputSchema） | 返回（markdown 文本） | 错误前缀 |
-|---|---|---|---|---|
-| 1 | `search` | `query: string`（必填）；`limit: int` 1–100 默认 20 | 命中列表：`- \`id\` · path · **标题** — 摘要（词:字段 · 总分）`，多词 AND 加权 标题100/标签60/链接40/描述30/正文10 | `invalid_params` |
-| 2 | `tree` | 无 | 目录树（每目录含子目录计数）+ `_inbox/` 待整理计数 | — |
-| 3 | `list_inbox` | 无 | 待整理清单（id/标题/链接，上限 200 行） | — |
-| 4 | `get` | `id: string`（必填，8 位小写 hex） | 条目完整原始 markdown（frontmatter+正文） | `invalid_id` / `not_found` / `io_error` |
-| 5 | `create` | `url?: string`（http(s) 或裸域名自动补 https）；`title?: string`（url 缺省时必填）；`tags?: [string]`；`description?: string`；`body?: string`；`cover?: string`（http(s) 图片地址） | 已收下 → path + id + frontmatter 预览（degraded 附提示）；已在库 → 不重复创建 | `invalid_params`（含 cover 校验）/ `io_error`；404/410 拒收 |
-| 6 | `update` | `id`（必填）；`title?`；`description?`（空串清除）；`tags?`（整表替换）；`starred?: bool`；`status?: string`（wants/tried/using/abandoned，空串清除）；`note?`；`url?`（不改 id）；`cover?`（空串清除） | 已更新 + 变更字段列表 + frontmatter 预览 | `invalid_params` / `invalid_id` / `invalid_status` / `not_found` / `io_error` |
-| 7 | `move` | `id`、`dest_dir: string`（必填；相对根，可含中文；**唯一允许建目录的口子**；拒绝绝对路径与 `..`） | 已归位 → 新 path | `invalid_params` / `invalid_id` / `not_found` / `io_error` |
-| 8 | `propose_move` | `id`、`dest_dir`、`reason: string`（必填） | 已提交建议 + 待确认计数（不动文件，人拍板） | 同上 |
-| 9 | `about` | 无 | 整理手册（AgentManual.aboutMarkdown：list_inbox → get → move/propose_move 流程与硬约定） | — |
-| 10 | `delete` | `id`（必填） | 已移入废纸篓（可恢复） | 同上 |
+### POST /mcp
+- 准入：主 token（`X-Curator-Token` 头，与 channel.json 内 token 恒定时间比较——只守 /mcp，因其可改删整个库）。
+- 限额：4MB 单条 JSON-RPC。
+- 响应：200 JSON（JSON-RPC result）或 204（通知类无响应体）；服务端不装 MCP handler 时 404。
 
-`id` 规范：8 位小写 hex，= canonicalKey 的 SHA256 前 4 字节；canonicalKey = `URLNormalizer.key(url)`（去协议/www/尾斜杠/.git、小写）或 `manual/<type>/<小写标题>`。
+## MCP 工具面（`WikiMCPServer` + `WikiMCPTools`）
 
-## 2. CaptureServer 回环 HTTP 端点（127.0.0.1:随机端口）
+- **传输**：stdio（`Curator --mcp` 转发进程）→ 回环 POST /mcp；每行一条 JSON-RPC 2.0，id 原样回显，通知不回，全部响应一行 JSON。转发端请求超时 120s（create 会现场抓网页）。
+- **双代际**：legacy `2025-11-25`（initialize 握手、无 _meta）；modern `2026-07-28`（`params._meta` 带 `io.modelcontextprotocol/protocolVersion` + `clientCapabilities`；`server/discover` 必实现；结果带 `resultType:"complete"`；tools/list 另须 `ttlMs: 3600000` + `cacheScope: "public"`，缺则对端整表拒收）。
+- **方法**：initialize / server/discover / ping / tools/list / tools/call / notifications/initialized / notifications/cancelled；未知方法 -32601。
+- **10 个工具**（markdown 进、markdown 出；错误文本带 `not_found:` / `invalid_id:` / `invalid_params:` / `io_error:` 前缀供 agent 自愈；id 一律 8 位小写 hex）：
 
-`Curator/CaptureChannels/CaptureServer.swift`。生命周期：随应用启动（测试宿主/`--curator-*` 不占端口）、退出即失效（channel.json 删除）；绑定重试上限 3 次，耗尽 degraded 不阻断主应用。
+| 工具 | 入参 | 语义 |
+|---|---|---|
+| search | query（必填）、limit 1-100（默认 20） | 多词 AND 加权搜索（标题100/标签60/链接40/描述30/正文10），created 倒序，带分值注解 |
+| tree | — | 目录树（每目录条目数，含 _inbox 计数） |
+| list_inbox | — | 待整理清单（id/标题/链接；截 200 条） |
+| get | id | 条目完整原始 markdown（frontmatter+正文） |
+| create | url?/title?（至少其一）、tags?/description?/body?/cover? | 落 _inbox（url 判重不重复建）；裸域名自动补 https；cover 只收 http(s) 绝对地址 |
+| update | id + 补丁字段（title/description/tags 整表替换/starred/status/note/url/cover） | 只更新提供的字段；status 空串清除；url 改不重算 id |
+| move | id, dest_dir | 归位（相对根；目录不存在会创建——唯一建目录口子；拒绝绝对路径与 `..`） |
+| propose_move | id, dest_dir, reason | 建议归位（不动文件，进待确认清单 pending-moves.jsonl，App 内人拍板） |
+| about | — | 整理手册 markdown（list_inbox → get → move/propose_move 流程约定） |
+| delete | id | 移入系统废纸篓（可恢复） |
 
-| 端点 | 鉴权 | 请求 | 响应 | 语义 |
-|---|---|---|---|---|
-| `GET /health` | 主 token **或** 配对码 | — | `200 text/plain "ok"` / `401` | 配对探测与通道健康 |
-| `POST /capture` | 主 token **或** 配对码 | `multipart/form-data`：`payload` 部件（JSON，≤1MB）+ 可选 `image` 部件（≤10MB，超限 413 先回再断连）；`Content-Length` 总闸 ~11MB | `200 {"outcome":"created\|existing","item":{canonicalKey,type,title,url}}` / `400` / `401` / `413` / `500`（5s 硬预算超期或编排异常；「500 但已入库」是合法终态） | 扩展/分享收录 |
-| `POST /mcp` | **仅主 token**（配对码过总闸也在此被拒，401 同构） | 原样 JSON-RPC 行（≤4MB） | `200` JSON 回包 / `204`（通知无回包）/ `401` / `404`（mcpHandler 未挂） | MCP 转发进程入口 |
+- **进程模型**：MCP 只在应用运行时可用（读写全由应用处理，与界面共用同一 WikiLibrary）；应用未运行时 `--mcp` 的本地「不可用」实例应答握手并如实回报。
 
-鉴权细节：`X-Curator-Token` 头；比对用 SHA-256 摘定域 XOR 折叠的**恒定时间比较**（BR3.5）；主 token 每次 start 轮换（SecRandom 32B hex），配对码只随用户重置轮换。凭据落盘：`channel.json`（App Support/Curator 主端点 + App Group 镜像，0600）与 `pair.json`（App Group，0600）。
+## 扩展回环协议（ShareExtension · `ShareExtension/ShareSubmission.swift`）
 
-payload 部件 JSON 形状（`CapturePayloadWire`）：`source: "url"|"imageData"|"name"`、`value: string`、`suggestedType?`、`note?`、`tags?: [string]`、`comboItems?`、`purpose?`、`body?`、`title?`、`favicon?`（base64）。未知部件忽略留痕（前向兼容）。
+- **发现**：每次唤起现读 channel.json（不缓存）：主端点 `~/Library/Application Support/Curator/channel.json`（非沙盒主应用与 `--mcp` 读），尽力镜像 App Group `group.dev.curator.channels` 容器（沙盒分享扩展读；自签环境下主应用写组容器会被拒，故镜像尽力而为）。内容 `{port, token, pid}`，0600，start 原子写、stop/退出即删。pid 仅辅助探测；通道死活的唯一判据是提交结果本身。
+- **提交**：单次 POST（零队列/零缓存/零重试，5s 请求超时）；multipart boundary `curator-share-extension`，部件 = payload JSON + 可选 image；鉴权仅 `X-Curator: 1`（零配对，不需要读 token）。
+- **载荷转换**（URL > 图片 > 文本 取第一个可转换项）：URL 项 → `source:url`；文本可解析 http(s) → url，否则 `name`；图片 → `imageData`。类型预览用共源 `CaptureTypeInference`（仅展示，不预设 suggestedType）。
+- **失败四态**（`ShareFailureReason`）：appNotRunning（目录缺失/连接拒绝/stale）/ channelUnreachable（已连接超 5s）/ serverRejected(status) / invalidItem；四态全给「打开 Curator」出口，绝不自动重发。
 
-## 3. 关键 Swift 协议（内部 API 面）
+## 数据契约（frontmatter · `FrontmatterCodec`）
 
-| 协议 | 位置 | 签名要点 | 消费方 |
-|---|---|---|---|
-| `WikiCaptureSubmitting` | Wiki/WikiCaptureService.swift | `submit(_ payload: CapturePayload) async throws -> WikiCaptureOutcome`（.created/.existing） | CaptureServer、QuickCapture、拖拽 |
-| `MetadataFetching` | Capture/MetadataFetcher.swift | `fetch(_ url: URL) async throws -> FetchedMetadata`（title 必有；siteName/faviconData/description/body 可缺席） | WikiCaptureService（测试注桩） |
-| `CaptureLogging` / `ItemStoreLogging` | Capture/MetadataFetcher.swift · Support/PulseLog.swift | `recordFailure(_ operation: String, error: any Error)`；生产实现 PulseCaptureLog/PulseItemLog → Pulse LoggerStore | 通道/数据层旁路留痕 |
-| `PreviewPageFetching` | Support/PreviewImageResolver.swift | `previewImageURL(for page: URL) async throws -> URL?`；实现 PreviewPageFetcher（离主线程 GET） | PreviewImageResolver |
-| `LinkOpening` | Views/Wiki/LinkOpener.swift | `open(_ url: URL) -> Bool` / `copy(_ text: String)`；实现 WorkspaceLinkOpener；@Entry 环境注入 | 详情/右键/↩ |
-| `ImageStoring` / `ImageReading` | CaptureChannels/ImageStore.swift | `store(bytes, suggestedExt) throws -> String` / `resolve / thumbnailFileURL / libraryLocation` | 旧图库路径与导出 |
-| `ItemStoring` & `UserMarking`（= LibraryCorePort） | Ports/LibraryCorePort.swift | `find/upsert/update/snapshot` + `mark(key, change)` | 旧 SwiftData 契约（迁移层） |
-| `LegacyStateSourcing` / `ItemDraftSourcing` | Migration/ | 旧库只读投影 / draft 构造唯一授权入口 | MigrationRunner |
+文件 = `---\n` + YAML 子集 + `---\n` + 正文。支持顶层标量/流式列表/块式列表（宽容）/`|``|-` 字面块/双单引号；未知键整段原样保留（agent 加键不丢）。已知键序（编码钉死）：`id, title, url, site, type, tags, starred, status, created, source, description, image, cover, author, duration, combo, note`。`type` 五值闭集（product/techStack/designImage/article/videoLink）；`source` 四值（manual/extension/share/migration）；`status` 四段（wants/tried/using/abandoned）；`id` = SHA256(canonicalKey) 前 4 字节 hex；canonicalKey = `URLNormalizer.key(url)`（剥协议/www/尾斜杠/.git、小写）或 `manual/<type>/<标题小写>`。必填：id/title/type/created。
 
-## 4. 启动参数与共享文件契约
+## 内部 Swift 协议面（端口与注入缝）
 
-- `Curator --mcp`：stdio 转发进程（不建 UI、不占端口、不注册热键）；120s 单请求上限。
-- `--curator-dump-stats` / `--curator-autoquit` / `--curator-open-capture` / `--curator-export-wiki [--curator-wiki-root=<path>]`：冒烟自检与一次性导出；任何 `--curator-*` 判定为测试启动（不占端口不注册热键）。
-- `channel.json`：`{port, token, pid}`；读侧现读不缓存，解码失败与缺失同义（appNotRunning）。
-- `pair.json`：`{token}`；配对串展示形态 `host:port:token`。
-- `pending-moves.jsonl`：每行一个 `Proposal{id, destDir, reason, proposedAt}`（ISO8601），原子重写。
-- UserDefaults 键：`wikiRootPath`（资料库根）、`curator.capture-hotkey.{keyCode,modifiers,title}`、`design.density`、`wiki.layout`、`migration.completed.v1`/`migration.completedAt.v1`。
-- 磁盘布局：资料库根默认 `~/Curator/`（`_inbox/`、`images/`、主题目录）；缓存 `~/Library/Caches/Curator/{logos,preview-urls}/`；App Support `~/Library/Application Support/Curator/`（channel.json、pending-moves.jsonl、MigrationReport.json、旧 CuratorLibrary.sqlite）。
+- `WikiCaptureSubmitting.submit(CapturePayload) async throws -> WikiCaptureOutcome`（created(item, degradedMetadata)/existing(item)）——通道/面板/MCP 共用收录端口
+- `MetadataFetching.fetch(URL) -> FetchedMetadata`——唯一出网端口（GET-only、两 GET 上限口径、字节封顶、重定向 ≤5 跳）
+- `ArticleExtracting.extract(URL) -> ArticleExtraction?`——离屏提取端口
+- `ImageStoring` / `ImageReading`——图片写/读面（不透明 `<uuid>.<ext>` ref）
+- `ItemStoring & UserMarking`（`LibraryCorePort`，旧代 SwiftData 契约 C1）
+- `CaptureLogging` / `ItemStoreLogging`——Pulse 留痕旁路
+- `PreviewPageFetching`——网格预览图 head 读取（后台 actor）
+- `LinkOpener`——NSWorkspace/剪贴板系统接缝（测试可注入）
 
-## 5. 浏览器扩展对内 API（extension/core）
+## JS 注入面与启动参数
 
-- `submitCapture(config, payload, image?, deps?) -> {ok:true, outcome} | {ok:false, reason: timeout|unauthorized|serverError|unreachable}`：2s 客户端窗口，回环目的地断言（`assertInternalDestination`）。
-- `parsePairingString(raw) -> PairingConfig|null`（`host:port:token` 或 JSON）；`checkHealth(config) -> 'ok'|'unauthorized'|'unreachable'`。
-- `extractArticle(doc) -> {title, body, faviconUrl}|null`（Readability，<64 字符正文判无）；`withExtractionGuard(work, 3000ms)`。
-- `popupState.ts`：纯状态机 `initialPopupState/reduce(PopupState, PopupEvent)`。
-- 唯一出网豁免：`faviconToDataUrl`（FETCH_EXEMPTIONS 单条目）。
+- `window.__curatorExtractArticle()`：extractor-bundle.js 同步入口，返回 `{title, body, faviconUrl}` JSON 串或 null（body null = Readability 拒绝/64 字下限/守卫超时）；App 侧 favicon 弃用该字段。
+- WKScriptMessageHandler `curatorBodyHeight`：正文 WebView 量高回报（根节点 id `curator-body`）。
+- 启动参数：`--mcp`（stdio 转发进程）；`--curator-dump-stats` / `--curator-autoquit` / `--curator-open-capture`（冒烟自检）；`--curator-export-wiki [--curator-wiki-root=]`（SwiftData→文件树一次性导出）。
+
+> 对 Android 只读预览端：以上**没有**可直接复用的远端读面——/health 与 /capture 是收录面，读能力全在 /mcp JSON-RPC（需主 token 且 Host 校验只认回环）。详见 developer-scan.md Handoff Summary。

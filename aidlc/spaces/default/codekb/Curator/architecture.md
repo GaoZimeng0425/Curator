@@ -1,214 +1,161 @@
 # Architecture — Curator
 
-> 逆向工程产物 · 2026-11-18 · commit `d61cc06573b0844b6c6662d94bfb4eae9a2d2495`（全量重扫）
-
 ## Architecture Analysis
 
 ### System Overview
-
-Curator 是**单进程 macOS 应用 + 两个卫星进程**的本地优先（local-first）系统：
-
-- **主应用进程**（`Curator.app`）：持有全部状态——`WikiLibrary`（内存投影 + 版本计数）、`CaptureServer`（回环 HTTP 通道，随应用启动、退出即失效）、`WikiMCPServer`（挂在 `/mcp` 端点上，与界面共用同一 library 实例）。
-- **MCP 转发进程**（`Curator --mcp`，由 agent 的 MCP 客户端按 stdio 拉起）：**零业务**。读 channel.json 找到运行中的应用，逐行 JSON-RPC 原样 `POST /mcp`；应用未运行时由本地「不可用」实例应答握手（如实报「Curator 未运行」，绝不自己读写文件）。
-- **ShareExtension 进程**（沙盒 appex）：现读 App Group 容器里的 channel.json，单次 `POST /capture`（5s 超时，不重试）。
-- **浏览器扩展**（独立 MV3，非本仓库构建产物运行时）：配对码 `host:port:token`，`POST /capture`（2s 客户端窗口）+ `GET /health` 探测。
-
-数据事实来源是**磁盘上的 markdown 文件树**（默认 `~/Curator/`，布局 `{_inbox, images, <主题>/...}`）；一切写路径收口在 `FileStore`（同卷 tmp+rename 原子写；删除 = 废纸篓）。
+单仓单应用的 macOS 桌面系统，四个构建产物：主应用 `Curator`（SwiftUI，非沙盒）、分享扩展 `ShareExtension`（appex，沙盒，回环 client 是唯一授权网络面）、单元/UI 测试 target、npm 子包 `extractor`（TypeScript 提取引擎，rolldown 打成 IIFE 提交为 `Curator/Resources/extractor-bundle.js`）。运行期数据面是磁盘上的 Markdown 文件树（默认 `~/Curator`）；一切写路径收口在应用进程内的 `FileStore`（原子写），UI、MCP、HTTP 通道共用同一个 `WikiLibrary` 内存投影——同进程单写者，无文件监听、无轮询（外部改动靠启动/切根/手动 refresh 的 stat 指纹跳扫）。
 
 ### Architectural Style
-
-**单体应用 + 本地回环服务面（monolith with local loopback API）**，证据：
-
-- 唯一可执行 + 内嵌 appex（project.yml `Curator → ShareExtension` target 依赖）。
-- 进程间通信全部走 `127.0.0.1` HTTP（`NWListener` 强制 `requiredLocalEndpoint` 回环）+ 两个共享文件（channel.json / pair.json，均 0600 原子写）。
-- 无云端、无后台守护、无远端 CI——发布是本地脚本（build.sh：门禁 → archive → 手签 → DMG → /Applications）。
-
-并发模型：Swift 6 严格并发，`SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor` + Approachable Concurrency；纯函数/纯 IO 层显式 `nonisolated`（FileStore、FrontmatterCodec、WikiQuery、MultipartParser 等）；网络引擎状态封闭在自有串行队列（`@unchecked Sendable` 的唯一理由）。
+**单进程桌面单体 + 本机回环服务面**（monolith with a loopback service façade）。证据：MCP 与分享扩展都是经 `127.0.0.1` 回环 HTTP 进入同一应用进程（`CaptureServer`）；`Curator --mcp` 只是 stdio→HTTP 转发进程，绝不自己读写文件（`WikiMCPServer.runAndExit` + `WikiMCPForwarder`）。无服务端、无数据库（文件树即库），无外部消息队列。
 
 ### Component Relationships
-
 ```mermaid
-flowchart TB
-    subgraph entries["收录入口（四条，同一条编排）"]
-        HOTKEY["⌘⇧C 全局热键<br/>GlobalHotkeyCenter"]
-        PANEL["QuickCapturePanel<br/>玻璃面板"]
-        DROP["拖拽 WikiDropSupport"]
-        SHARE["ShareExtension 进程<br/>(沙盒 appex)"]
-        EXT["浏览器扩展 MV3<br/>extension/"]
-        AGENT["MCP 客户端<br/>(ZCode 等)"]
+flowchart LR
+    subgraph capture_inputs[收录入口]
+        HK[GlobalHotkeyCenter ⌘⇧C]
+        QCP[QuickCapturePanel 玻璃面板]
+        DROP[拖拽 WikiDropSupport]
+        SE[ShareExtension 独立进程]
+        MCPSTDIO["Curator --mcp 转发进程"]
+        AGENT[AI agent · MCP 客户端]
     end
-
-    subgraph loopback["回环通道 127.0.0.1:随机端口"]
-        CS["CaptureServer<br/>(编排层, MainActor)"]
-        ENG["CaptureServerEngine + Connection<br/>(NWListener, 串行队列状态机)"]
-        MP["MultipartParser<br/>(流式, 10MB/1MB 上限)"]
+    subgraph app[Curator 主进程 · MainActor]
+        CS[CaptureServer 回环 HTTP 127.0.0.1:43180]
+        MCS[WikiMCPServer JSON-RPC]
+        TOOLS[WikiMCPTools 10 工具]
+        WCS[WikiCaptureService 收录编排]
+        MF[MetadataFetcher 唯一出网点]
+        WAE[WebArticleExtractor 离屏 WKWebView]
+        WL[WikiLibrary 内存投影]
+        FS[FileStore 原子写]
+        UI[WikiSceneUI 三栏/网格 + SettingsUI]
     end
-
-    subgraph mcp["MCP 面"]
-        FWD["WikiMCPForwarder<br/>Curator --mcp"]
-        SRV["WikiMCPServer<br/>(JSON-RPC 双代际)"]
-        TOOLS["WikiMCPTools<br/>10 个工具"]
+    subgraph disk[磁盘事实源]
+        TREE[(~/Curator 文件树 .md + images/)]
+        CH[(channel.json · App Support)]
+        PROP[(pending-moves.jsonl)]
+        CACHE[(Caches: logos · preview-urls)]
     end
-
-    subgraph core["领域核心（MainActor）"]
-        CAP["WikiCaptureService<br/>收录编排"]
-        LIB["WikiLibrary<br/>@Observable 运行时"]
-        FS["FileStore<br/>原子写/废纸篓"]
-        PPS["PendingProposalStore<br/>pending-moves.jsonl"]
-    end
-
-    subgraph outbound["出网点（各一个）"]
-        MF["MetadataFetcher<br/>GET-only/字节封顶"]
-        PIR["PreviewImageResolver<br/>(actor, og:image)"]
-    end
-
-    subgraph ui["SwiftUI 界面"]
-        SCENE["WikiSceneView<br/>列表/网格双模式"]
-    end
-
-    subgraph disk["磁盘"]
-        TREE[("~/Curator 文件树<br/>md + images/" )]
-        CHDIR[("channel.json / pair.json<br/>App Support + App Group 镜像")]
-        CACHE[("Caches: logos/<br/>preview-urls/")]
-    end
-
-    HOTKEY --> PANEL --> CAP
-    SCENE --> PANEL
-    DROP --> CAP
-    SHARE -->|POST /capture + 主token| ENG
-    EXT -->|POST /capture + 配对码| ENG
-    AGENT -->|stdio| FWD -->|POST /mcp + 主token| ENG
-    ENG --> MP --> CS --> CAP
-    ENG -->|/mcp| SRV --> TOOLS
-    TOOLS --> CAP
-    TOOLS --> LIB
-    CAP --> MF
-    CAP --> LIB --> FS --> TREE
-    LIB --> PPS
-    SRV --- CHDIR
-    CS --- CHDIR
-    SCENE --> LIB
-    SCENE --> PIR --> CACHE
-    MF --> CACHE
+    HK --> QCP
+    QCP --> WCS
+    DROP --> WCS
+    SE -->|POST /capture multipart| CS
+    AGENT <-->|stdio| MCPSTDIO
+    MCPSTDIO -->|POST /mcp + 主 token| CS
+    CS --> WCS
+    CS --> MCS
+    MCS --> TOOLS
+    TOOLS --> WCS
+    TOOLS --> WL
+    WCS --> MF
+    WCS --> WAE
+    WCS --> WL
+    UI --> WL
+    WL --> FS
+    FS --> TREE
+    CS --> CH
+    TOOLS --> PROP
+    UI --> CACHE
+    WAE -.注入.- EXTB[extractor-bundle.js IIFE]
 ```
-
-文本回退：四类入口（热键面板/拖拽/分享扩展/浏览器扩展/MCP 客户端）汇入回环通道或直接调用 WikiCaptureService；WikiLibrary 经 FileStore 读写 `~/Curator` 文件树；channel.json/pair.json 是扩展与转发进程找应用的唯一凭据；MetadataFetcher 与 PreviewImageResolver 是仅有的两个出网模块。
+<!-- Text fallback: 收录入口（热键→玻璃面板、拖拽、分享扩展进程、MCP agent 经 --mcp 转发进程）全部汇入主进程：分享扩展与转发进程打回环 HTTP 到 CaptureServer（127.0.0.1:43180，读 channel.json 发现端口），/capture 转 WikiCaptureService，/mcp 转 WikiMCPServer→WikiMCPTools；面板/拖拽直调 WikiCaptureService。WikiCaptureService 调 MetadataFetcher（唯一出网点）与 WebArticleExtractor（离屏 WKWebView 注入 extractor-bundle.js），写经 WikiLibrary→FileStore 原子落 Markdown 文件树；CaptureServer 写 channel.json，MCP propose_move 写 pending-moves.jsonl，UI 读 Caches 下的 logos/preview-urls。 -->
 
 ### Data Flow
-
-**写入（唯一同径）**：任意入口 → `WikiCaptureService.submit(CapturePayload)` → `CaptureTypeInference`（类型）→ `WikiID.derive(canonicalKey)`（判重，命中即返回 existing）→ `MetadataFetcher.fetch`（url 时：og 元数据 + favicon + GitHub README，失败降级/404 拒收）→ `WikiLibrary.create` → `FileStore.create`（`_inbox/<slug>-<id>.md` 原子写）→ 内存就地插入 + version+1 → SwiftUI 经 @Observable 即刻刷新。
-
-**读取**：启动首帧后 `WikiLibrary.refresh()` 全量扫描一次（DirectoryFingerprint stat 指纹去重解析）；此后内存即事实（用户裁决：不轮询不监听）。`filtered`/`tree`/`topTags` 按 version 记忆化。
-
-**agent 归位**：MCP `move` → `WikiLibrary.move` → `FileStore.move`（含建目录）；`propose_move` → `PendingProposalStore.add`（JSONL 原子替换）→ 侧栏「待确认」→ 人采纳 = 真 move。
+- **写路径（唯一）**：入口 → `CapturePayload` → `WikiCaptureService.submit`（类型识别 → canonicalKey 判重 → 元数据抓取/合并 → 正文提取登记）→ `WikiLibrary.create` → `FileStore`（frontmatter 编码 + 同卷原子写）→ 就地更新内存 `items`（version+1 触发 @Observable）。
+- **读路径**：`FileStore.scan` 全量解析 `.md` → `WikiItem[]`（created 倒序）→ `WikiQuery`（scope 过滤 + 加权搜索 memo）/`WikiTree`（目录树 memo）供 UI；MCP 的 search/tree/get 走同一份内存。
+- **跨进程发现**：`CaptureServer.start` 写 `channel.json`（{port, token, pid}，0600）到 `~/Library/Application Support/Curator/`（主端点，MCP 转发端读）并尽力镜像到 App Group 容器（分享扩展读）；stop/退出即删。
+- **旁路缓存**：favicon 落 `Caches/Curator/logos`；网格预览图地址解析记 `Caches/Curator/preview-urls`（7 天 miss TTL、并发 4）；错误留痕进 Pulse 本地日志库。
 
 ### Key Design Decisions
-
-1. **文件树即数据库**（替代 SwiftData 旧架构）：md+frontmatter 为事实，FrontmatterCodec 只支持 YAML 子集但**未知键原样保留回写**（agent 加的键不丢）；id 从 canonicalKey 恒定推导（SHA256 前 4 字节），move 不断链。
-2. **MCP 与界面同一写入路径**：`WikiMCPServer` 挂在应用进程内、共用 `WikiLibrary` 实例；`Curator --mcp` 只转发——「agent 归位即刻对 UI 可见，无需任何文件监听」。
-3. **安全边界=模块边界**：`MetadataFetcher`/`PreviewPageFetcher` 是唯二出网点（GET-only、两层超时、字节封顶、重定向封顶、无 DOM 解析）；CaptureServer 引擎层恒定时间 token 比对 + 401 同构响应；`/mcp` 只认主 token（配对码权限止于收录）；扩展 host_permissions 仅回环。
-4. **降级不阻断**：通道 degraded（目录写不进/端口耗尽）不拦主应用（NFR5.2）；favicon/README/预览图失败均独立降级留痕（Pulse 本地日志）。
-5. **性能三招**：DirectoryFingerprint（无变化整跳 761 文件解析）、WKWebView 复用池（maxIdle=2 + 预热，省 30-90ms web 进程启动）、系统 List/LazyVGrid + `.equatable()` 卡片（点选只重算新旧两张）。
-6. **Xcode 27 签名绕行**：`CODE_SIGNING_ALLOWED=NO` 编译（App Group entitlement 索要 profile 会挡构建），build.sh ③ 用自签身份 octok-dev 手签 .appex 与主 app。
+1. **文件树即数据库**：frontmatter YAML 子集编解码（未知键原样保留——agent 可加自有键不丢）；id 从 canonicalKey 恒定推导（SHA256 前 4 字节），move 不断链。
+2. **同进程单写者**：MCP 与界面共用 `WikiLibrary`，无文件监听/轮询；外部改动仅启动/切根/手动 refresh 拉（stat 指纹优化）。
+3. **回环即边界**：内核级 `requiredLocalEndpoint=127.0.0.1` + Host 头白名单 + 通道头（`X-Curator: 1`，防网页免预检投毒）+ 主 token（仅 /mcp，恒定时间比较）。零配对改造（2026-11-20）后 /health 与 /capture 无需凭据。
+4. **手写 HTTP/1.1 帧**：服务端 NWProtocolHTTP 无法保证「413 先回再断连」定序，Content-Length-only 小帧面十来行闭环（R-03）。
+5. **一个提取引擎两处消费**：extractor TS 包是唯一规格源，App 离屏 WKWebView 注入同一 bundle（浏览器扩展壳 2026-11-22 退役）。
+6. **收录即收不等待**：正文提取是落库后的异步回填（enrichBody），失败静默降级为链接条目。
+7. **Swift 6.0 默认 MainActor + 纯层 nonisolated**：enum 命名空间 + static 纯函数（CaptureTypeInference/BilibiliVideoLink/HeadMetadataParser/WikiQuery 等）可被任意隔离域与扩展进程共源编译。
 
 ### Improvement Opportunities
-
-- 旧 SwiftData 层（Stores/Models/LibraryItem/Parsing/Migration ~3.2k 行）与死代码 AppModel.swift 在仓无消费（除一次性导出），可整体退役收缩源码面（见 code-quality-assessment.md）。
-- WikiSceneView 头注释仍述「2s 轮询」——文档与 2026-11-14「不轮询」裁决矛盾，应更正以免误导后续开发。
-- `URLNormalizer.key` 与 `URLFixup.httpsURL` 语义相邻但分居两处；`sanitizeProposedDir`（MCP）与 `WikiSlug.sanitizedDirectory`（FileStore）是两份同语义实现（已知注释在案）。
-- 回环 HTTP 为手写帧（Content-Length-only、无 chunked/keep-alive），扩展面若要长连接/流式需评估。
+- 无任何远端/局域网读面：回环-only 绑定与 Host 校验把「手机经 Tailscale 只读直连」挡在门外，需要新增独立只读端点面（当前 intent 的核心课题）。
+- SwiftData 旧代核心整套并存于主 target（迁移/导出专用），长期可拆出或条件编译。
+- MCP 工具结果无分页/流式（list_inbox 截 200 条、search 上限 100），移动端大批量读需新口径。
+- `extractor-bundle.js` 为手动同步的提交产物，忘跑 `scripts/build-extractor.sh` 会造成引擎漂移。
 
 ## Interaction Diagrams
 
-### 收录链路（三入口 → 通道/编排 → 落盘）
-
+### 业务事务 1：分享菜单收录一条 URL（跨进程）
 ```mermaid
 sequenceDiagram
-    participant U as 用户/Agent
-    participant EX as 浏览器扩展/分享扩展
-    participant ENG as CaptureServerEngine(回环)
-    participant CS as CaptureServer(编排)
-    participant CAP as WikiCaptureService
-    participant MF as MetadataFetcher(出网)
-    participant LIB as WikiLibrary
-    participant FS as FileStore
-
-    alt 入口 A：应用内（热键⌘⇧C / 拖拽）
-        U->>CAP: QuickCapturePanel / WikiDropSupport<br/>submit(CapturePayload)
-    else 入口 B：浏览器扩展 / 分享菜单
-        EX->>ENG: POST /capture (multipart, X-Curator-Token)
-        ENG->>ENG: 恒定时间 token 比对(主token/配对码)
-        ENG->>MP: 流式喂体 MultipartParser(10MB/1MB 上限)
-        MP->>CS: finish() → CaptureMultipart
-        CS->>CS: 5s 硬预算竞速
-        CS->>CAP: submit(payload + body/title/favicon)
-    else 入口 C：MCP create
-        U->>SRV: tools/call create (经 --mcp 转发 POST /mcp)
-        SRV->>CAP: submit(payload, source=.manual)
-    end
-    CAP->>CAP: CaptureTypeInference.infer<br/>(视频域名表含 bilibili/b23.tv)
-    CAP->>CAP: WikiID.derive(canonicalKey) 判重
-    alt 已在库
-        CAP-->>U: .existing(item)
-    else 新条目(source=.url)
-        CAP->>MF: fetch(url) GET-only·8s/15s·字节封顶
-        alt GitHub 仓库
-            MF->>MF: API 三连(repo元数据+README+favicon)
-        else 通用页面
-            MF->>MF: head 区声明级提取 og:*
-        end
-        MF-->>CAP: title/site/description/favicon(失败降级,404/410拒收)
-        CAP->>LIB: create(item)
-        LIB->>FS: 原子写 _inbox/<slug>-<id>.md
-        LIB-->>U: .created(item, degraded) · @Observable 即刻刷新 UI
+    participant U as 用户（分享菜单）
+    participant SE as ShareExtension 进程
+    participant CH as channel.json（App Group 镜像）
+    participant CS as CaptureServer（回环）
+    participant WCS as WikiCaptureService
+    participant FS as FileStore / 文件树
+    U->>SE: 选中分享项
+    SE->>CH: 现读（不缓存）
+    alt 目录缺失
+        SE-->>U: 失败态 appNotRunning +「打开 Curator」
+    else
+        SE->>CS: POST /capture（multipart, X-Curator: 1）
+        CS->>CS: Host 校验 + 通道头校验 + Content-Length 闸门
+        CS->>CS: 流式喂 MultipartParser（10MB 图限内）
+        CS->>WCS: finish() 定形 + 5s 预算转接（MainActor）
+        WCS->>WCS: 类型识别 → canonicalKey 判重
+        WCS->>WCS: 元数据抓取合并（失败降级裸链接）
+        WCS->>FS: library.create（frontmatter 原子写 _inbox/）
+        FS-->>WCS: WikiItem
+        WCS-->>CS: {outcome, item} 200
+        CS-->>SE: 200 JSON
+        SE-->>U: ✓ 自动关
     end
 ```
+<!-- Text fallback: 用户在分享菜单选分享项 → ShareExtension 每次现读 channel.json（App Group 镜像）；缺失即失败态 appNotRunning 并给「打开 Curator」出口。命中则单次 POST /capture（multipart，X-Curator: 1 头，5s 超时）。CaptureServer 先做 Host 白名单 + 通道头 + 长度闸门校验，流式喂 MultipartParser 收体，完成后移交 MainActor 编排：WikiCaptureService 做类型识别与 canonicalKey 判重，抓元数据合并（失败降级裸链接、404/410 拒收），经 WikiLibrary.create 由 FileStore 原子写 _inbox/ 下的 .md；outcome（created/existing + 最小 item 字段）以 200 JSON 回给扩展，扩展 ✓ 自动关。任何超预算/异常由 5s 竞速兜底回 500 并留痕。 -->
 
-文本回退：三个入口（应用内面板/拖拽、扩展 HTTP、MCP create）最终都到 `WikiCaptureService.submit`；HTTP 通道多两层（token 鉴权、multipart 流式解析、5s 预算）；MCP 路径上 `/mcp` 端点只认主 token，且由 `Curator --mcp` 转发进程把 stdio 行转成 POST。
+### 业务事务 2：agent 经 MCP 归位一条待整理条目
+```mermaid
+sequenceDiagram
+    participant A as AI agent（MCP 客户端）
+    participant F as Curator --mcp（stdio 转发进程）
+    participant CH as channel.json（App Support）
+    participant CS as CaptureServer /mcp
+    participant S as WikiMCPServer
+    participant T as WikiMCPTools
+    participant WL as WikiLibrary
+    participant FS as FileStore / 文件树
+    A->>F: JSON-RPC 一行（stdio）
+    F->>CH: 现读 {port, token, pid}
+    F->>F: pid 存活探测（kill 0）
+    alt 应用未运行
+        F-->>A: 本地「不可用」实例应答（工具调用如实报不可用）
+    else
+        F->>CS: POST /mcp（原样 JSON + X-Curator-Token）
+        CS->>S: handleLine（MainActor）
+        S->>T: tools/call(name, args)
+        T->>WL: list_inbox / get(id) 读内存
+        T->>WL: move(id, dest_dir) 或 propose_move
+        WL->>FS: move=建目录+移动文件；propose=写 pending-moves.jsonl
+        T-->>S: markdown 文本结果
+        S-->>CS: JSON-RPC result（200；通知类 204）
+        CS-->>F: 响应体
+        F-->>A: stdio 写回一行
+    end
+```
+<!-- Text fallback: agent 的每条 JSON-RPC 经 stdio 进入 Curator --mcp 转发进程；转发进程现读 App Support 下的 channel.json（主 token + pid），pid 存活才把请求原样 POST 到 127.0.0.1:43180/mcp（带 X-Curator-Token，恒定时间比较）。应用内 WikiMCPServer 判定协议代际（_meta.protocolVersion 有无），WikiMCPTools 执行工具：list_inbox/get 读 WikiLibrary 内存，move 经 FileStore 建目录并移动文件（id 不变），拿不准的 propose_move 只写 pending-moves.jsonl 待 App 内人拍板。结果以 markdown 文本回 JSON-RPC result，经转发进程 stdio 写回 agent；应用未运行时由本地「不可用」实例应答，绝不自行读写文件。UI 与 MCP 共用同一 WikiLibrary 实例，写完界面即刻可见。 -->
 
-### 网格渲染链路（卡片图源解析 + Kingfisher）
-
+### 业务事务 3：热键收录当前浏览器页（进程内）
 ```mermaid
 flowchart TD
-    CARD["WikiGridCard(item)"] --> PS["PreviewSource.forItem<br/>优先级: 本地image > cover > 页面page"]
-    CARD --> LPI["LinkPreviewImage"]
-    LPI --> MEMO{"PreviewURLMemo<br/>(内存, 页面→图址)"}
-    MEMO -->|命中| KF["KFImage(Kingfisher)<br/>下载·Downsampling缩图·内存+磁盘缓存"]
-    MEMO -->|未命中且源=page| RES["PreviewImageResolver (actor)<br/>并发≤4 · 同页合并 in-flight"]
-    RES --> DISK{"磁盘记录<br/>Caches/Curator/preview-urls/&lt;sha256&gt;"}
-    DISK -->|有图址/7天内负缓存| KF
-    DISK -->|unknown| FETCH["PreviewPageFetcher<br/>GET-only·8s/15s·4MB封顶·离主线程"]
-    FETCH --> HEAD["HeadMetadataParser.previewImageURL<br/>og:image:secure_url → og:image → twitter:image"]
-    HEAD --> WRITE["写回磁盘记录(空文件=负缓存7天)"]
-    WRITE --> KF
-    KF -->|成功| IMG["卡片预览图(淡入)"]
-    KF -->|失败| LOGO["SiteLogoView 兜底<br/>LogoStore favicon 缓存 → 字母芯片"]
-    LOGO --> CACHE2["~/Library/Caches/Curator/logos/<br/>魔数嗅探·同域仅尝试一次"]
+    A[⌘⇧C 全局热键 Carbon] --> B[FrontmostSource.read 前台浏览器快照]
+    B -->|AX 主路：AXManualAccessibility + WebArea 爬树| C[URL + 标题]
+    B -->|AppleScript 兜底：Safari front document / Chromium active tab| C
+    B -->|非浏览器| D[回落剪贴板预填]
+    C --> E[QuickCaptureCenter.requestBegin seed+title]
+    D --> E
+    E --> F[QuickCapturePanel 非激活玻璃面板上屏]
+    F --> G[↩ 提交 · WikiCaptureService.submit]
+    G --> H[落库 _inbox/ → 面板即收]
+    G --> I[正文提取登记 → 落库后 Task 异步 enrichBody]
+    H --> J[ToastCenter 独立玻璃浮窗报结果]
 ```
-
-文本回退：卡片先按 `image`（本地）→ `cover`（frontmatter，agent 可写）→ `page`（og:image 现解析）选源；页面类图源经 PreviewImageResolver（actor，磁盘正/负缓存 + 并发闸门）拿到图片地址后交 Kingfisher 下载缓存；任一环节失败回落站点图标，再失败落字母芯片——联网不是硬依赖。
-
-### MCP 转发时序（agent ↔ 应用）
-
-```mermaid
-sequenceDiagram
-    participant A as MCP 客户端(ZCode)
-    participant F as Curator --mcp(转发进程)
-    participant E as CaptureServerEngine
-    participant S as WikiMCPServer(应用内)
-    participant L as WikiLibrary
-
-    A->>F: initialize (stdio, 每行一条 JSON-RPC)
-    F->>F: 读 channel.json(端口+token+pid)·pid 存活探测
-    F->>E: POST /mcp (X-Curator-Token=主token, 120s 上限)
-    E->>S: handleLine (MainActor)
-    S-->>F: 200 JSON (双代际协议握手)
-    A->>F: tools/call list_inbox / get / move / propose_move
-    F->>S: 同上转发
-    S->>L: 与界面同径读写(就地更新内存)
-    S-->>F: 结果(markdown 文本)
-    F-->>A: content text (stdio 回写)
-    Note over F,S: 应用未运行 → 转发进程本地「不可用」实例应答:<br/>握手照常、工具调用如实报「Curator 未运行」
-```
-
-文本回退：`Curator --mcp` 进程不含业务，逐行转发给运行中应用的 `/mcp`；结果原样回写 stdio；应用不在时握手仍成立但工具调用报不可用。
+<!-- Text fallback: 全局热键 ⌘⇧C（Carbon RegisterEventHotKey）同步触发；先读前台浏览器（AX API 主路，Chromium 需先设 AXManualAccessibility；AppleScript 兜底仅 Safari/Chromium 家系），拿到当前页 URL+标题即预填快捷收录面板（非激活 NSPanel，不抢焦点），否则回落剪贴板预填。↩ 提交走 WikiCaptureService.submit：识别、判重、元数据抓取后落 _inbox/，面板即收、结果由独立 toast 浮窗告知；正文提取只登记 URL，落库后由后台 Task 经离屏 WKWebView 注入 extractor-bundle.js 异步回填（body 为空才补，失败静默）。 -->

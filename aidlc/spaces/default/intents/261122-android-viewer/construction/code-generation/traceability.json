@@ -1,0 +1,47 @@
+{
+  "stage": "code-generation",
+  "unit": "zero-unit-express",
+  "upstream_ids": [
+    "FR1.1", "FR1.2", "FR1.3", "FR1.4", "FR1.5",
+    "FR2.1", "FR2.2",
+    "FR3.1",
+    "FR4.1",
+    "FR5.1",
+    "FR6.1",
+    "FR7.1", "FR7.2",
+    "FR8.1",
+    "NFR1", "NFR2", "NFR3", "NFR4"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "Curator/RemoteRead/RemoteReadServer.swift" },
+    { "id": "FR1.2", "status": "OK", "target": "Curator/RemoteRead/RemoteReadRouter.swift" },
+    { "id": "FR1.3", "status": "OK", "target": "Curator/RemoteRead/RemoteReadModels.swift" },
+    { "id": "FR1.4", "status": "OK", "target": "Curator/RemoteRead/RemoteReadPairing.swift" },
+    { "id": "FR1.5", "status": "OK", "target": "Curator/Wiki/WikiLibrary.swift" },
+    { "id": "FR2.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/library/LibraryScreen.kt" },
+    { "id": "FR2.2", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/detail/DetailScreen.kt" },
+    { "id": "FR3.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/search/SearchScreen.kt" },
+    { "id": "FR4.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/common/ItemRow.kt" },
+    { "id": "FR5.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/detail/WebViews.kt" },
+    { "id": "FR6.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/detail/WebViews.kt" },
+    { "id": "FR7.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/connect/ConnectScreen.kt" },
+    { "id": "FR7.2", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/common/ErrorPane.kt" },
+    { "id": "FR8.1", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/ui/AppRoot.kt" },
+    { "id": "NFR1", "status": "OK", "target": "Curator/RemoteRead/RemoteReadEngine.swift" },
+    { "id": "NFR2", "status": "OK", "target": "Curator/RemoteRead/RemoteReadServer.swift" },
+    { "id": "NFR3", "status": "OK", "target": "android/app/src/main/java/dev/curator/reader/data/LibraryRepository.kt" },
+    { "id": "NFR4", "status": "OK", "target": "Curator/RemoteRead/RemoteReadEngine.swift" }
+  ],
+  "reverse": [
+    {
+      "id": "android-gradle-scaffold",
+      "status": "N/A",
+      "target": "android/（Gradle wrapper 8.14.3 + AGP 8.13 + Kotlin 2.2.20 + Compose BOM）——工程脚手架，追溯计划 Step 7（FR2/FR8 前置），不直接映射单条 FR"
+    },
+    {
+      "id": "swift-contract-tests",
+      "status": "N/A",
+      "target": "CuratorTests/RemoteReadTests.swift——16 条契约用例钉 FR1/FR3/FR4/NFR1 服务端语义，由 build.sh 门 A 执行（335 条 0 失败）"
+    }
+  ]
+}

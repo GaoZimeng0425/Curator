@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 460" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', sans-serif">
+  <!-- ============================================================
+       Curator 扩展图标提案 · v2(2026-11-20)
+       语法换现代 macOS app icon:squircle 满 bleed 底 + 琥珀纵向轻渐变
+       (渐变仅此一处允许——icon 语系本就如此)+ 近白字形。
+       v1 的裸字形 + 深浅底同值方案作废。
+       ============================================================ -->
+
+  <defs>
+    <!-- 琥珀纵向轻渐变:上亮下沉,icon 专属 -->
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EDBC55"/>
+      <stop offset="1" stop-color="#C4881A"/>
+    </linearGradient>
+
+    <!-- 柔和环境阴影(演示 tile 用) -->
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="5" stdDeviation="9" flood-color="#000000" flood-opacity="0.14"/>
+    </filter>
+
+    <!-- app icon(128 网格):squircle 112 满 bleed(边距 8,r26 = macOS 比例) -->
+    <g id="appicon">
+      <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#amberGrad)"/>
+      <rect x="8.5" y="8.5" width="111" height="111" rx="25.5" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="1"/>
+      <!-- 近白字形:书签(收集语义)落进收纳托盘(收下语义) -->
+      <g fill="#FFFBF2">
+        <path d="M42 30a8 8 0 0 1 8-8h28a8 8 0 0 1 8 8v54l-22-15-22 15Z"/>
+        <rect x="26" y="100" width="76" height="6" rx="3"/>
+        <rect x="26" y="92" width="6" height="14" rx="3"/>
+        <rect x="96" y="92" width="6" height="14" rx="3"/>
+      </g>
+    </g>
+  </defs>
+
+  <!-- 提案画布 -->
+  <rect width="720" height="460" fill="#F2F2F7"/>
+
+  <!-- 页头(句首大写,无全大写标签) -->
+  <text x="40" y="40" font-size="15" font-weight="600" fill="#1C1C1E">Curator 扩展图标提案 · v2</text>
+  <text x="40" y="62" font-size="12" fill="#58585D">现代 macOS app icon 语法:squircle 琥珀渐变底 + 近白书签字形,16px 靠轮廓可辨</text>
+
+  <!-- 母形:浅色面与深色面各一枚 -->
+  <rect x="40" y="88" width="160" height="160" rx="20" fill="#FFFFFF" filter="url(#soft)"/>
+  <use href="#appicon" transform="translate(56 104)"/>
+  <rect x="216" y="88" width="160" height="160" rx="20" fill="#1C1C1E"/>
+  <use href="#appicon" transform="translate(232 104)"/>
+
+  <!-- 母形注记 -->
+  <g font-size="12" fill="#58585D">
+    <text x="404" y="112">· squircle 满 bleed 底(r26/128),琥珀纵向轻渐变 #EDBC55 → #C4881A</text>
+    <text x="404" y="132">· 渐变仅 icon 允许;界面内仍禁渐变</text>
+    <text x="404" y="152">· 近白 #FFFBF2 书签 + 收纳托盘;小尺寸以琥珀轮廓先辨认</text>
+    <text x="404" y="172">· 导出 PNG:16 / 32 / 48 / 128(manifest icons)</text>
+  </g>
+
+  <!-- 缩放预览:Chrome 浅色工具栏条 -->
+  <text x="40" y="292" font-size="12" font-weight="600" fill="#58585D">Chrome 浅色工具栏</text>
+  <g>
+    <rect x="40" y="302" width="16" height="16" rx="3" fill="#FFFFFF" stroke="rgba(0,0,0,0.10)"/>
+    <rect x="72" y="302" width="32" height="32" rx="6" fill="#FFFFFF" stroke="rgba(0,0,0,0.10)"/>
+    <rect x="120" y="302" width="48" height="48" rx="9" fill="#FFFFFF" stroke="rgba(0,0,0,0.10)"/>
+    <rect x="184" y="302" width="128" height="128" rx="24" fill="#FFFFFF" stroke="rgba(0,0,0,0.10)"/>
+    <use href="#appicon" transform="translate(40 302) scale(0.125)"/>
+    <use href="#appicon" transform="translate(72 302) scale(0.25)"/>
+    <use href="#appicon" transform="translate(120 302) scale(0.375)"/>
+    <use href="#appicon" transform="translate(184 302)"/>
+  </g>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="10" fill="#8E8E93" text-anchor="middle">
+    <text x="48" y="334">16</text>
+    <text x="88" y="350">32</text>
+    <text x="144" y="366">48</text>
+    <text x="248" y="446">128</text>
+  </g>
+
+  <!-- 缩放预览:Chrome 深色工具栏条 -->
+  <text x="380" y="292" font-size="12" font-weight="600" fill="#58585D">Chrome 深色工具栏</text>
+  <g>
+    <rect x="380" y="302" width="16" height="16" rx="3" fill="#202124" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="412" y="302" width="32" height="32" rx="6" fill="#202124" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="460" y="302" width="48" height="48" rx="9" fill="#202124" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="524" y="302" width="128" height="128" rx="24" fill="#202124" stroke="rgba(255,255,255,0.14)"/>
+    <use href="#appicon" transform="translate(380 302) scale(0.125)"/>
+    <use href="#appicon" transform="translate(412 302) scale(0.25)"/>
+    <use href="#appicon" transform="translate(460 302) scale(0.375)"/>
+    <use href="#appicon" transform="translate(524 302)"/>
+  </g>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-size="10" fill="#8E8E93" text-anchor="middle">
+    <text x="388" y="334">16</text>
+    <text x="428" y="350">32</text>
+    <text x="484" y="366">48</text>
+    <text x="588" y="446">128</text>
+  </g>
+</svg>
