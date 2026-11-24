@@ -10,6 +10,17 @@ nonisolated enum WikiQuery {
         case inbox
         case directory(String)
         case tag(String)
+
+        /// 展示名：窗口标题与中栏左缘的范围名共用；目录只取最后一段
+        var title: String {
+            switch self {
+            case .all: "全部"
+            case .starred: "星标"
+            case .inbox: "待整理"
+            case let .directory(path): path.split(separator: "/").last.map(String.init) ?? "根目录"
+            case let .tag(tag): "#\(tag)"
+            }
+        }
     }
 
     /// 目录过滤：条目所在目录 == scope 目录，或位于其子目录。

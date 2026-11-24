@@ -637,7 +637,9 @@ extension WikiDetailView {
 
     private func flush() {
         saveTask?.cancel()
-        guard let id = loadedID else { return }
+        // 条目已不在库里（删除后选中清空，本视图随之消失并再触发一次 flush；或防抖保存还没到点条目就被删了）：
+        // 没有可保存的对象，静默跳过——否则 patch 抛 notFound，弹「保存失败」假错（2026-11-23 用户报）
+        guard let id = loadedID, library.item(id: id) != nil else { return }
         let tags = draftTags
             .split(whereSeparator: { $0 == "," || $0 == "，" })
             .map { $0.trimmingCharacters(in: .whitespaces) }

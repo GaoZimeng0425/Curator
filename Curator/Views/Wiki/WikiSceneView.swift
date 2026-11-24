@@ -83,7 +83,10 @@ struct WikiSceneView: View {
 
     private var mainSplit: some View {
         split
-            .navigationTitle(scopeTitle)
+            // 窗口标题仍是当前范围（Mission Control / 窗口菜单用）；列表模式下不在工具栏里显示——
+            // 中栏那一段由中栏自己的范围名占据（2026-11-23，配方见 TagScopeMenu.swift），网格模式照旧居中
+            .navigationTitle(library.scope.title)
+            .modifier(HideWindowToolbarTitle(hidden: layout == .list))
             // 不挂副标题：系统把标题与副标题挤成紧贴的两行（用户评「没有任何间距」），
             // 且每个范围的条数侧栏角标已给出，副标题是重复信息
             // 搜索用系统工具栏搜索框（原生外观、清除按钮、⌘F 聚焦），不再在列表栏自绘
@@ -131,18 +134,6 @@ struct WikiSceneView: View {
                 MarkdownWebViewPool.shared.prewarm()
             }
             .accessibilityIdentifier("wiki-scene")
-    }
-
-    /// 窗口标题 = 当前范围（Mail 式：范围名 + 副标题计数）
-    private var scopeTitle: String {
-        switch library.scope {
-        case .all: "全部"
-        case .starred: "星标"
-        case .inbox: "待整理"
-        case let .directory(path):
-            path.split(separator: "/").last.map(String.init) ?? "根目录"
-        case let .tag(tag): "#\(tag)"
-        }
     }
 
     /// 拖拽投放（URL 优先、图片次之）：成功静默（待整理角标 +1 / 已在库选中），
@@ -280,6 +271,20 @@ private struct SceneKeyboardShortcuts: View {
     private var isNativeListFocused: Bool {
         guard let table = NSApp.keyWindow?.firstResponder as? NSTableView else { return false }
         return table !== MiddleListTable.table
+    }
+}
+
+// MARK: - 列表模式隐藏工具栏里的窗口标题（中栏那一段让给范围名；网格模式保留）
+
+private struct HideWindowToolbarTitle: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        if hidden {
+            content.toolbar(removing: .title)
+        } else {
+            content
+        }
     }
 }
 

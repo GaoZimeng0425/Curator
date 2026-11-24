@@ -28,6 +28,8 @@ struct WikiListView: View {
     @State private var scrollTopInset: CGFloat = 0
 
     var body: some View {
+        // 标题第二行（当前所在时间分节）：每次 body 只算一次，与行内分节标题的越线判断同源
+        let bandTitle = currentBandTitle
         list
             .background(Design.Palette.panel)
             // 列分隔线交给 NavigationSplitView 系统分隔条，不再自画竖发丝线
@@ -66,6 +68,27 @@ struct WikiListView: View {
                 ideal: Design.Metrics.listIdealWidth,
                 max: Design.Metrics.listMaxWidth
             )
+            // 中栏自己的工具栏段：左缘范围名 ＋ 右缘标签筛选（配方与实测落点见 TagScopeMenu.swift 头注）
+            .toolbar {
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(placement: .navigation) {
+                        ScopeTitleLabel(band: bandTitle)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .navigation) {
+                        ScopeTitleLabel(band: bandTitle)
+                    }
+                }
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                }
+                if !library.allTagCounts.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        TagScopeMenu()
+                    }
+                }
+            }
     }
 
     // MARK: 列表
@@ -95,30 +118,27 @@ struct WikiListView: View {
         }
     }
 
-    /// 时间分节的呈现：macOS 26+ 用 safeAreaBar 承载「当前所在分节」名——系统把工具栏的
-    /// 滚动边缘效果延伸到这条栏下，与工具栏浑然一体（用户：自画的吸顶底「和上面 toolbar 不一样」）。
-    /// 第一组的名字由栏承载、不另画行内标题；后续各组的行内标题滚到栏下时，栏里换成该组名。
-    /// 更早系统没有 safeAreaBar：退回普通行内标题、不吸顶。
-    private static var usesBandBar: Bool {
-        if #available(macOS 26.0, *) {
-            return true
-        }
-        return false
-    }
+    // 时间分节的呈现（2026-11-23 用户裁决）：「当前所在分节」名放在中栏标题的第二行（ScopeTitleLabel），
+    // 不再占工具栏下方的一条 safeAreaBar——原先标题 / 分节栏 / 卡片三者左缘各不相同（7.5 / 16.5 / 20.5pt）。
+    // 第一组的名字由标题承载、不画行内标题；后续各组的行内标题滚到工具栏下时，标题第二行换成该组名。
+    // 工具栏的常亮底改由 SteadyToolbarBackdrop 负责（原先那条 safeAreaBar 顺带提供了它）。
 
     private func rows(_ items: [WikiItem]) -> some View {
         // 多组才分节（今天/昨天/过去 7 天/过去 30 天/按月/按年）；单组保持平铺
         let groups = WikiQuery.timeBands(items)
         let grouped = groups.count > 1
+        // 顶 / 底留白：扣掉卡片行自带的半行距，首张卡到工具栏、末张卡到窗口底正好是 listEdgePadding
+        let edgeSpacer = max(0, Design.Metrics.listEdgePadding - density.listRowSpacing / 2)
         // 系统 List（NSTableView）承载：滚出屏幕的行回收复用，滚动时不再逐卡重建
         // 按钮/手势/文字/追踪区（2026-11-15 正式版实测，追踪区重算是滚动卡顿第一项）。
         // 不绑 List 的 selection：选中仍由 library.selectedID 管、卡片自绘选中态，
         // List 因此不画系统选中底；↑↓ 本就由场景层监听处理。
         return ScrollViewReader { proxy in
             List {
+                ListEdgeSpacer(height: edgeSpacer)
                 if grouped {
                     ForEach(Array(groups.enumerated()), id: \.element.band) { index, group in
-                        if index > 0 || !Self.usesBandBar {
+                        if index > 0 {
                             bandHeader(group.band, count: group.items.count)
                                 .plainListRow(EdgeInsets())
                         }
@@ -131,20 +151,21 @@ struct WikiListView: View {
                         cardRow(item)
                     }
                 }
+                ListEdgeSpacer(height: edgeSpacer)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .modifier(SteadyToolbarBackdrop())
             // 关掉 SwiftUI 给「获得焦点的 List」画的焦点效果（键盘焦点进列表时的整表描边）。
             // 注意：右键卡片时那圈蓝框不是它画的，是表的「右键菜单目标行」高亮，见 MiddleListTableTuner。
             .focusEffectDisabled()
             .environment(\.defaultMinListRowHeight, 0)
             .background(MiddleListTableTuner())
-            .contentMargins(.top, Design.Spacing.sm, for: .scrollContent)
-            .contentMargins(.bottom, Design.Spacing.lg, for: .scrollContent)
+            // 上下的留白走 ListEdgeSpacer 占位行，不用 .contentMargins(…, for: .scrollContent)：
+            // 后者对 macOS 的 List 行位置不起作用（复刻探针实测：设 16 与设 0，首行都贴在工具栏下 2pt）
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
                 scrollTopInset = inset
             }
-            .modifier(TimeBandBar(name: grouped && Self.usesBandBar ? currentBand(groups)?.title : nil))
             .onChange(of: groups.map(\.band)) {
                 crossedBands = []
             }
@@ -165,7 +186,8 @@ struct WikiListView: View {
     /// 不随每帧滚动写状态（每帧写会让整列表重算）
     private func bandHeader(_ band: WikiQuery.TimeBand, count: Int) -> some View {
         let threshold = scrollTopInset
-        return ListSectionHeader(name: band.title, count: count)
+        // 左缘与卡片边缘齐（不是卡片内文字）：标题块、行内分节标题、卡片三者同一条左缘
+        return ListSectionHeader(name: band.title, count: count, leadingInset: Design.Metrics.listCardLeading)
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.frame(in: .scrollView).minY <= threshold + 1
             } action: { crossed in
@@ -177,20 +199,28 @@ struct WikiListView: View {
             }
     }
 
-    /// 当前所在分节：最后一个已越线的组；都没越线 = 第一组
-    private func currentBand(_ groups: [(band: WikiQuery.TimeBand, items: [WikiItem])]) -> WikiQuery.TimeBand? {
-        groups.dropFirst().last { crossedBands.contains($0.band) }?.band ?? groups.first?.band
+    /// 标题第二行＝当前所在的时间分节：多组时是最后一个已滚到工具栏下的组（都没越线＝第一组），
+    /// 单组就是那一组；没有条目为 nil
+    private var currentBandTitle: String? {
+        let groups = WikiQuery.timeBands(library.filtered)
+        guard let first = groups.first else { return nil }
+        var current = first
+        if groups.count > 1, let crossed = groups.dropFirst().last(where: { crossedBands.contains($0.band) }) {
+            current = crossed
+        }
+        return current.band.title
     }
 
     /// 卡片行：左右内边距在行内缩（右缘让出滚动条），卡间距拆成上下各半
+    /// 卡片行：左右内边距在行内缩（数值与推导见 Design.Metrics.listCard*），卡间距拆成上下各半
     private func cardRow(_ item: WikiItem) -> some View {
         let half = density.listRowSpacing / 2
         return elementRow(item)
             .plainListRow(EdgeInsets(
                 top: half,
-                leading: Design.Spacing.md,
+                leading: Design.Metrics.listCardLeading,
                 bottom: half,
-                trailing: Design.Metrics.scrollerGutter
+                trailing: Design.Metrics.listCardTrailing
             ))
             .id(item.id)
     }
@@ -221,13 +251,15 @@ struct WikiListView: View {
 struct ListSectionHeader: View {
     let name: String
     let count: Int
+    /// 文字左缘的额外内缩（叠加在容器自己的内缩之上）：列表取卡片边缘宽度，网格保持卡片内容宽度
+    var leadingInset: CGFloat = Design.Spacing.md + Design.Spacing.xs
 
     var body: some View {
         Text(name)
             .font(Design.Font.listSectionHeader)
             .foregroundStyle(Design.Palette.ink)
-            // 文字与卡片内容左缘对齐；右缘让出滚动条（DESIGN.md「滚动条永远留位」）
-            .padding(.leading, Design.Spacing.md + Design.Spacing.xs)
+            // 右缘让出滚动条（DESIGN.md「滚动条永远留位」）
+            .padding(.leading, leadingInset)
             .padding(.trailing, Design.Metrics.scrollerGutter)
             .padding(.top, Design.Metrics.listSectionHeaderTopPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -340,7 +372,40 @@ private struct MiddleListTableTuner: NSViewRepresentable {
     }
 }
 
-// MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体；网格共用）
+// MARK: - 列表顶 / 底的留白行（透明，随内容滚动）
+
+/// `.contentMargins(…, for: .scrollContent)` 对 macOS 的 List 行位置不起作用（复刻探针实测：
+/// 设 16 与设 0，首行都贴在工具栏下 2pt），上下的留白只能用占位行。高度由调用方扣掉卡片行自带的
+/// 半行距，首张卡到工具栏、末张卡到窗口底正好等于 Design.Metrics.listEdgePadding。
+private struct ListEdgeSpacer: View {
+    let height: CGFloat
+
+    var body: some View {
+        Color.clear
+            .frame(height: height)
+            .plainListRow(EdgeInsets())
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 工具栏常亮底（macOS 26+：顶边滚动边缘效果取 hard）
+
+/// 分节栏（safeAreaBar）拿掉后，顶边的滚动边缘效果退回默认的 soft——工具栏只有在内容滚到它下面时才有底，
+/// 静止时看着像没有背景（2026-11-23 用户：「toolbar 的背景没了」）。hard = 不论有没有内容滚到下面都常亮，
+/// 与原先 safeAreaBar 在场时的效果一致；更早系统的工具栏本来就有底，不用管。
+private struct SteadyToolbarBackdrop: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体；网格在用——
+
+// 列表的分节名已并入中栏标题第二行，2026-11-23）
 
 struct TimeBandBar: ViewModifier {
     let name: String?
@@ -616,7 +681,8 @@ private struct ListSkeletonView: View {
                 }
             }
             .listColumnInsets()
-            .padding(.vertical, Design.Spacing.sm)
+            // 与真列表四边留白一致（ListEdgeSpacer / listEdgePadding）
+            .padding(.vertical, Design.Metrics.listEdgePadding)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("正在加载条目")
@@ -914,8 +980,8 @@ private extension View {
             .listRowBackground(Color.clear)
     }
 
+    /// 不在 List 里的内容（骨架屏 / 解析失败横幅）：直接取到栏边缘的距离，与卡片左右缘对齐
     func listColumnInsets() -> some View {
-        padding(.leading, Design.Spacing.md)
-            .padding(.trailing, Design.Metrics.scrollerGutter)
+        padding(.horizontal, Design.Metrics.listEdgePadding)
     }
 }

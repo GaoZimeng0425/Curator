@@ -113,4 +113,13 @@ final class WikiFileStoreTests: XCTestCase {
             XCTAssertEqual($0 as? FileStoreError, .missingPath)
         }
     }
+
+    /// 界面弹窗取 localizedDescription：三种错误都要是带得出细节的中文，
+    /// 而不是桥接后的「(Curator.FileStoreError error N.)」
+    func testErrorDescriptionsAreHumanReadable() {
+        XCTAssertTrue(FileStoreError.notFound("_inbox/a-1b2c3d4.md").localizedDescription.contains("_inbox/a-1b2c3d4.md"))
+        XCTAssertTrue(FileStoreError.missingPath.localizedDescription.contains("文件路径"))
+        XCTAssertTrue(FileStoreError.unsafePath("../x").localizedDescription.contains("../x"))
+        XCTAssertFalse(FileStoreError.notFound("x.md").localizedDescription.contains("FileStoreError"))
+    }
 }

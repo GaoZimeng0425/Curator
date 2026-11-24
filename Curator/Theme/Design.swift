@@ -287,6 +287,8 @@ nonisolated enum Design {
         static let captureField = SwiftUI.Font.system(size: 20)
         static let sheetTitle = SwiftUI.Font.system(size: 18, weight: .semibold)
         static let toolbarTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
+        /// 工具栏标题的第二行（中栏：当前所在时间分节，邮件「收件箱 / 67 未读」同款）
+        static let toolbarSubtitle = SwiftUI.Font.system(size: 11)
         /// 工具栏中央的当前条目标题（Finder 式）
         static let toolbarItemTitle = SwiftUI.Font.system(size: 16, weight: .semibold)
         static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
@@ -354,6 +356,23 @@ nonisolated enum Design {
         static let hairlineWidth: CGFloat = 1
         /// 工具栏标题条目（名字+目录末段）最大宽度：超长走省略号
         static let toolbarTitleMaxWidth: CGFloat = 320
+        /// 中栏工具栏段两簇的封顶宽度：之和（260）＋内缩必须留得下最窄的中栏（300）
+        static let scopeTitleMaxWidth: CGFloat = 120
+        static let tagMenuMaxWidth: CGFloat = 140
+        /// 中栏卡片到四边的距离——上下左右同一个值（2026-11-24 用户裁决）。不取更小：本机悬浮滚动条
+        /// 轨道宽 17pt，右侧取 12 会让滑块贴到卡片。系统 `.plain` List 自带 8pt 左右基础内缩
+        /// （macOS 26+ 实测），卡片行只叠加上面的增量；骨架屏 / 解析失败横幅不在 List 里，直接取整值。
+        static let listEdgePadding: CGFloat = Design.Spacing.lg
+        static let listBaseInset: CGFloat = 8
+        static let listCardLeading: CGFloat = listEdgePadding - listBaseInset
+        static let listCardTrailing: CGFloat = listEdgePadding - listBaseInset
+
+        /// 标题块的额外左内缩＝卡片左缘 − 4：无背景的文字工具栏条目起点在中栏左缘 +4
+        /// （macOS 26+ 复刻探针实测），补上后标题文字与卡片左缘重合；行内分节标题同理取 listCardLeading。
+        static var scopeTitleLeadingInset: CGFloat {
+            listEdgePadding - 4
+        }
+
         static let statusBarHeight: CGFloat = 28
         static let statusBarHorizontalPadding: CGFloat = 12
         static let statusBarIconSize: CGFloat = 10

@@ -204,3 +204,17 @@ nonisolated enum FileStoreError: Error, Equatable {
     case notFound(String)
     case unsafePath(String)
 }
+
+extension FileStoreError: LocalizedError {
+    /// 界面弹窗走 error.localizedDescription：给能看懂的话，别是「(Curator.FileStoreError error 0.)」
+    var errorDescription: String? {
+        switch self {
+        case .missingPath:
+            "条目还没有对应的文件路径，无法写入。"
+        case let .notFound(path):
+            "找不到文件：\(path)（可能已在应用外被移动或删除）。"
+        case let .unsafePath(path):
+            "路径不合法，已拒绝访问：\(path)"
+        }
+    }
+}
