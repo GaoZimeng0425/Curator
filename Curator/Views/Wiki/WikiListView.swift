@@ -134,7 +134,11 @@ struct WikiListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // 关掉 SwiftUI 给「获得焦点的 List」画的焦点效果（键盘焦点进列表时的整表描边）。
+            // 注意：右键卡片时那圈蓝框不是它画的，是表的「右键菜单目标行」高亮，见 MiddleListTableTuner。
+            .focusEffectDisabled()
             .environment(\.defaultMinListRowHeight, 0)
+            .background(MiddleListTableTuner())
             .contentMargins(.top, Design.Spacing.sm, for: .scrollContent)
             .contentMargins(.bottom, Design.Spacing.lg, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, inset in
@@ -230,6 +234,109 @@ struct ListSectionHeader: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(name)，\(count) 条")
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - 中栏系统 List 的 AppKit 侧句柄（键盘焦点登记 · 焦点框兜底）
+
+/// List 在 macOS 上是一张 NSOutlineView（探针里看到的类名 SwiftUIOutlineListView）。
+/// 它没绑 selection：一旦成为第一响应者，场景层的键盘监听会把 ↑↓ 让给它，原生导航却无事可做——
+/// 所以把它登记在这里，`SceneKeyboardShortcuts` 据此不把它当作「获得焦点的原生 List」。
+/// 顺带把表自己的焦点框也关掉（AppKit 侧兜底）。SwiftUI 的 `.focusable(false)` 会把列表的
+/// 布局撑坏（探针里宿主视图高过窗口），别用。
+///
+/// 右键卡片时卡片背后那圈蓝框（2026-11-24 用户报，前两次按「焦点框」修都没打中）：根因是 NSTableView
+/// 的「右键菜单目标」高亮——卡片的 `.contextMenu` 经表弹出，表把 clickedRow 设为该行，并用
+/// `drawContextMenuHighlight(forRow:)` 沿整条行视图（全宽，含行内缩）描一圈蓝框；与焦点无关，
+/// 第一响应者全程是窗口，所以 focusRingType / focusEffectDisabled 都管不到它。复刻探针（同配置 List +
+/// 行内 contextMenu）截图实证：原样必现；把该方法对这张表改成空实现后框消失、菜单照常弹出。
+/// 卡片自己有选中/悬停态，不需要这圈系统高亮。
+enum MiddleListTable {
+    weak static var table: NSTableView?
+
+    /// 给 SwiftUI List 的表类补一个 `drawContextMenuHighlightForRow:` 覆写：是中栏这张表就不画，
+    /// 其它表（侧栏等）照旧调 NSTableView 的原实现。只装一次；装在真实类上（跳过 KVO 动态子类，
+    /// 直接改 isa 会让 KVO 失灵、探针里实测卡死）。
+    private static var suppressorInstalled = false
+
+    static func installContextMenuHighlightSuppressor(for table: NSTableView) {
+        guard !suppressorInstalled else { return }
+        let selector = NSSelectorFromString("drawContextMenuHighlightForRow:")
+        guard let base = class_getInstanceMethod(NSTableView.self, selector) else { return }
+        var cls: AnyClass? = object_getClass(table)
+        while let current = cls, NSStringFromClass(current).contains("NSKVONotifying_") {
+            cls = class_getSuperclass(current)
+        }
+        guard let target = cls, target != NSTableView.self else { return }
+        typealias Draw = @convention(c) (NSTableView, Selector, Int) -> Void
+        let callBase = unsafeBitCast(method_getImplementation(base), to: Draw.self)
+        let override: @convention(block) (NSTableView, Int) -> Void = { view, row in
+            let isMiddle = MainActor.assumeIsolated { view === MiddleListTable.table }
+            if !isMiddle {
+                callBase(view, selector, row)
+            }
+        }
+        // 该类若已自带实现，class_addMethod 返回 false：此时不动它（宁可留框也不覆盖未知实现）
+        suppressorInstalled = class_addMethod(
+            target, selector, imp_implementationWithBlock(override), method_getTypeEncoding(base)
+        )
+    }
+}
+
+/// 放在 List 的 background 里。表在窗口视图树里是它的「同胞」而不是祖先，所以按窗口坐标找包住自己的那张
+/// （侧栏那张不包住它，不会认错）；找到后关掉焦点框并登记。
+private struct MiddleListTableTuner: NSViewRepresentable {
+    func makeNSView(context: Context) -> TunerView {
+        TunerView()
+    }
+
+    func updateNSView(_: TunerView, context: Context) {}
+
+    final class TunerView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            tune()
+        }
+
+        override func layout() {
+            super.layout()
+            tune()
+        }
+
+        /// 每次布局都会进来：已登记且仍是包住自己的那张表时只做一件幂等的赋值，不重搜
+        private func tune() {
+            guard let window else { return }
+            if let current = MiddleListTable.table, current.window === window, contains(current) {
+                current.focusRingType = .none
+                return
+            }
+            MiddleListTable.table = nil
+            guard let content = window.contentView,
+                  let found = Self.table(in: content, containing: self) else { return }
+            found.focusRingType = .none
+            MiddleListTable.table = found
+            MiddleListTable.installContextMenuHighlightSuppressor(for: found)
+        }
+
+        private func contains(_ table: NSTableView) -> Bool {
+            let scroll = table.enclosingScrollView ?? table
+            return scroll.convert(scroll.bounds, to: nil).contains(convert(bounds, to: nil))
+        }
+
+        private static func table(in root: NSView, containing view: NSView) -> NSTableView? {
+            let frame = view.convert(view.bounds, to: nil)
+            var stack = [root]
+            while let candidate = stack.popLast() {
+                if let table = candidate as? NSTableView {
+                    let scroll = table.enclosingScrollView ?? table
+                    if scroll.convert(scroll.bounds, to: nil).contains(frame) {
+                        return table
+                    }
+                }
+                stack.append(contentsOf: candidate.subviews)
+            }
+            return nil
+        }
     }
 }
 

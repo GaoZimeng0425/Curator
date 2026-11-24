@@ -275,9 +275,11 @@ private struct SceneKeyboardShortcuts: View {
     }
 
     /// 焦点在系统 List（NSTableView / NSOutlineView）上时放行 ↑↓↩，交给它自己导航。
-    /// 目前只有侧栏是系统 List；中栏换成系统 List 后，这层监听的 ↑↓ 可整体撤掉。
+    /// 只算侧栏那张：中栏的表没绑 selection（选中由 library.selectedID 管、↑↓ 归这里处理），
+    /// 右键菜单收起后它也会成为第一响应者，那时不能把 ↑↓ 让出去。
     private var isNativeListFocused: Bool {
-        NSApp.keyWindow?.firstResponder is NSTableView
+        guard let table = NSApp.keyWindow?.firstResponder as? NSTableView else { return false }
+        return table !== MiddleListTable.table
     }
 }
 
