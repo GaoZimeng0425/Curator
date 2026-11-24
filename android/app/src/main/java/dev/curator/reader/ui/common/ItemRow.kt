@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemSummary
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -31,6 +31,7 @@ import java.time.format.DateTimeFormatter
  * 条目行卡片（FR2.1/FR4.1，herdr RowCard 同构）：Surf 底 16 圆角 + 外距 16/3 +
  * 内距 12/10；clip 先于 background/clickable（交互态裁形）。
  * 封面图源优先级对齐 Mac 端 PreviewSource：本地 image > cover。
+ * v1.2 修订 4：取色经 LocalReaderColors（深/浅主题即时生效）。
  */
 @Composable
 fun ItemRow(
@@ -39,6 +40,7 @@ fun ItemRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalReaderColors.current
     CardSurface(onClick = onClick, modifier = modifier) {
         ItemCover(item = item, connection = connection)
         Spacer(Modifier.width(13.dp))
@@ -47,7 +49,7 @@ fun ItemRow(
                 item.title,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Medium,
-                color = C.T1,
+                color = colors.T1,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -56,7 +58,7 @@ fun ItemRow(
                 Text(
                     description,
                     fontSize = 12.sp,
-                    color = C.T2,
+                    color = colors.T2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -75,13 +77,14 @@ fun ItemRow(
         Text(
             formatDate(item.created),
             fontSize = 11.sp,
-            color = C.T3,
+            color = colors.T3,
         )
     }
 }
 
 @Composable
 private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?) {
+    val colors = LocalReaderColors.current
     val model: Any? = when {
         item.hasImage && connection != null ->
             "http://${connection.host}:${connection.port}/api/v1/images/${item.id}?kind=cover"
@@ -91,7 +94,7 @@ private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(C.Surf2)
+            .background(colors.Surf2)
             .size(48.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -103,7 +106,7 @@ private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?) {
                 modifier = Modifier.size(48.dp),
             )
         } else {
-            Text(item.type.take(1), fontSize = 15.sp, color = C.T2)
+            Text(item.type.take(1), fontSize = 15.sp, color = colors.T2)
         }
     }
 }

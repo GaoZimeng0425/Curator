@@ -2,7 +2,9 @@ package dev.curator.reader.data
 
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -35,13 +37,49 @@ class LibraryRepository(private val api: ReadApi) {
 
     suspend fun tree(): Result<TreeResponse> = catching { api.tree() }
 
-    suspend fun items(dir: String?, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<ItemsResponse> =
-        catching { api.items(dir, page, pageSize) }
+    suspend fun items(
+        dir: String?,
+        page: Int,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        tag: String? = null,
+        starred: Boolean? = null,
+        status: String? = null,
+    ): Result<ItemsResponse> = catching { api.items(dir, page, pageSize, tag, starred, status) }
+
+    /** 标签全集+计数（FR4.1 · 261122-android-share-capture 增补批）：抽屉「浏览」段数据源 */
+    suspend fun tags(): Result<TagsResponse> = catching { api.tags() }
 
     suspend fun item(id: String): Result<ItemDetail> = catching { api.item(id) }
 
     suspend fun search(query: String, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<SearchResponse> =
         catching { api.search(query, page, pageSize) }
+
+    // —— 手机写面（261122-android-share-capture，FR1.3/FR2.2） ——
+
+    /**
+     * 提交收录（FR1.5：单次尝试、零队列零缓存零重试；异常折叠同四类 LibraryError）。
+     * mapped.payloadJSON 已含可选 destDir（分享面板目录选择，FR1.6）；
+     * image 字节为空部件省略——与回环 /capture 的 multipart 形状一致。
+     */
+    suspend fun submitCapture(mapped: ShareContentMapper.MappedCapture): Result<CaptureOutcome> =
+        catching {
+            val payloadPart = MultipartBody.Part.createFormData(
+                "payload", "payload",
+                mapped.payloadJSON.toByteArray()
+                    .toRequestBody("application/json".toMediaType()),
+            )
+            val imagePart = mapped.imageData?.let { bytes ->
+                MultipartBody.Part.createFormData(
+                    "image", "image",
+                    bytes.toRequestBody("application/octet-stream".toMediaType()),
+                )
+            }
+            api.capture(payloadPart, imagePart)
+        }
+
+    /** 移动条目（FR3.1）：destDir 相对资料库根——服务端建目录（唯一口子）/拒 `..` 与绝对路径 */
+    suspend fun moveTo(id: String, destDir: String): Result<MoveResult> =
+        catching { api.move(MoveRequest(id = id, destDir = destDir)) }
 
     companion object {
         /** 与服务端默认同值（FR1.3：50/页口径） */

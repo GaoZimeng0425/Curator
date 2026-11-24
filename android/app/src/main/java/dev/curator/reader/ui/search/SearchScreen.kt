@@ -43,7 +43,7 @@ import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.ItemRow
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.fadingEdges
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
  * 搜索屏（FR3.1，Grok 风）：Surf2 底 24dp 圆角输入框；多词加权搜索在 Mac 端执行
@@ -57,13 +57,14 @@ fun SearchScreen(
     onChangeConnection: () -> Unit,
 ) {
     var input by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(vm.searchState.submittedQuery ?: "") }
+    val colors = LocalReaderColors.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = "搜索",
             leading = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = C.T2)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)
                 }
             },
         )
@@ -73,17 +74,17 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
-            placeholder = { Text("搜索标题/标签/描述/正文…", fontSize = 13.sp, color = C.T3) },
+            placeholder = { Text("搜索标题/标签/描述/正文…", fontSize = 13.sp, color = colors.T3) },
             singleLine = true,
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = C.Surf2,
-                unfocusedContainerColor = C.Surf2,
+                focusedContainerColor = colors.Surf2,
+                unfocusedContainerColor = colors.Surf2,
                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                cursorColor = C.Tint,
-                focusedTextColor = C.T1,
-                unfocusedTextColor = C.T1,
+                cursorColor = colors.Tint,
+                focusedTextColor = colors.T1,
+                unfocusedTextColor = colors.T1,
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { vm.submitSearch(input) }),
@@ -93,7 +94,7 @@ fun SearchScreen(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = C.Tint)
+                    CircularProgressIndicator(color = colors.Tint)
                 }
                 state.error != null -> ErrorPane(
                     error = state.error,
@@ -110,6 +111,7 @@ fun SearchScreen(
 @Composable
 private fun SearchResults(vm: AppViewModel, onOpenItem: (String) -> Unit) {
     val state = vm.searchState
+    val colors = LocalReaderColors.current
     val listState = rememberLazyListState()
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -126,7 +128,7 @@ private fun SearchResults(vm: AppViewModel, onOpenItem: (String) -> Unit) {
         Text(
             "“${state.submittedQuery}” · ${state.results.size} 条",
             fontSize = 11.sp,
-            color = C.T3,
+            color = colors.T3,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
         LazyColumn(
@@ -144,7 +146,7 @@ private fun SearchResults(vm: AppViewModel, onOpenItem: (String) -> Unit) {
             if (state.loadingMore) {
                 item {
                     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = C.Tint)
+                        CircularProgressIndicator(color = colors.Tint)
                     }
                 }
             }

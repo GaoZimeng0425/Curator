@@ -60,6 +60,8 @@ dependencies {
     // FR7.1：扫码配对
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // 2026-11-23：WebView 内容算法暗化（原文态/B 站播放器随主题暗色化）
+    implementation("androidx.webkit:webkit:1.12.1")
     // FR2.2/FR5.1：markdown 正文渲染
     implementation("com.halilibo.compose-richtext:richtext-commonmark:1.0.0-alpha02")
     implementation("com.halilibo.compose-richtext:richtext-ui-material3:1.0.0-alpha02")

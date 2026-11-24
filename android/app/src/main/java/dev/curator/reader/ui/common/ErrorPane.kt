@@ -16,7 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.curator.reader.data.LibraryError
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
  * 错误态（FR7.2/NFR3）：明确错误信息 + 重试 + 改配置入口——无缓存内容兜底
@@ -30,6 +30,7 @@ fun ErrorPane(
     onChangeConnection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalReaderColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -40,12 +41,12 @@ fun ErrorPane(
         Icon(
             Icons.Outlined.CloudOff,
             contentDescription = null,
-            tint = C.T3,
+            tint = colors.T3,
         )
         Text(
             error.message ?: "连接失败",
             fontSize = 14.5.sp,
-            color = C.T1,
+            color = colors.T1,
             textAlign = TextAlign.Center,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

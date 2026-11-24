@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,12 +28,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
 
-// —— 通用 UI 标准件（对齐 herdr-chat-bridge Common.kt 单点规范，2026-11-22 UI 重构） ——
+// —— 通用 UI 标准件（对齐 herdr-chat-bridge Common.kt 单点规范，2026-11-22 UI 重构）——
+// v1.2 修订 4：取色一律 LocalReaderColors.current（深/浅主题即时生效）。
 
 /**
  * 列表上下缘渐隐（herdr 标准件，真 alpha mask：Offscreen 合成 + DstIn，
@@ -54,12 +61,18 @@ fun Modifier.fadingEdges(top: Dp = 20.dp, bottom: Dp = 28.dp): Modifier =
             }
         }
 
-/** 页面大标题行（19sp semibold，水平 20dp / 垂直 12dp；leading/trailing 挂图标钮）。 */
+/**
+ * 页面大标题行（19sp，水平 20dp / 垂直 12dp；leading/trailing 挂图标钮）。
+ * 总规矩 1：标题单行截断、永远是视觉主角；titleColor/titleWeight 为可选覆盖
+ * （详情顶栏正文/原文两态一致，2026-11-23 起不再换态）。
+ */
 @Composable
 fun ScreenHeader(
     title: String,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    titleColor: Color? = null,
+    titleWeight: FontWeight = FontWeight.SemiBold,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -69,7 +82,10 @@ fun ScreenHeader(
         Text(
             title,
             fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = titleWeight,
+            color = titleColor ?: Color.Unspecified,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
@@ -79,12 +95,13 @@ fun ScreenHeader(
 /** 描边小签（标签/类型/状态字段，10.5sp；总规矩：不用 tint 铺文字标签）。 */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier) {
+    val colors = LocalReaderColors.current
     Text(
         text,
         fontSize = 10.5.sp,
-        color = C.T2,
+        color = colors.T2,
         modifier = modifier
-            .border(1.dp, C.Border, RoundedCornerShape(7.dp))
+            .border(1.dp, colors.Border, RoundedCornerShape(7.dp))
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
@@ -92,23 +109,25 @@ fun Tag(text: String, modifier: Modifier = Modifier) {
 /** 状态小点 + 文案（连接状态等；状态色只出现在 ≤7dp 小点上——总规矩 5）。 */
 @Composable
 fun DotLabel(color: Color, text: String, dotSize: Int = 7) {
+    val colors = LocalReaderColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(dotSize.dp).background(color, RoundedCornerShape(50)))
-        Text("  $text", fontSize = 11.sp, color = C.T2)
+        Text("  $text", fontSize = 11.sp, color = colors.T2)
     }
 }
 
 /** 空态占位。 */
 @Composable
 fun EmptyState(text: String) {
+    val colors = LocalReaderColors.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 13.sp, color = C.T2)
+        Text(text, fontSize = 13.sp, color = colors.T2)
     }
 }
 
 /**
- * 主按钮（浅底黑字，Grok 标志）：24dp 圆角 + 52dp 高；总规矩 7 交互态裁形——
- * clip 先于 clickable，涟漪裁进圆角。
+ * 主按钮（反色底，Grok 标志：深色主题浅底黑字/浅色主题深底白字）：24dp 圆角；
+ * 总规矩 7 交互态裁形——clip 先于 clickable，涟漪裁进圆角。
  */
 @Composable
 fun PrimaryButton(
@@ -117,10 +136,11 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val colors = LocalReaderColors.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
-            .background(if (enabled) C.Light else C.Surf2)
+            .background(if (enabled) colors.Light else colors.Surf2)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
@@ -129,7 +149,7 @@ fun PrimaryButton(
             text,
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Medium,
-            color = if (enabled) C.OnLight else C.T3,
+            color = if (enabled) colors.OnLight else colors.T3,
         )
     }
 }
@@ -142,15 +162,73 @@ fun GhostButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val colors = LocalReaderColors.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(C.Surf2)
+            .background(colors.Surf2)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 13.sp, color = if (enabled) C.T1 else C.T3)
+        Text(text, fontSize = 13.sp, color = if (enabled) colors.T1 else colors.T3)
+    }
+}
+
+/**
+ * 一体式胶囊分段（对齐 Mac 端 CapsuleSegmentPicker）：
+ * **每段定宽**（默认 58dp，可调）——禁用 weight（weight 会瓜分父容器全部可用宽导致胶囊撑满，
+ * 2026-11-23 真机实锤）；壳内反色底滑块 animateDpAsState 段间滑移；
+ * 选中段文字 OnLight、未选中 T2。整壳 clip 裁形（总规矩 7）。
+ */
+@Composable
+fun CapsuleSegments(
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    segmentWidth: Dp = 58.dp,
+) {
+    val colors = LocalReaderColors.current
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, colors.Border, RoundedCornerShape(50))
+            .padding(3.dp),
+    ) {
+        val offset by androidx.compose.animation.core.animateDpAsState(
+            targetValue = segmentWidth * selected,
+            label = "capsule-segment-thumb",
+        )
+        // 滑块层先声明=垫底；matchParentSize 不参与测高（高度由文字行决定）
+        Box(Modifier.matchParentSize()) {
+            Box(
+                Modifier
+                    .offset(x = offset)
+                    .fillMaxHeight()
+                    .width(segmentWidth)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.Light),
+            )
+        }
+        Row {
+            options.forEachIndexed { index, label ->
+                Box(
+                    Modifier
+                        .width(segmentWidth)
+                        .clickable(enabled = selected != index) { onSelect(index) }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        fontWeight = if (index == selected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (index == selected) colors.OnLight else colors.T2,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -165,12 +243,13 @@ fun CardSurface(
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
+    val colors = LocalReaderColors.current
     val base = modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 3.dp)
     val shaped = base
         .clip(shape)
-        .background(C.Surf)
+        .background(colors.Surf)
     (if (onClick != null) shaped.clickable(onClick = onClick) else shaped)
         .padding(horizontal = 12.dp, vertical = 10.dp)
         .let { Row(verticalAlignment = Alignment.CenterVertically, modifier = it, content = content) }

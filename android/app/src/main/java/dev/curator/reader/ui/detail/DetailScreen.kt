@@ -6,48 +6,84 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebView
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import com.halilibo.richtext.commonmark.Markdown
 import com.halilibo.richtext.ui.material3.RichText
+import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.DetailState
+import dev.curator.reader.ui.TreeState
+import dev.curator.reader.ui.common.CapsuleSegments
+import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.GhostButton
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
+import dev.curator.reader.ui.theme.ReaderColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * 详情屏（FR2.2/FR5.1/FR6.1，Grok 风）：元数据区（描边小签，无 AssistChip）+
- * markdown 正文 + B 站内嵌播放 + 「正文|原文」胶囊切换（选中=浅底黑字）。
+ * 详情屏（FR2.2/FR5.1/FR6.1，Grok 风 + DESIGN-MOBILE v1.2 修订 3/5）：
+ * 顶栏 = [返回][条目标题单行截断][📁 移动][正文|原文 胶囊]（正文流零操作按钮）；
+ * 正文态 = 16:9 头图 + 标题 + 来源行（打开原链接）+ meta 三行重排 + B 站内嵌播放 + 笔记 + markdown；
+ * 原文态 = 隔离 WebView 直载原 URL，顶栏下 2dp 细进度条；顶栏两态一致（标题不变）。
  */
 @Composable
 fun DetailScreen(
@@ -55,172 +91,442 @@ fun DetailScreen(
     onBack: (() -> Unit)?,
     onChangeConnection: () -> Unit,
 ) {
+    val colors = LocalReaderColors.current
     val state = vm.detailState
-    Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(vm = vm, onBack = onBack)
-        when (state) {
-            is DetailState.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("选择一个条目查看", fontSize = 13.sp, color = C.T2)
-            }
-            is DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = C.Tint)
-            }
-            is DetailState.Failed -> ErrorPane(
-                error = state.error,
-                onRetry = vm::retryDetail,
-                onChangeConnection = onChangeConnection,
+    val ready = state as? DetailState.Ready
+    var showMoveSheet by remember { mutableStateOf(false) }
+
+    // 组件切换改造（2026-11-23）：正文滚动态与原文 WebView 提升到本层常驻——
+    // 正文/原文互斥切换只换可见层，正文滚动位置保留、原文不重载（保活实例）。
+    val bodyScroll = rememberScrollState()
+    val progressState = remember { mutableStateOf(100) }
+    val originalUrl = if (ready?.detail?.url != null) ready.detail.url else null
+    val originalWebView =
+        if (originalUrl != null) {
+            rememberOriginalWebView(
+                url = originalUrl,
+                progress = progressState,
+                backgroundColorArgb = colors.Bg.toArgb(),
+                darkContent = colors.isDark,
             )
-            is DetailState.Ready -> DetailContent(vm = vm, state = state)
+        } else {
+            null
         }
+    LaunchedEffect(ready?.viewingOriginal, originalUrl) {
+        if (ready?.viewingOriginal != true || originalUrl == null) progressState.value = 100
+    }
+
+    // 顶栏区结构恒定（总规矩 5）：顶栏与内容区之间不放条件组合的结构行——行的插入/移除
+    // 会顶动内容区。内容区由 weight(1f) 定界，进度条是内容区顶缘的**常驻覆层**
+    // （alpha 门控显隐，不参与布局）。
+    val onMove = remember { { showMoveSheet = true } }
+    Column(modifier = Modifier.fillMaxSize()) {
+        DetailTopBar(vm = vm, onBack = onBack, onMove = onMove)
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            when (state) {
+                is DetailState.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
+                }
+                is DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = colors.Tint)
+                }
+                is DetailState.Failed -> ErrorPane(
+                    error = state.error,
+                    onRetry = vm::retryDetail,
+                    onChangeConnection = onChangeConnection,
+                )
+                is DetailState.Ready -> DetailContent(
+                    vm = vm,
+                    state = state,
+                    bodyScroll = bodyScroll,
+                    originalWebView = originalWebView,
+                    backgroundColorArgb = colors.Bg.toArgb(),
+                    darkContent = colors.isDark,
+                )
+            }
+            // v1.2 修订 5→6：顶栏下 2dp 细进度条（Tint 条 + Surf2 轨），完成即隐——
+            // 常驻覆层贴内容区顶缘（视觉位置不变），只在原文态且 <100 时 alpha 可见
+            LinearProgressIndicator(
+                progress = { progressState.value / 100f },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .alpha(
+                        if (ready?.viewingOriginal == true && originalWebView != null && progressState.value < 100) 1f else 0f,
+                    ),
+                color = colors.Tint,
+                trackColor = colors.Surf2,
+            )
+        }
+    }
+
+    // v1.2 修订 3：移动入口上收顶栏 📁——sheet 由顶栏触发，正文/原文两态都可用
+    if (showMoveSheet && ready != null) {
+        MoveSheet(
+            vm = vm,
+            detail = ready.detail,
+            onDismiss = { showMoveSheet = false },
+        )
     }
 }
 
 @Composable
-private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?) {
+private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?, onMove: () -> Unit) {
+    val colors = LocalReaderColors.current
     val ready = vm.detailState as? DetailState.Ready
+    // v1.2 修订 3：标题 = 条目标题（单行截断），无 ready 回退「条目」
+    // v1.2 修订 8（2026-11-23 用户裁决「标题没必要变」）：正文/原文两态标题一致——
+    // 切换只换内容区，顶栏（标题、字重、颜色）零变化。
+    // v1.2 修订 11（2026-11-24 用户裁决「打开原文为什么要放在 topbar 里」）：顶栏构成
+    // 回到原型确认态 [返回][标题][📁][胶囊]——「打开原链接」不放顶栏；放哪待用户裁决。
     ScreenHeader(
-        title = "条目",
+        title = ready?.detail?.title ?: "条目",
         leading = if (onBack != null) {
             {
                 // 手机态由 NavHost 进栈，需要返回；pad 双栏（onBack=null）不显示
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = C.T2)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)
                 }
             }
         } else {
             null
         },
         trailing = {
-            // 「正文 | 原文」切换（FR6.1）——herdr chip 语言：选中浅底黑字，未选中描边
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChipToggle(
-                    label = "正文",
-                    selected = ready?.viewingOriginal == false,
-                    enabled = ready != null,
-                    onClick = { if (ready?.viewingOriginal == true) vm.toggleOriginal() },
-                )
-                ChipToggle(
-                    label = "原文",
-                    selected = ready?.viewingOriginal == true,
-                    enabled = ready != null,
-                    onClick = { if (ready?.viewingOriginal == false) vm.toggleOriginal() },
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // v1.2 修订 3：移动动作进顶栏 📁；移动中转 16dp spinner
+                if (ready != null) {
+                    if (vm.moving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp).testTag("detail-move-button"),
+                            strokeWidth = 2.dp,
+                            color = colors.T2,
+                        )
+                    } else {
+                        IconButton(
+                            onClick = onMove,
+                            modifier = Modifier.testTag("detail-move-button"),
+                        ) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = "移动", tint = colors.T2)
+                        }
+                    }
+                }
+                // 「正文 | 原文」一体式胶囊（2026-11-23 对齐 Mac 端 CapsuleSegmentPicker）；
+                // 无 http(s) 链接条目不显示滑块壳（DESIGN-MOBILE v1 总规矩），只有正文态
+                if (ready?.detail?.url != null) {
+                    CapsuleSegments(
+                        options = listOf("正文", "原文"),
+                        selected = if (ready.viewingOriginal) 1 else 0,
+                        onSelect = { index ->
+                            val wantOriginal = index == 1
+                            if (wantOriginal != ready.viewingOriginal) vm.toggleOriginal()
+                        },
+                    )
+                }
             }
         },
     )
 }
 
-/** 胶囊切换钮（正文/原文）：选中=浅底黑字；未选中=透明底+描边（herdr chip 语言）。 */
 @Composable
-private fun ChipToggle(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) C.Light else androidx.compose.ui.graphics.Color.Transparent)
-            .border(
-                1.dp,
-                if (selected) androidx.compose.ui.graphics.Color.Transparent else C.Border,
-                RoundedCornerShape(50),
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) C.OnLight else C.T2,
-        )
-    }
-}
-
-@Composable
-private fun DetailContent(vm: AppViewModel, state: DetailState.Ready) {
+private fun DetailContent(
+    vm: AppViewModel,
+    state: DetailState.Ready,
+    bodyScroll: ScrollState,
+    originalWebView: WebView?,
+    backgroundColorArgb: Int,
+    darkContent: Boolean,
+) {
+    val colors = LocalReaderColors.current
     val detail = state.detail
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    // 「打开原链接」外跳失败的就地提示（来源行下方一行，应用内反馈）
+    var openError by remember { mutableStateOf(false) }
 
-    if (state.viewingOriginal) {
-        // FR6.1：隔离 WebView 直载原 URL；无链接条目回正文并提示
-        val url = detail.url
-        if (url != null) {
-            OriginalWebView(url = url, modifier = Modifier.fillMaxSize())
-        } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("此条目没有原链接", fontSize = 13.sp, color = C.T2)
+    // 组件切换（2026-11-23 终版）：正文/原文两层**常驻组合**，zIndex+alpha 换层——
+    // 不再 if/else 挂载卸载（每次重新 attach WebView 的一帧 Surface 重建就是闪源）；
+    // 顶层吃掉触摸，隐藏层 alpha(0) 不参与绘制。无链接条目原文层缺席，正文独占。
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(if (state.viewingOriginal) 0f else 1f)
+                .then(if (state.viewingOriginal) Modifier.alpha(0f) else Modifier)
+                .verticalScroll(bodyScroll)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+        // 顶部 16:9 头图（FR5.1 · 增补批）：本地 image 端点优先 / cover URL 兜底；
+        // 无封面不占位、加载失败静默收起（不留空白占位）。
+        DetailCover(detail = detail, connection = vm.connection)
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(detail.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
+
+            // 来源行（v1.2 修订 12，2026-11-24 用户裁决「标题下方一行来源」）：↗ + 域名，点了跳出 App。
+            // 「打开原链接」不放顶栏也不放正文末尾（两处均被用户否决），全详情页只此一处。
+            detail.url?.let { url ->
+                SourceLink(url = url, onOpen = { openError = !openSource(context, url) })
+            }
+            if (openError) {
+                Text(
+                    "没有能打开这个链接的应用",
+                    fontSize = 12.sp,
+                    color = colors.Err,
+                    modifier = Modifier.testTag("detail-open-error"),
+                )
             }
         }
-        return
-    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(detail.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = C.T1)
-
-        // B 站内嵌播放（FR5.1）：BV 形态才内嵌；av/其它形态给「在 B 站打开」
-        val bvid = bvidOf(detail.url)
-        if (detail.type == "videoLink" && detail.url != null) {
-            if (bvid != null) {
-                BiliPlayer(bvid = bvid)
-            } else if (detail.url.contains("bilibili.com")) {
-                GhostButton(text = "在 B 站打开", onClick = { uriHandler.openUri(detail.url) })
-            }
+        // B 站内嵌播放（FR5.1）：仅 BV 形态内嵌；av/b23 形态无播放区（外跳走标题下来源行）
+        val bvid = if (detail.type == "videoLink") bvidOf(detail.url) else null
+        if (bvid != null) {
+            BiliPlayer(bvid = bvid, backgroundColor = colors.Bg.toArgb(), darkContent = colors.isDark)
         }
 
+        // v1.2 修订 3：meta 区三行重排（meta 行 / 描述 / 标签 / UP 主），日期并入 meta 行
         MetadataBlock(detail = detail)
+
+        // 移动失败就地反馈（入口在顶栏 📁，成功经状态流即时刷新详情/列表/树）
+        vm.moveError?.let { error ->
+            Text(
+                error.message ?: "移动失败",
+                fontSize = 12.sp,
+                color = colors.T2,
+                modifier = Modifier.testTag("detail-move-error"),
+            )
+        }
 
         if (detail.note.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SectionLabel("笔记")
-                Text(detail.note, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T1)
+                Text(detail.note, fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.T1)
             }
         }
 
         MarkdownBody(body = detail.body)
 
-        detail.url?.let { url ->
-            GhostButton(text = "打开原链接", onClick = { uriHandler.openUri(url) })
-        }
         Spacer(Modifier.height(24.dp))
+        }
+
+        // 原文层（常驻，FR6.1）：保活实例 + 主题底色 + 算法暗化；zIndex 顶层吃触摸。
+        // 无链接条目且处于原文态时给文字提示（正文层 zIndex 之下不可见）。
+        if (originalWebView != null) {
+            // 裁剪到自身矩形（v1.2 修订 7，2026-11-23 真机实锤）：Compose 的 AndroidView
+            // 持有者绘制**不带裁剪**，WebView（本机系统 WebView 75）会把底色清到整个裁剪区——
+            // 裁剪区=整窗时顶栏/状态栏被底色盖住（实测底色带精确止于 WebView 上缘 y=300）。
+            // clip 把裁剪区收敛到自身矩形。alpha 在 layer 块内读态：修饰链恒定，切换只改
+            // 图层属性（不动节点链）。zIndex 随态换层是为触摸归属（隐藏的 WebView 不得吃触摸）。
+            val viewingOriginal = state.viewingOriginal
+            OriginalWebView(
+                webView = originalWebView,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(if (viewingOriginal) 1f else 0f)
+                    .graphicsLayer {
+                        clip = true
+                        shape = RectangleShape
+                        alpha = if (viewingOriginal) 1f else 0f
+                    },
+                backgroundColor = backgroundColorArgb,
+                darkContent = darkContent,
+            )
+        } else if (state.viewingOriginal) {
+            Box(
+                Modifier.fillMaxSize().zIndex(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("此条目没有原链接", fontSize = 13.sp, color = colors.T2)
+            }
+        }
     }
 }
 
-/** 元数据区（FR2.2，Grok 风）：描边小签行 + 次级字段；不做星标/状态操作（范围外） */
+/** 来源行：↗ + 站点域名，点了跳出 App 打开原链接（视频走 B 站 App 深链）。clip 先于 clickable。 */
 @Composable
-private fun MetadataBlock(detail: ItemDetail) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Tag(typeTitle(detail.type))
-            detail.status?.let { status -> Tag(statusTitle(status)) }
-            detail.duration?.let { duration -> Tag(formatDuration(duration)) }
-        }
-        detail.description?.let { description ->
-            Text(description, fontSize = 14.5.sp, lineHeight = 21.sp, color = C.T2)
-        }
-        if (detail.tags.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                detail.tags.take(6).forEach { Tag(it) }
+private fun SourceLink(url: String, onOpen: () -> Unit) {
+    val colors = LocalReaderColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(vertical = 2.dp)
+            .testTag("detail-source-link"),
+    ) {
+        Icon(
+            Icons.Outlined.ArrowOutward,
+            contentDescription = null,
+            tint = colors.T2,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(sourceHost(url) ?: "打开原链接", fontSize = 12.sp, color = colors.T2)
+    }
+}
+
+/** 「打开原链接」：先试外跳地址（B 站 BV 视频 = App 深链），无接收方退回网页地址。 */
+private fun openSource(context: Context, url: String): Boolean {
+    val target = externalOpenUri(url)
+    return openExternal(context, target) || (target != url && openExternal(context, url))
+}
+
+/** 外部打开链接（默认浏览器 / 声明了该域名的 App）；无接收方不抛异常，返回 false 就地提示。 */
+private fun openExternal(context: Context, uri: String): Boolean = runCatching {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+    true
+}.getOrDefault(false)
+
+/** 详情头图（FR5.1）：图源优先级对齐 Mac 端 PreviewSource（本地 image > cover）；
+ *  无封面不占位（model=null 直接不渲染）；加载失败收起不留空白。 */
+@Composable
+private fun DetailCover(detail: ItemDetail, connection: ConnectionPayload?) {
+    val model: Any? = when {
+        detail.hasImage && connection != null ->
+            "http://${connection.host}:${connection.port}/api/v1/images/${detail.id}?kind=cover"
+        detail.cover != null -> detail.cover
+        else -> null
+    }
+    if (model == null) return
+    var visible by remember(model) { mutableStateOf(true) }
+    if (!visible) return
+    AsyncImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .clip(RoundedCornerShape(16.dp)),
+        onState = { state ->
+            if (state is AsyncImagePainter.State.Error) visible = false
+        },
+    )
+}
+
+/** 移动目录选择 sheet（FR3.1/FR3.2）：目录树来自 AppViewModel.treeState——
+ *  未加载/失败就地给重试，不静默；选中即提交移动（_inbox 是真实目录，同样可移入）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MoveSheet(
+    vm: AppViewModel,
+    detail: ItemDetail,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalReaderColors.current
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+            Text(
+                "移动到…",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.T1,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            when (val tree = vm.treeState) {
+                is TreeState.Ready -> DirectoryPickerList(
+                    nodes = tree.nodes,
+                    selectedPath = null,
+                    onSelect = { path ->
+                        onDismiss()
+                        vm.moveTo(detail.id, path ?: "_inbox")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                )
+                is TreeState.Loading -> Box(
+                    Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = colors.Tint)
+                }
+                is TreeState.Failed -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        tree.error.message ?: "目录加载失败",
+                        fontSize = 13.sp,
+                        color = colors.T2,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    GhostButton(text = "重试", onClick = vm::loadTree)
+                }
             }
         }
-        detail.author?.let { author ->
-            Text("UP 主：$author", fontSize = 12.sp, color = C.T2)
-        }
-        Text(
-            "收藏于 ${formatDateTime(detail.created)}",
-            fontSize = 11.sp,
-            color = C.T3,
-        )
     }
+}
+
+/**
+ * 元数据区（FR2.2 · v1.2 修订 3，按线稿帧1 重排）：
+ * meta 行 = [类型签][状态签·LED][时长签] ←weight→ 日期（11sp T3 右对齐）；
+ * 次行 = 描述（13sp T2）；三行 = 标签（描边签可换行）；UP 主行仅视频条目。
+ * 不做星标/状态操作（范围外）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetadataBlock(detail: ItemDetail) {
+    val colors = LocalReaderColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Tag(typeTitle(detail.type))
+            detail.status?.let { status -> StatusTag(statusTitle(status), ledColorOf(colors, status)) }
+            detail.duration?.let { duration -> Tag(formatDuration(duration)) }
+            Spacer(Modifier.weight(1f))
+            Text(formatDate(detail.created), fontSize = 11.sp, color = colors.T3)
+        }
+        detail.description?.let { description ->
+            Text(description, fontSize = 13.sp, lineHeight = 19.sp, color = colors.T2)
+        }
+        if (detail.tags.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                detail.tags.forEach { Tag(it) }
+            }
+        }
+        if (detail.type == "videoLink") {
+            detail.author?.let { author ->
+                Text("UP 主：$author", fontSize = 12.sp, color = colors.T2)
+            }
+        }
+    }
+}
+
+/** 状态签 = 描边小签 + 6dp LED 点（v1.2 修订 3：状态色只做小点级点缀）。 */
+@Composable
+private fun StatusTag(text: String, led: Color) {
+    val colors = LocalReaderColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .border(1.dp, colors.Border, RoundedCornerShape(7.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    ) {
+        Box(Modifier.size(6.dp).background(led, RoundedCornerShape(50)))
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 10.5.sp, color = colors.T2)
+    }
+}
+
+/** 状态 → LED 色（纯函数，v1.2 修订 3 令牌：想试/已装/在用/放弃） */
+private fun ledColorOf(colors: ReaderColors, raw: String): Color = when (raw) {
+    "wants" -> colors.LedWants
+    "tried" -> colors.LedTried
+    "using" -> colors.LedUsing
+    "abandoned" -> colors.LedAbandoned
+    else -> colors.T3
 }
 
 @Composable
 private fun SectionLabel(title: String) {
-    Text(title, fontSize = 11.sp, color = C.T3)
+    Text(title, fontSize = 11.sp, color = LocalReaderColors.current.T3)
 }
 
 @Composable
@@ -250,10 +556,11 @@ private fun statusTitle(raw: String): String = when (raw) {
     else -> raw
 }
 
-private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+// v1.2 修订 3：日期并入 meta 行右对齐（yyyy-MM-dd，去掉「收藏于 HH:mm」前缀口径）
+private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
-private fun formatDateTime(epochSeconds: Long): String =
-    Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(dateTimeFormatter)
+private fun formatDate(epochSeconds: Long): String =
+    Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(dateFormatter)
 
 private fun formatDuration(seconds: Int): String {
     val h = seconds / 3600

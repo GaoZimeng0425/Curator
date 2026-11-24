@@ -10,16 +10,20 @@ import dev.curator.reader.ReaderApplication
 import dev.curator.reader.data.ApiFactory
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
+import dev.curator.reader.data.ItemsResponse
 import dev.curator.reader.data.ItemSummary
 import dev.curator.reader.data.LibraryError
 import dev.curator.reader.data.LibraryRepository
 import dev.curator.reader.data.Pagination
+import dev.curator.reader.data.TagCount
+import dev.curator.reader.data.ThemeMode
+import dev.curator.reader.data.ThemeStore
 import dev.curator.reader.data.TreeNode
 import kotlinx.coroutines.launch
 
 /**
- * 全局状态（FR2/FR7/FR8）：连接、树、列表分页、详情、搜索的唯一事实源。
- * 只读客户端无写路径——所有状态都由「读取 + 错误折叠」构成。
+ * 全局状态（FR2/FR4/FR7/FR8）：连接、树、标签、列表分页（含浏览维度过滤）、
+ * 详情、搜索的唯一事实源。写路径仅 capture（分享面板）/move（详情页）两入口。
  */
 
 sealed interface TreeState {
@@ -58,8 +62,46 @@ data class SearchState(
     val error: LibraryError? = null,
 )
 
+/**
+ * 浏览维度（FR4.2/FR4.3 · 261122-android-share-capture 增补批）：目录/标签/星标/
+ * 状态四态互斥，切换即重拉第一页——列表态的唯一事实源（替代裸 currentDir）。
+ * Directory(null) = 「全部」（既有默认）；Tag/Starred/Status 为全库过滤（dir 不叠加）。
+ */
+sealed interface BrowseFilter {
+    data class Directory(val dir: String?) : BrowseFilter
+    data class Tag(val tag: String) : BrowseFilter
+    data object Starred : BrowseFilter
+    data class Status(val raw: String) : BrowseFilter
+}
+
+/** 状态四段的展示名（与服务端 ItemStatus 四值枚举对齐，DetailScreen 同文案口径） */
+fun statusTitleOf(raw: String): String = when (raw) {
+    "wants" -> "想试"
+    "tried" -> "已装"
+    "using" -> "在用"
+    "abandoned" -> "放弃"
+    else -> raw
+}
+
+/** 过滤态标题（FR4.3）：列表 ScreenHeader 显示——#标签名 / ★ 星标 / 状态名 / 目录名|全部 */
+val BrowseFilter.title: String
+    get() = when (this) {
+        is BrowseFilter.Directory -> dir ?: "全部"
+        is BrowseFilter.Tag -> "#$tag"
+        BrowseFilter.Starred -> "★ 星标"
+        is BrowseFilter.Status -> statusTitleOf(raw)
+    }
+
+/** 标签状态（FR4.2）：抽屉「浏览」段的数据源 */
+sealed interface TagsState {
+    data object Loading : TagsState
+    data class Ready(val tags: List<TagCount>) : TagsState
+    data class Failed(val error: LibraryError) : TagsState
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = (app as ReaderApplication).connectionStore
+    private val themeStore = (app as ReaderApplication).themeStore
 
     // ---- 连接（FR7.1）----
 
@@ -76,12 +118,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var treeState by mutableStateOf<TreeState>(TreeState.Loading)
         private set
-    var currentDir by mutableStateOf<String?>(null)
+
+    // ---- 标签（FR4.2 · 261122-android-share-capture 增补批）----
+
+    var tagsState by mutableStateOf<TagsState>(TagsState.Loading)
         private set
 
-    // ---- 列表（FR2.1/FR4.1）----
+    // ---- 列表（FR2.1/FR4.1；FR4.2 浏览维度）----
+
+    /** 列表态唯一事实源：目录/标签/星标/状态四维互斥（BrowseFilter） */
+    var filter by mutableStateOf<BrowseFilter>(BrowseFilter.Directory(null))
+        private set
 
     var listState by mutableStateOf<ListState>(ListState.Loading)
+        private set
+
+    /** 下拉刷新进行中（FR5.3）：刷新不清列表（区别于首屏 Loading） */
+    var refreshing by mutableStateOf(false)
         private set
 
     // ---- 详情（FR2.2/FR5.1/FR6.1）----
@@ -96,7 +149,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var searchState by mutableStateOf(SearchState())
         private set
 
+    // ---- 主题（DESIGN-MOBILE v1.2 修订 4）----
+
+    /** 主题模式：MainActivity 的 ReaderTheme 读取即全 UI recompose；setTheme 落 DataStore */
+    var themeMode by mutableStateOf(ThemeMode.System)
+        private set
+
     init {
+        viewModelScope.launch {
+            themeMode = themeStore.current()
+        }
         viewModelScope.launch {
             val saved = store.current()
             if (saved != null) {
@@ -117,7 +179,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val payload = ConnectionPayload.parse(raw)
             if (payload == null) {
                 connecting = false
-                connectError = "内容不是有效的 Curator 配对信息——请重扫或手动检查"
+                // FR6.2 明文收紧：host 出尾网段给定点文案（其余走通用容错文案）
+                connectError = ConnectionPayload.hostOutsideTailnet(raw)
+                    ?.let { "仅允许 Tailscale 网段地址（host 须为 100.x 的 tailnet IP）——收到：$it" }
+                    ?: "内容不是有效的 Curator 配对信息——请重扫或手动检查"
                 return@launch
             }
             val probe = LibraryRepository(ApiFactory.create(payload))
@@ -144,6 +209,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             connection = null
             connectError = null
             treeState = TreeState.Loading
+            tagsState = TagsState.Loading
+            filter = BrowseFilter.Directory(null)
+            refreshing = false
             listState = ListState.Loading
             detailState = DetailState.None
             selectedId = null
@@ -155,10 +223,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         connectError = null
     }
 
+    /** 设置屏三选一（v1.2 修订 4）：状态先落内存即时生效，再持久化 */
+    fun setTheme(mode: ThemeMode) {
+        themeMode = mode
+        viewModelScope.launch { themeStore.set(mode) }
+    }
+
     // ---- 库浏览动作 ----
 
     private fun openLibrary() {
         loadTree()
+        loadTags()
         reloadList()
     }
 
@@ -173,16 +248,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 标签全集（FR4.2）：现读 tags 端点，失败不阻断浏览（抽屉段就地提示可重试） */
+    fun loadTags() {
+        val repo = repository ?: return
+        tagsState = TagsState.Loading
+        viewModelScope.launch {
+            repo.tags().fold(
+                onSuccess = { tagsState = TagsState.Ready(it.tags) },
+                onFailure = { tagsState = TagsState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
+            )
+        }
+    }
+
+    // ---- 浏览维度动作（FR4.2/FR4.3）----
+
     fun selectDirectory(dir: String?) {
-        currentDir = dir
+        filter = BrowseFilter.Directory(dir)
         reloadList()
     }
+
+    fun selectTag(tag: String) {
+        filter = BrowseFilter.Tag(tag)
+        reloadList()
+    }
+
+    fun selectStarred() {
+        filter = BrowseFilter.Starred
+        reloadList()
+    }
+
+    fun selectStatus(raw: String) {
+        filter = BrowseFilter.Status(raw)
+        reloadList()
+    }
+
+    /** 一键清除（FR4.3）：回到「全部」 */
+    fun clearFilter() {
+        selectDirectory(null)
+    }
+
+    /** 当前过滤维度 → items 查询参数（互斥维度逐态映射；Directory 之外的维度全库过滤） */
+    private suspend fun fetchPage(repo: LibraryRepository, page: Int): Result<ItemsResponse> =
+        when (val f = filter) {
+            is BrowseFilter.Directory -> repo.items(dir = f.dir, page = page)
+            is BrowseFilter.Tag -> repo.items(dir = null, page = page, tag = f.tag)
+            BrowseFilter.Starred -> repo.items(dir = null, page = page, starred = true)
+            is BrowseFilter.Status -> repo.items(dir = null, page = page, status = f.raw)
+        }
 
     private fun reloadList() {
         val repo = repository ?: return
         listState = ListState.Loading
         viewModelScope.launch {
-            repo.items(dir = currentDir, page = 1).fold(
+            fetchPage(repo, page = 1).fold(
                 onSuccess = { response ->
                     listState = ListState.Ready(
                         items = response.items,
@@ -192,6 +310,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 },
                 onFailure = { listState = ListState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
+            )
+        }
+    }
+
+    /** 下拉刷新（FR5.3 · 增补批）：当前目录/过滤态重拉第一页——不清列表（刷新中可见旧内容），
+     *  失败保留现列表不打断浏览；过滤维度切换竞态以请求时快照比对丢弃过期响应。 */
+    fun refresh() {
+        val repo = repository ?: return
+        if (refreshing) return
+        refreshing = true
+        val requestFilter = filter
+        viewModelScope.launch {
+            fetchPage(repo, page = 1).fold(
+                onSuccess = { response ->
+                    refreshing = false
+                    if (filter == requestFilter) {
+                        listState = ListState.Ready(
+                            items = response.items,
+                            page = response.page.page,
+                            totalPages = response.page.totalPages,
+                            loadingMore = false,
+                        )
+                    }
+                },
+                onFailure = { refreshing = false },
             )
         }
     }
@@ -211,10 +354,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listState = ready.copy(loadingMore = true)
         viewModelScope.launch {
             val nextPage = Pagination.nextPage(ready.page)
-            repo.items(dir = currentDir, page = nextPage).fold(
+            fetchPage(repo, page = nextPage).fold(
                 onSuccess = { response ->
                     val current = listState as? ListState.Ready ?: return@fold
-                    // 目录切换竞态保护：页码不连贯即丢弃本批
+                    // 过滤/目录切换竞态保护：页码不连贯即丢弃本批
                     if (response.page.page == Pagination.nextPage(current.page)) {
                         listState = current.copy(
                             items = current.items + response.items,
@@ -309,5 +452,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearSearch() {
         searchState = SearchState()
+    }
+
+    // ---- 移动动作（FR3.1 · 261122-android-share-capture：详情页「移动到…」）----
+
+    var moving by mutableStateOf(false)
+        private set
+    var moveError by mutableStateOf<LibraryError?>(null)
+        private set
+
+    /**
+     * 移动条目到指定目录（destDir 相对资料库根；服务端建目录/拒 `..`，语义与 Mac 端
+     * MCP move 一致）。成功后经既有状态流即时更新——详情重取、列表与目录树重载，
+     * 同源内存投影、无轮询（FR3.1）。
+     */
+    fun moveTo(id: String, destDir: String) {
+        val repo = repository ?: return
+        moving = true
+        moveError = null
+        viewModelScope.launch {
+            repo.moveTo(id, destDir).fold(
+                onSuccess = {
+                    moving = false
+                    openItem(id)
+                    reloadList()
+                    loadTree()
+                },
+                onFailure = { error ->
+                    moving = false
+                    moveError = error as? LibraryError ?: LibraryError.Unreachable(error)
+                },
+            )
+        }
+    }
+
+    fun clearMoveError() {
+        moveError = null
     }
 }

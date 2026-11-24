@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Curator 本地发布脚本（team.md ## Deployment 在案：发布=本地打包；模式参考 NemoNotch，取值 Curator 自有）
-# 流水线：发布前门（本地双栈门）→ ①archive → ②导出 .app → ③codesign 真签名
-#        → ④DMG（keep-last 轮换）→ ⑤安装 /Applications（recreate）→ 冒烟自检
+# 流水线：发布前门（门 C/D 格式静态 → 门 A Swift 全量单测 → 门 A′/A″ extractor
+#        → 门 B Android assembleDebug+testDebugUnitTest）→ ①archive → ②导出 .app
+#        → ③codesign 真签名 → ④DMG（keep-last 轮换）→ ⑤安装 /Applications（recreate）→ 冒烟自检
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -23,7 +24,8 @@ step "版本 $VERSION (build $BUILD_NUM) @ $(git rev-parse --short HEAD)"
 
 mkdir -p "$BUILD_DIR"
 
-# ── 发布前门：本地双栈门（ci-config.md 表 A/A′/A″/C/D 照抄；覆盖率门 B 为单元增量口径，证据在 test-results.md）──
+# ── 发布前门：本地三栈门（ci-config.md 表 A/A′/A″/C/D 照抄 + 门 B Android · FR6.1
+#    261122-android-share-capture 增补批；覆盖率证据在 test-results.md）──
 if [ "$SKIP_GATES" != "--skip-gates" ]; then
   step "门 C 格式：swiftformat --lint"
   swiftformat --lint . >"$BUILD_DIR/gate-swiftformat.log" 2>&1 || { cat "$BUILD_DIR/gate-swiftformat.log"; die "门 C swiftformat 有违规"; }
@@ -46,6 +48,21 @@ if [ "$SKIP_GATES" != "--skip-gates" ]; then
   step "门 A′/A″ extractor：tsc / vitest"
   ( cd extractor && npx tsc --noEmit ) || die "门 A′ extractor tsc 有错误"
   ( cd extractor && npm test -- --coverage ) || die "门 A″ vitest 有失败"
+
+  # 门 B Android（FR6.1 · 2026-11-23 增补批）：assembleDebug + 全量单测——
+  # Android 变更进发布流水线；JAVA_HOME 注入同 README（Homebrew OpenJDK 不在
+  # /usr/libexec/java_home 视野）。日志留痕 .build/gate-android.log。
+  # 2026-11-24 加固：PATH 里没有 Homebrew java 时，which java 落到 /usr/bin/java
+  # （系统转发壳），反推出无效的 JAVA_HOME=/usr——gradlew 客户端会在内核里空转且零输出
+  # （真机实锤，kill -9 才清掉）。推断结果目录下没有 release 文件即判无效，退回 keg-only 路径。
+  step "门 B Android：assembleDebug + testDebugUnitTest"
+  _java_home="$(dirname "$(dirname "$(readlink -f "$(which java)")")")"
+  [ -f "${_java_home}/release" ] || _java_home="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+  [ -f "${_java_home}/release" ] || die "找不到可用 JDK（推断得 ${_java_home}）——请把 Homebrew openjdk@17 的 bin 放进 PATH"
+  export JAVA_HOME="${_java_home}"
+  ( cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest ) \
+    >"$BUILD_DIR/gate-android.log" 2>&1 \
+    || { tail -50 "$BUILD_DIR/gate-android.log"; die "门 B Android 构建/测试有失败"; }
   step "发布前门全绿 ✓"
 else
   step "跳过发布前门（--skip-gates）——仅限冒烟/调试用，正式发布禁止"
@@ -105,17 +122,27 @@ cp -R "$APP" "/Applications/$APP_NAME"
 # ── 安装后冒烟：启动自检（退出码 0 + 统计输出 = 健康；deployment-strategy 在案）──
 # 看门狗（2026-11-22）：autoquit 正常 2s 退出，但实测存在非确定性启动挂死
 # （窗口恢复到副屏的时序，3 挂 2 过）——有 timeout 就套上，防流水线无限等。
+# 经 LaunchServices 启动（2026-11-23 实测）：直接执行二进制时 SwiftUI 迟迟不建窗口场景——
+# 主线程空闲等事件、自检所在的 .task 永远不跑（新旧包同样：直启 5 次 5 挂；同一自检经 open 2 次全过，约 6s）。
+# open -W 只保证「拉起并等到退出」，不透传应用退出码——所以另查统计输出非空（自检跑过才有输出）。
+# die 文案里变量一律写成 ${VAR}：$VAR 后紧跟全角字符会被 bash 粘进变量名，报 unbound variable 并吞掉真因。
 step "冒烟：--curator-dump-stats --curator-autoquit"
+rm -f "$BUILD_DIR/smoke.log" "$BUILD_DIR/smoke.err"
 set +e
 if command -v timeout >/dev/null 2>&1; then
-  timeout 60 "/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+  timeout 60 open -n -W --stdout "$BUILD_DIR/smoke.log" --stderr "$BUILD_DIR/smoke.err" "/Applications/$APP_NAME" --args --curator-dump-stats --curator-autoquit
 else
-  "/Applications/$APP_NAME/Contents/MacOS/Curator" --curator-dump-stats --curator-autoquit >"$BUILD_DIR/smoke.log" 2>&1
+  open -n -W --stdout "$BUILD_DIR/smoke.log" --stderr "$BUILD_DIR/smoke.err" "/Applications/$APP_NAME" --args --curator-dump-stats --curator-autoquit
 fi
 SMOKE_RC=$?
 set -e
 cat "$BUILD_DIR/smoke.log"
-[ "$SMOKE_RC" -eq 0 ] || die "冒烟失败（退出码 $SMOKE_RC）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
+if [ "$SMOKE_RC" -ne 0 ] || [ ! -s "$BUILD_DIR/smoke.log" ]; then
+  # 看门狗只杀得了 open，挂住的冒烟实例要另清
+  pkill -f -- '--curator-dump-stats --curator-autoquit' 2>/dev/null || true
+  [ "$SMOKE_RC" -eq 0 ] || die "冒烟失败（退出码 ${SMOKE_RC}）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
+  die "冒烟失败（应用没有输出统计：自检未跑到，stderr 见 ${BUILD_DIR}/smoke.err）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
+fi
 
 # 冒烟实例已自行退出；重新拉起正式实例（否则装完应用就是没开着：无窗口、MCP / 扩展通道也不在）
 step "启动 /Applications/${APP_NAME}"

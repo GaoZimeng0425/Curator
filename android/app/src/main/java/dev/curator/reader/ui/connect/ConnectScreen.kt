@@ -30,7 +30,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.common.PrimaryButton
 import dev.curator.reader.ui.common.GhostButton
-import dev.curator.reader.ui.theme.C
+import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
  * 连接屏（FR7.1，Grok 风）：扫码主路（浅底黑字大按钮）+ 手动粘贴回退
@@ -40,6 +40,7 @@ import dev.curator.reader.ui.theme.C
 @Composable
 fun ConnectScreen(vm: AppViewModel) {
     var manualInput by remember { mutableStateOf("") }
+    val colors = LocalReaderColors.current
 
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -60,13 +61,13 @@ fun ConnectScreen(vm: AppViewModel) {
             "Curator Reader",
             fontSize = 19.sp,
             lineHeight = 26.sp,
-            color = C.T1,
+            color = colors.T1,
         )
         Text(
             "扫码连接 Mac 上的 Curator 资料库\n（Mac 端：设置 → 远程只读，开启后出示二维码）",
             fontSize = 13.sp,
             lineHeight = 19.sp,
-            color = C.T2,
+            color = colors.T2,
             textAlign = TextAlign.Center,
         )
 
@@ -86,7 +87,7 @@ fun ConnectScreen(vm: AppViewModel) {
             enabled = !vm.connecting,
         )
 
-        Text("或手动粘贴配对内容", fontSize = 11.sp, color = C.T3)
+        Text("或手动粘贴配对内容", fontSize = 11.sp, color = colors.T3)
         OutlinedTextField(
             value = manualInput,
             onValueChange = { manualInput = it },
@@ -95,20 +96,20 @@ fun ConnectScreen(vm: AppViewModel) {
                 Text(
                     """{"v":1,"host":"100.x.x.x","port":43181,"token":"…"}""",
                     fontSize = 12.sp,
-                    color = C.T3,
+                    color = colors.T3,
                 )
             },
             minLines = 2,
             enabled = !vm.connecting,
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = C.Surf2,
-                unfocusedContainerColor = C.Surf2,
+                focusedContainerColor = colors.Surf2,
+                unfocusedContainerColor = colors.Surf2,
                 focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                 unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                cursorColor = C.Tint,
-                focusedTextColor = C.T1,
-                unfocusedTextColor = C.T1,
+                cursorColor = colors.Tint,
+                focusedTextColor = colors.T1,
+                unfocusedTextColor = colors.T1,
             ),
         )
         GhostButton(
@@ -122,13 +123,13 @@ fun ConnectScreen(vm: AppViewModel) {
         )
 
         if (vm.connecting) {
-            CircularProgressIndicator(color = C.Tint)
+            CircularProgressIndicator(color = colors.Tint)
         }
         vm.connectError?.let { message ->
             Text(
                 message,
                 fontSize = 13.sp,
-                color = C.Err,
+                color = colors.Err,
                 textAlign = TextAlign.Center,
             )
         }

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Curator Reader · 全屏线稿 v1.2（2026-11-23）</title>
+<style>
+  /* Grok 令牌（Theme.kt C 同源） */
+  :root {
+    --bg: #000; --surf: #17171B; --surf2: #1F1F24; --sheet: #131316;
+    --t1: #F4F4F5; --t2: #9B9BA3; --t3: #5F5F66;
+    --tint: #7AB6FF; --border: #303036;
+    --light: #F4F4F5; --on-light: #000;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0c; font-family: -apple-system, "PingFang SC", "Segoe UI", sans-serif; color: var(--t1); padding: 32px 24px; }
+  h1 { font-size: 15px; font-weight: 600; color: var(--t2); margin-bottom: 24px; }
+  .row { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
+  .frame-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .caption { font-size: 12px; color: var(--t2); text-align: center; }
+  .caption b { color: var(--t1); }
+  .phone {
+    width: 340px; height: 720px; background: var(--bg); border-radius: 44px;
+    border: 1px solid #26262c; overflow: hidden; position: relative; display: flex; flex-direction: column;
+  }
+  .statusbar { height: 34px; display: flex; justify-content: space-between; align-items: center; padding: 0 26px; font-size: 11px; color: var(--t2); }
+  /* 顶栏：返回 + 标题 + 图标动作 + 胶囊（紧凑） */
+  .topbar { display: flex; align-items: center; gap: 6px; padding: 6px 12px 10px 6px; }
+  .topbar .back { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--t2); font-size: 18px; }
+  .topbar .title { flex: 1; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .topbar .title .domain { color: var(--t2); font-weight: 400; }
+  .iconbtn { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--t2); border-radius: 50%; }
+  .iconbtn:active { background: var(--surf2); }
+  /* 胶囊分段：壳 + 浅底滑块 */
+  .capsule { display: flex; border: 1px solid var(--border); border-radius: 50px; padding: 3px; }
+  .capsule .seg { padding: 4px 13px; font-size: 12px; color: var(--t2); border-radius: 50px; }
+  .capsule .seg.on { background: var(--light); color: var(--on-light); font-weight: 500; }
+  .content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+  .scroll { flex: 1; overflow: hidden; padding: 0 20px; }
+  .hero { margin: 2px 0 14px; border-radius: 16px; background: linear-gradient(135deg,#1c2b36,#14202c); aspect-ratio: 16/9; display:flex; align-items:center; justify-content:center; color: var(--t3); font-size: 12px; }
+  .dtitle { font-size: 19px; font-weight: 600; line-height: 26px; margin-bottom: 6px; }
+  .desc { font-size: 13px; color: var(--t2); line-height: 19px; margin-bottom: 12px; }
+  .metarow { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .tag { font-size: 10.5px; color: var(--t2); border: 1px solid var(--border); border-radius: 7px; padding: 1px 6px; }
+  .tag.dot { display: flex; align-items: center; gap: 4px; }
+  .dot-ok { width: 6px; height: 6px; border-radius: 50%; background: #4ADE80; }
+  .date { margin-left: auto; font-size: 11px; color: var(--t3); }
+  .tags-row { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .player { border-radius: 16px; background: #101418; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; color: var(--t3); font-size: 12px; margin-bottom: 14px; border: 1px solid #1d2530; }
+  .secnote { font-size: 11px; color: var(--t3); margin-bottom: 4px; }
+  .note { font-size: 14.5px; line-height: 21px; margin-bottom: 14px; }
+  .body p { font-size: 14.5px; line-height: 23px; color: var(--t2); margin-bottom: 7px; }
+  .body .h { font-size: 15px; font-weight: 600; color: var(--t1); margin: 12px 0 7px; }
+  .body code { font-size: 13px; background: var(--surf2); border-radius: 6px; padding: 1px 5px; color: var(--t1); }
+  /* 原文态 */
+  .progress { height: 2px; background: var(--surf2); }
+  .progress i { display: block; height: 100%; width: 62%; background: var(--tint); }
+  .webview { flex: 1; background: #101114; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  .webview .box { width: 78%; height: 12px; border-radius: 6px; background: #191a1f; }
+  .webview .box.w60 { width: 60%; } .webview .box.w40 { width: 40%; }
+  .webview .hint { font-size: 11px; color: var(--t3); margin-top: 10px; }
+  /* 弹层 */
+  .sheet-mask { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--sheet); border-radius: 26px 26px 0 0; padding: 18px 20px 30px; }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--t3); margin: 0 auto 14px; }
+  .sheet .stitle { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+  .drow { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 12px; font-size: 14px; color: var(--t2); }
+  .drow.on { background: var(--surf2); color: var(--t1); font-weight: 600; }
+  .drow .cnt { margin-left: auto; font-size: 11px; color: var(--t3); }
+  .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: 28px; background: var(--surf2); border: 1px solid var(--border); border-radius: 50px; padding: 8px 16px; font-size: 12px; color: var(--t1); }
+  .marker { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: var(--tint); color: #000; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; z-index: 9; box-shadow: 0 0 0 3px rgba(122,182,255,.25); }
+  .legend { max-width: 720px; margin-top: 28px; font-size: 12.5px; color: var(--t2); line-height: 22px; }
+  /* —— 首页列表 —— */
+  .sechead { font-size: 11px; color: var(--t3); padding: 14px 20px 8px; background: var(--bg); }
+  .card { margin: 0 16px 6px; background: var(--surf); border-radius: 16px; padding: 10px 12px; display: flex; gap: 13px; align-items: center; }
+  .cover { width: 48px; height: 48px; border-radius: 12px; background: var(--surf2); flex: none; display: flex; align-items: center; justify-content: center; color: var(--t2); font-size: 15px; }
+  .cover.img1 { background: linear-gradient(135deg,#233242,#182430); } .cover.img2 { background: linear-gradient(135deg,#2c2337,#1e1828); }
+  .cardcol { flex: 1; min-width: 0; }
+  .ct { font-size: 14.5px; font-weight: 500; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cd { font-size: 12px; color: var(--t2); line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .ctag { font-size: 10.5px; color: var(--t2); border: 1px solid var(--border); border-radius: 7px; padding: 1px 6px; margin: 6px 6px 0 0; display: inline-block; }
+  .cdate { font-size: 11px; color: var(--t3); flex: none; align-self: flex-start; margin-top: 2px; }
+  .list-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+  /* —— 抽屉 —— */
+  .drawer-mask { position: absolute; inset: 0; background: rgba(0,0,0,.55); display: flex; }
+  .drawer { width: 85%; height: 100%; background: var(--sheet); padding: 14px 10px 20px; overflow: hidden; }
+  .dtitle2 { font-size: 19px; font-weight: 600; padding: 8px 12px 14px; }
+  .browse-head { font-size: 11px; color: var(--t3); padding: 20px 12px 8px 24px; }
+  .led { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .led.try { background: #7AB6FF; } .led.tried { background: #A78BFA; } .led.using { background: #4ADE80; } .led.drop { background: #5F5F66; }
+  .drow .arrow { margin-left: auto; color: var(--t3); font-size: 12px; }
+  .skel { margin: 0 16px 6px; background: var(--surf); border-radius: 16px; padding: 10px 12px; display: flex; gap: 13px; align-items: center; }
+  .skel .bar { height: 10px; border-radius: 5px; background: var(--surf2); }
+  .legend b { color: var(--t1); }
+</style>
+</head>
+<body>
+<h1>Curator Reader · 全屏线稿 v1.2 —— 详情(①②③) + 首页 + 抽屉</h1>
+<div class="row">
+
+  <!-- 帧1：正文态 -->
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="topbar">
+        <div class="back">‹</div>
+        <div class="title">Rust 入门指南（单行截断，标题是主角）</div>
+        <div class="iconbtn" style="position:relative">📁<div class="marker" style="top:-4px;right:-4px">1</div></div>
+        <div class="capsule" style="position:relative">
+          <span class="seg on">正文</span><span class="seg">原文</span>
+          <div class="marker" style="top:-8px;right:-8px">3</div>
+        </div>
+      </div>
+      <div class="content"><div class="scroll">
+        <div class="hero">头图 16:9（有封面才显示）</div>
+        <div class="dtitle">Rust 入门指南</div>
+        <div class="desc">一份给初学者的系统化入门路径，覆盖所有权、生命周期与异步……</div>
+        <div class="metarow">
+          <span class="tag dot"><span class="dot-ok"></span>在用</span>
+          <span class="tag">文章</span>
+          <span class="tag">12:34</span>
+          <span class="date">2026-11-01</span>
+        </div>
+        <div class="tags-row"><span class="tag">#rust</span><span class="tag">#入门</span><span class="tag">#系统</span></div>
+        <div class="player">▶ B 站内嵌播放器（视频条目才显示）</div>
+        <div class="secnote">笔记</div>
+        <div class="note">配着官方书过一遍效果最好。</div>
+        <div class="body">
+          <p><span class="h">安装</span></p>
+          <p>通过 <code>rustup</code> 安装工具链是最常见的起点……</p>
+          <p>所有权三规则：每个值有唯一所有者、移动即转移、离开作用域自动回收。</p>
+        </div>
+      </div></div>
+    </div>
+    <div class="caption"><b>帧1 · 正文态</b>：移动=顶栏📁（①）· 胶囊紧凑定宽（③）· 正文流零按钮</div>
+  </div>
+
+  <!-- 帧2：原文态 -->
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="topbar">
+        <div class="back">‹</div>
+        <div class="title"><span class="domain">example.com</span></div>
+        <div class="iconbtn">📁</div>
+        <div class="capsule" style="position:relative">
+          <span class="seg">正文</span><span class="seg on">原文</span>
+          <div class="marker" style="top:-8px;right:-8px">2</div>
+        </div>
+      </div>
+      <div class="content" style="position:relative">
+        <div class="progress"><i></i></div>
+        <div class="webview">
+          <div class="box"></div><div class="box"></div><div class="box w60"></div><div class="box w40"></div>
+          <div class="hint">隔离 WebView 直载原页 · 顶栏保留随时切回（②）</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>帧2 · 原文态</b>：标题换域名 · 细进度条 · 不裸奔</div>
+  </div>
+
+  <!-- 帧3：移动弹层 -->
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="topbar">
+        <div class="back">‹</div>
+        <div class="title">Rust 入门指南</div>
+        <div class="iconbtn">⟳</div>
+        <div class="capsule"><span class="seg on">正文</span><span class="seg">原文</span></div>
+      </div>
+      <div class="content"><div class="scroll" style="opacity:.3">
+        <div class="hero">头图</div>
+        <div class="dtitle">Rust 入门指南</div>
+        <div class="desc">……</div>
+      </div></div>
+      <div class="sheet-mask"><div class="sheet">
+        <div class="grab"></div>
+        <div class="stitle">移动到…</div>
+        <div class="drow on">📥 收件箱（_inbox）</div>
+        <div class="drow">开发<span class="cnt">111</span></div>
+        <div class="drow">　└ 工具<span class="cnt">24</span></div>
+        <div class="drow">AI<span class="cnt">464</span></div>
+        <div class="toast">已移至 开发/工具</div>
+      </div></div>
+    </div>
+    <div class="caption"><b>帧3 · 移动弹层</b>：📁点开目录底弹 · 移动中顶栏转 ⟳ · 成功 toast</div>
+  </div>
+
+</div>
+<div class="row" style="margin-top:36px">
+
+  <!-- 帧4：首页（库列表） -->
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="topbar">
+        <div class="iconbtn">☰</div>
+        <div class="title">开发 / 工具</div>
+        <div class="iconbtn" style="width:28px">✕</div>
+        <div class="iconbtn">🔍</div>
+      </div>
+      <div class="content" style="position:relative">
+        <div class="sechead">今天</div>
+        <div class="card">
+          <div class="cover img1">▣</div>
+          <div class="cardcol">
+            <div class="ct">Tailscale 私网组网实践</div>
+            <div class="cd">内网穿透的另一种思路：WireGuard mesh……</div>
+            <span class="ctag">#网络</span><span class="ctag">#隐私</span>
+          </div>
+          <div class="cdate">11-23</div>
+        </div>
+        <div class="card">
+          <div class="cover">R</div>
+          <div class="cardcol">
+            <div class="ct">Rust 入门指南</div>
+            <div class="cd">所有权、生命周期与异步的系统化路径</div>
+            <span class="ctag">#rust</span>
+          </div>
+          <div class="cdate">11-23</div>
+        </div>
+        <div class="sechead">昨天</div>
+        <div class="card">
+          <div class="cover img2">▶</div>
+          <div class="cardcol">
+            <div class="ct">【B 站】Compose 布局详解</div>
+            <div class="cd">从 measure 到 place，一集讲透</div>
+            <span class="ctag">#android</span><span class="ctag">#ui</span>
+          </div>
+          <div class="cdate">11-22</div>
+        </div>
+        <div class="sechead">本周</div>
+        <div class="skel"><div class="cover"></div><div class="cardcol" style="width:100%"><div class="bar" style="width:62%"></div><div class="bar" style="width:40%;margin-top:6px"></div></div></div>
+        <div class="list-fade"></div>
+      </div>
+    </div>
+    <div class="caption"><b>帧4 · 首页列表</b>：时间分节吸顶 · 卡片 16 圆角 · 封面 48 · 底部骨架+渐隐</div>
+  </div>
+
+  <!-- 帧5：抽屉开态 -->
+  <div class="frame-wrap">
+    <div class="phone">
+      <div class="statusbar"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="content" style="opacity:.25">
+        <div class="topbar"><div class="iconbtn">☰</div><div class="title">全部</div><div class="iconbtn">🔍</div></div>
+        <div class="card"><div class="cover img1">▣</div><div class="cardcol"><div class="ct">Tailscale 私网组网实践</div></div></div>
+      </div>
+      <div class="drawer-mask">
+        <div class="drawer">
+          <div class="dtitle2">目录</div>
+          <div class="drow">全部<span class="cnt">1144</span></div>
+          <div class="drow">📥 待整理<span class="cnt">20</span></div>
+          <div class="drow">开发<span class="cnt">111</span><span class="arrow">›</span></div>
+          <div class="drow on" style="padding-left:20px">└ 工具<span class="cnt">24</span></div>
+          <div class="drow">AI<span class="cnt">464</span><span class="arrow">›</span></div>
+          <div class="browse-head">浏览</div>
+          <div class="drow">★ 星标</div>
+          <div class="drow"><span class="led try"></span>想试</div>
+          <div class="drow"><span class="led tried"></span>已装</div>
+          <div class="drow"><span class="led using"></span>在用</div>
+          <div class="drow"><span class="led drop"></span>放弃</div>
+          <div class="drow">#rust<span class="cnt">12</span></div>
+          <div class="drow">#ai-编码<span class="cnt">45</span></div>
+          <div class="drow">#macos<span class="cnt">31</span></div>
+        </div>
+      </div>
+      <div class="list-fade"></div>
+    </div>
+    <div class="caption"><b>帧5 · 抽屉</b>：目录段（层级+计数+选中 Surf2）→ 浏览段（★/状态 LED/标签）</div>
+  </div>
+
+</div>
+<div class="legend">
+  <b>决策点：</b>① 移动入口=顶栏📁图标+目录底弹（候选：正文底部小图标行/长按菜单）② 原文态=保留顶栏+域名标题+细进度条（候选：全屏沉浸无顶栏）③ 胶囊=紧凑定宽滑块（已修，不再撑宽标题）。<br>
+  令牌与真机同源：纯黑 #000 · 卡片 #17171B · 次级 #1F1F24 · T1/T2/T3 三级字色 · 16/50 圆角 · 描边签 · 浅底黑字滑块。
+</div>
+</body>
+</html>

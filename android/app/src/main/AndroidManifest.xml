@@ -4,12 +4,19 @@
 
     <!-- NFR4：只直连 tailnet host（明文 http——100.x 地址属私网段，Tailscale 本身加密）；
          FR6 原文 WebView 直访原站。无其它出网点。 -->
+    <!-- FR6.2 明文收紧（2026-11-23 编排裁定）：networkSecurityConfig 不支持 CIDR 网段，
+         静态 XML 白名单做不到「只放行 100.64.0.0/10」——改代码级强制（ConnectionPayload
+         .parse 校验 host ∈ CGNAT 段，范围外拒绝配对）。全局 usesCleartextTraffic 因此
+         保留：配对准入已把明文 http 锁死在 tailnet host；若改全局禁明文会误伤其它 http
+         直访（原文页多为 https，但存量 http 站点仍在 FR6 契约内）。取舍见 code-summary。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
 
     <application
         android:name=".ReaderApplication"
         android:label="Curator Reader"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
@@ -21,6 +28,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- FR1.1 · 261122-android-share-capture：系统分享入口（share target）。
+             只注册 ACTION_SEND（单条；多条分享 ACTION_SEND_MULTIPLE 在范围外）；
+             text/plain 与 image/* 两形态——映射优先级在 ShareContentMapper。 -->
+        <activity
+            android:name=".ui.share.ShareActivity"
+            android:exported="true"
+            android:theme="@style/Theme.CuratorReader">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
