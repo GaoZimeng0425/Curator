@@ -3,10 +3,10 @@
 ## Architecture Analysis
 
 ### System Overview
-单仓单应用的 macOS 桌面系统，四个构建产物：主应用 `Curator`（SwiftUI，非沙盒）、分享扩展 `ShareExtension`（appex，沙盒，回环 client 是唯一授权网络面）、单元/UI 测试 target、npm 子包 `extractor`（TypeScript 提取引擎，rolldown 打成 IIFE 提交为 `Curator/Resources/extractor-bundle.js`）。运行期数据面是磁盘上的 Markdown 文件树（默认 `~/Curator`）；一切写路径收口在应用进程内的 `FileStore`（原子写），UI、MCP、HTTP 通道共用同一个 `WikiLibrary` 内存投影——同进程单写者，无文件监听、无轮询（外部改动靠启动/切根/手动 refresh 的 stat 指纹跳扫）。
+单仓多端系统，四个构建产物：主应用 `Curator`（SwiftUI，非沙盒）、分享扩展 `ShareExtension`（appex，沙盒，回环 client 是唯一授权网络面）、单元/UI 测试 target、npm 子包 `extractor`（TypeScript 提取引擎，rolldown 打成 IIFE 提交为 `Curator/Resources/extractor-bundle.js`）；v0.2.0 起新增第五产物 `android/`（Kotlin/Compose 只读客户端 `Curator Reader`，独立 Gradle 工程，不进 build.sh 流水线）。运行期数据面是磁盘上的 Markdown 文件树（默认 `~/Curator`）；Mac 侧一切写路径收口在应用进程内的 `FileStore`（原子写），UI、MCP、HTTP 通道共用同一个 `WikiLibrary` 内存投影——同进程单写者，无文件监听、无轮询（外部改动靠启动/切根/手动 refresh 的 stat 指纹跳扫）。网络面双服务并立：回环收录/转发通道（127.0.0.1:43180，写面）与 tailnet 只读面（100.x:43181，GET-only），端口、路由、token 互不共享。
 
 ### Architectural Style
-**单进程桌面单体 + 本机回环服务面**（monolith with a loopback service façade）。证据：MCP 与分享扩展都是经 `127.0.0.1` 回环 HTTP 进入同一应用进程（`CaptureServer`）；`Curator --mcp` 只是 stdio→HTTP 转发进程，绝不自己读写文件（`WikiMCPServer.runAndExit` + `WikiMCPForwarder`）。无服务端、无数据库（文件树即库），无外部消息队列。
+**单进程桌面单体 + 本机回环服务面 + 私网只读面**（monolith with loopback write façade and tailnet read façade）。证据：MCP 与分享扩展都是经 `127.0.0.1` 回环 HTTP 进入同一应用进程（`CaptureServer`）；`Curator --mcp` 只是 stdio→HTTP 转发进程，绝不自己读写文件（`WikiMCPServer.runAndExit` + `WikiMCPForwarder`）；Android 端经 Tailscale 直连 `RemoteReadServer`（只监听 100.64.0.0/10 tailnet 接口），Mac 端零新增出网点（远程封面 URL 由端侧直载）。无服务端、无数据库（文件树即库），无外部消息队列。
 
 ### Component Relationships
 ```mermaid
@@ -20,7 +20,8 @@ flowchart LR
         AGENT[AI agent · MCP 客户端]
     end
     subgraph app[Curator 主进程 · MainActor]
-        CS[CaptureServer 回环 HTTP 127.0.0.1:43180]
+        CS[CaptureServer 回环 127.0.0.1:43180 写面]
+        RRS[RemoteReadServer tailnet :43181 只读面]
         MCS[WikiMCPServer JSON-RPC]
         TOOLS[WikiMCPTools 10 工具]
         WCS[WikiCaptureService 收录编排]
@@ -28,11 +29,15 @@ flowchart LR
         WAE[WebArticleExtractor 离屏 WKWebView]
         WL[WikiLibrary 内存投影]
         FS[FileStore 原子写]
-        UI[WikiSceneUI 三栏/网格 + SettingsUI]
+        UI[WikiSceneUI 三栏/网格 + SettingsUI 含远程只读面板]
+    end
+    subgraph android_dev[Android 设备]
+        READER[Curator Reader · Compose]
     end
     subgraph disk[磁盘事实源]
         TREE[(~/Curator 文件树 .md + images/)]
         CH[(channel.json · App Support)]
+        RRT[(remote-read-token.json 0600)]
         PROP[(pending-moves.jsonl)]
         CACHE[(Caches: logos · preview-urls)]
     end
@@ -47,39 +52,42 @@ flowchart LR
     MCS --> TOOLS
     TOOLS --> WCS
     TOOLS --> WL
-    WCS --> MF
-    WCS --> WAE
-    WCS --> WL
+    READER -->|GET /api/v1/* + X-Curator-Token| RRS
+    RRS --> WL
     UI --> WL
     WL --> FS
     FS --> TREE
     CS --> CH
+    RRS --> RRT
     TOOLS --> PROP
     UI --> CACHE
     WAE -.注入.- EXTB[extractor-bundle.js IIFE]
 ```
-<!-- Text fallback: 收录入口（热键→玻璃面板、拖拽、分享扩展进程、MCP agent 经 --mcp 转发进程）全部汇入主进程：分享扩展与转发进程打回环 HTTP 到 CaptureServer（127.0.0.1:43180，读 channel.json 发现端口），/capture 转 WikiCaptureService，/mcp 转 WikiMCPServer→WikiMCPTools；面板/拖拽直调 WikiCaptureService。WikiCaptureService 调 MetadataFetcher（唯一出网点）与 WebArticleExtractor（离屏 WKWebView 注入 extractor-bundle.js），写经 WikiLibrary→FileStore 原子落 Markdown 文件树；CaptureServer 写 channel.json，MCP propose_move 写 pending-moves.jsonl，UI 读 Caches 下的 logos/preview-urls。 -->
+<!-- Text fallback: 收录入口（热键→玻璃面板、拖拽、分享扩展进程、MCP agent 经 --mcp 转发进程）全部汇入主进程：分享扩展与转发进程打回环 HTTP 到 CaptureServer（127.0.0.1:43180，读 channel.json 发现端口），/capture 转 WikiCaptureService，/mcp 转 WikiMCPServer→WikiMCPTools；面板/拖拽直调 WikiCaptureService。WikiCaptureService 调 MetadataFetcher（唯一出网点）与 WebArticleExtractor（离屏 WKWebView 注入 extractor-bundle.js），写经 WikiLibrary→FileStore 原子落 Markdown 文件树。远程只读面（v0.2.0）：Android 端 Curator Reader 扫设置页二维码拿 {host,port,token}，GET /api/v1/*（X-Curator-Token 头）直连 RemoteReadServer（只绑 tailnet 接口），RemoteReadServer 读同一份 WikiLibrary 内存投影返回 JSON/图片字节——零写路径。CaptureServer 写 channel.json，RemoteReadServer 写 remote-read-token.json（0600），MCP propose_move 写 pending-moves.jsonl，UI 读 Caches 下的 logos/preview-urls。 -->
 
 ### Data Flow
-- **写路径（唯一）**：入口 → `CapturePayload` → `WikiCaptureService.submit`（类型识别 → canonicalKey 判重 → 元数据抓取/合并 → 正文提取登记）→ `WikiLibrary.create` → `FileStore`（frontmatter 编码 + 同卷原子写）→ 就地更新内存 `items`（version+1 触发 @Observable）。
-- **读路径**：`FileStore.scan` 全量解析 `.md` → `WikiItem[]`（created 倒序）→ `WikiQuery`（scope 过滤 + 加权搜索 memo）/`WikiTree`（目录树 memo）供 UI；MCP 的 search/tree/get 走同一份内存。
-- **跨进程发现**：`CaptureServer.start` 写 `channel.json`（{port, token, pid}，0600）到 `~/Library/Application Support/Curator/`（主端点，MCP 转发端读）并尽力镜像到 App Group 容器（分享扩展读）；stop/退出即删。
+- **写路径（唯一，Mac 进程内）**：入口 → `CapturePayload` → `WikiCaptureService.submit`（类型识别 → canonicalKey 判重 → 元数据抓取/合并 → 正文提取登记）→ `WikiLibrary.create` → `FileStore`（frontmatter 编码 + 同卷原子写）→ 就地更新内存 `items`（version+1 触发 @Observable）。
+- **读路径（Mac 本机）**：`FileStore.scan` 全量解析 `.md` → `WikiItem[]`（created 倒序）→ `WikiQuery`（scope 过滤 + 加权搜索 memo）/`WikiTree`（目录树 memo）供 UI；MCP 的 search/tree/get 走同一份内存。
+- **读路径（Android 远程，v0.2.0）**：`RemoteReadServer` 五端点全读自同一 `WikiLibrary` 内存投影（FR1.5 同源一致性）——tree 映射 `WikiTree`、search 复用 `WikiQuery` 权重语义、目录过滤复用 `WikiQuery.directoryMatches`、图片字节经 `WikiLibrary.imageData`（FileStore 安全化解析）；分页 50/页、上限 200，不受 MCP 截断口径约束。
+- **跨进程发现**：`CaptureServer.start` 写 `channel.json`（{port, token, pid}，0600）到 `~/Library/Application Support/Curator/`（主端点，MCP 转发端读）并尽力镜像到 App Group 容器（分享扩展读）；stop/退出即删。远程只读面无发现文件——配置经 QR 载荷 {v:1, host, port, token} 点对点下发（Android 端 DataStore 持久化），token 落 `remote-read-token.json`（0600）。
 - **旁路缓存**：favicon 落 `Caches/Curator/logos`；网格预览图地址解析记 `Caches/Curator/preview-urls`（7 天 miss TTL、并发 4）；错误留痕进 Pulse 本地日志库。
 
 ### Key Design Decisions
 1. **文件树即数据库**：frontmatter YAML 子集编解码（未知键原样保留——agent 可加自有键不丢）；id 从 canonicalKey 恒定推导（SHA256 前 4 字节），move 不断链。
-2. **同进程单写者**：MCP 与界面共用 `WikiLibrary`，无文件监听/轮询；外部改动仅启动/切根/手动 refresh 拉（stat 指纹优化）。
-3. **回环即边界**：内核级 `requiredLocalEndpoint=127.0.0.1` + Host 头白名单 + 通道头（`X-Curator: 1`，防网页免预检投毒）+ 主 token（仅 /mcp，恒定时间比较）。零配对改造（2026-11-20）后 /health 与 /capture 无需凭据。
-4. **手写 HTTP/1.1 帧**：服务端 NWProtocolHTTP 无法保证「413 先回再断连」定序，Content-Length-only 小帧面十来行闭环（R-03）。
-5. **一个提取引擎两处消费**：extractor TS 包是唯一规格源，App 离屏 WKWebView 注入同一 bundle（浏览器扩展壳 2026-11-22 退役）。
+2. **同进程单写者**：MCP 与界面共用 `WikiLibrary`，无文件监听/轮询；外部改动仅启动/切根/手动 refresh 拉（stat 指纹优化）。远程只读面继承同源原则——五个端点全读同一内存投影，零写路径（FR1.5）。
+3. **回环即写边界，tailnet 即读边界**：写面（43180）`requiredLocalEndpoint=127.0.0.1` + Host 头白名单 + 通道头（`X-Curator: 1`，防网页免预检投毒）+ 主 token（仅 /mcp）；读面（43181）只绑 tailnet 接口（`TailnetInterface.isTailnetIPv4` 100.64.0.0/10 判定）+ 256bit token 恒定时间比较 + 401 同构防探测。零配对改造（2026-11-20）后写面 /health 与 /capture 无需凭据。
+4. **手写 HTTP/1.1 帧**：两个服务（CaptureServer/RemoteReadEngine）同构约定——Content-Length-only 小帧面、「先回再断」定序、头 16KB 上限、队列封闭 `@unchecked Sendable` + semaphore/PortBox happens-before 注释成文。
+5. **一个提取引擎两处消费**：extractor TS 包是唯一规格源，App 离屏 WKWebView 注入同一 bundle（浏览器扩展壳 2026-11-22 退役并已提交删除）。
 6. **收录即收不等待**：正文提取是落库后的异步回填（enrichBody），失败静默降级为链接条目。
-7. **Swift 6.0 默认 MainActor + 纯层 nonisolated**：enum 命名空间 + static 纯函数（CaptureTypeInference/BilibiliVideoLink/HeadMetadataParser/WikiQuery 等）可被任意隔离域与扩展进程共源编译。
+7. **Swift 6.0 默认 MainActor + 纯层 nonisolated**：enum 命名空间 + static 纯函数（CaptureTypeInference/BilibiliVideoLink/HeadMetadataParser/WikiQuery/RemoteReadRouter/RemoteReadModels 等）可被任意隔离域与扩展进程共源编译。
+8. **Android 端零业务逻辑**：Reader 只做「读取 + 错误折叠」（LibraryRepository 把 HTTP/IO 异常折叠成 LibraryError 四类），搜索权重、排序、分页口径全在 Mac 端执行——端侧不猜语义。
 
 ### Improvement Opportunities
-- 无任何远端/局域网读面：回环-only 绑定与 Host 校验把「手机经 Tailscale 只读直连」挡在门外，需要新增独立只读端点面（当前 intent 的核心课题）。
+- **Android share target 无直连面**（当前 intent 课题）：写面 /capture 只绑回环 + Host 白名单只认 127.0.0.1——手机直连需新绑定面或放宽准入，`X-Curator` 通道头语义必须保留；RemoteRead 已示范 tailnet 绑定 + token 准入 + QR 配对的完整积木。
 - SwiftData 旧代核心整套并存于主 target（迁移/导出专用），长期可拆出或条件编译。
-- MCP 工具结果无分页/流式（list_inbox 截 200 条、search 上限 100），移动端大批量读需新口径。
+- MCP 工具结果无分页/流式（list_inbox 截 200 条、search 上限 100），移动端大批量读已由 /api/v1/ 分页绕开，MCP 侧未改。
 - `extractor-bundle.js` 为手动同步的提交产物，忘跑 `scripts/build-extractor.sh` 会造成引擎漂移。
+- android/ 构建/单测（gradle 门）未集成进 build.sh 流水线，发布时 Android 面不随流水线验证。
 
 ## Interaction Diagrams
 
@@ -159,3 +167,36 @@ flowchart TD
     H --> J[ToastCenter 独立玻璃浮窗报结果]
 ```
 <!-- Text fallback: 全局热键 ⌘⇧C（Carbon RegisterEventHotKey）同步触发；先读前台浏览器（AX API 主路，Chromium 需先设 AXManualAccessibility；AppleScript 兜底仅 Safari/Chromium 家系），拿到当前页 URL+标题即预填快捷收录面板（非激活 NSPanel，不抢焦点），否则回落剪贴板预填。↩ 提交走 WikiCaptureService.submit：识别、判重、元数据抓取后落 _inbox/，面板即收、结果由独立 toast 浮窗告知；正文提取只登记 URL，落库后由后台 Task 经离屏 WKWebView 注入 extractor-bundle.js 异步回填（body 为空才补，失败静默）。 -->
+
+### 业务事务 4：Android 扫码配对并远程浏览（v0.2.0，跨设备）
+```mermaid
+sequenceDiagram
+    participant U as 用户（Android）
+    participant R as Curator Reader
+    participant SP as 设置页 RemoteReadSettingsPane
+    participant RS as RemoteReadServer（tailnet :43181）
+    participant E as RemoteReadEngine（NWListener）
+    participant WL as WikiLibrary（同一内存投影）
+    U->>SP: 开「允许远程只读访问」
+    SP->>RS: start()
+    RS->>RS: hostProvider 取首个 tailnet IPv4（无 → degraded 提示）
+    RS->>E: bind(host, 43181) + activate(token)
+    RS->>RS: loadOrCreate() token 落 remote-read-token.json（0600）
+    SP->>U: 出示二维码 {v:1, host, port, token}
+    U->>R: 扫码（zxing）或手动粘贴
+    R->>R: ConnectionPayload.parse（v≠1/缺字段 → null）
+    R->>RS: GET /api/v1/tree（X-Curator-Token 试连）
+    E->>E: token 恒定时间比较（先于路由）
+    E->>RS: 路由命中移交 MainActor
+    RS->>WL: library.tree 读内存
+    WL-->>RS: TreeNode[]
+    RS-->>R: 200 JSON
+    R->>R: 试连通过才存 DataStore → 进库浏览
+    loop 浏览（列表翻页/详情/搜索/图片）
+        R->>RS: GET /api/v1/items | items/{id} | search | images/{id}
+        RS->>WL: items/item(id)/WikiQuery 搜索/imageData
+        WL-->>RS: WikiItem 投影 → RemoteReadModels DTO
+        RS-->>R: 200 JSON / 图片字节（404 同构）
+    end
+```
+<!-- Text fallback: 用户在 Mac 设置页打开远程只读开关：RemoteReadServer.start 幂等清场后经 hostProvider 取首个 tailnet IPv4（100.64.0.0/10，未装 Tailscale 即 degraded 呈现原因不阻断），RemoteReadEngine 以 requiredLocalEndpoint 只绑该地址，token 经 loadOrCreate 生成（256bit 熵，0600 落盘）。设置页出示二维码（CoreImage CIQRCodeGenerator，载荷 {v:1,host,port,token}）。Android 端扫码或手动粘贴同一载荷，ConnectionPayload.parse 容错解析（版本不认识即拒绝），先 GET /api/v1/tree 试连，通过才写 DataStore 进入库浏览。此后每个请求带 X-Curator-Token：RemoteReadEngine 恒定时间比较（先于路由，401 字节级同构防探测），命中后移交 MainActor 编排层——五个端点全部读同一份 WikiLibrary 内存投影（tree 走 WikiTree、items 走 items 过滤、search 走 WikiQuery 权重、images 走 imageData 经 FileStore 安全化解析），分页 50/页上限 200；「再生成」token 即吊销：旧 token 下一次请求 401，端侧提示重新扫码。全程零写路径——Reader 端无缓存无离线副本，Mac 不可达即显式错误态。 -->
