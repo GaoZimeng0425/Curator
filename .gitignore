@@ -49,3 +49,4 @@ extension/coverage/
 
 # 本地 Debug 编译产物（xcodebuild -derivedDataPath build/DerivedData）
 build/
+*.profraw

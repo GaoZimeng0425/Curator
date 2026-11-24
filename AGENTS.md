@@ -3,6 +3,7 @@
 ## 每轮改动的验证口径（2026-11-21 用户指令，两次强调）
 
 - **每轮改动后自动执行 `./build.sh`，不需要用户提醒**——这是完整流水线：门 C/D 格式与静态检查 → 门 A 全量单测 + extractor tsc/vitest → Release archive/真签名/DMG → 装 /Applications → 冒烟 → 重启正式实例。build.sh 失败要修到绿才算本轮完成。
+- **不允许 `xcodebuild build`**，也不启动 DerivedData 里的 Debug 产物、不为「看效果」额外拉起 Curator 实例（2026-11-24 用户指令）：前者会在 DerivedData 里留下第二份 Debug 产物，每个运行中的实例在 Dock 里各占一格。交付只认 `./build.sh` 装进 `/Applications` 的那一份，用户只看这一份。
 - 动了文件/目录结构后先 `xcodegen generate` 再跑 build.sh。
 - 格式违规优先用修复模式（`swiftformat Curator CuratorTests ShareExtension`、extractor 里 `npx prettier --write <file>`），修完重跑 build.sh 过门。
 - 改 `extractor/content/extractor.ts` 后要重跑 `scripts/build-extractor.sh` 更新 App 内嵌 bundle（浏览器扩展壳已删，2026-11-22；提取引擎独立成 `extractor/` 包）。
