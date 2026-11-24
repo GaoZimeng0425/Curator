@@ -84,6 +84,51 @@ nonisolated enum RemoteReadModels {
         var page: PageMeta
     }
 
+    // MARK: 标签（tags 端点，FR4.1 · 261122-android-share-capture 增补批）
+
+    struct TagCount: Codable, Equatable, Sendable {
+        var tag: String
+        var count: Int
+    }
+
+    struct TagsResponse: Codable, Equatable, Sendable {
+        var tags: [TagCount]
+    }
+
+    /// 全库标签聚合计数（纯函数，FR4.1）：count 降序、同数按标签名字典序——
+    /// 顺序确定，端侧抽屉照单渲染即可；空标签不入聚合。
+    static func tagCounts(of items: [WikiItem]) -> [TagCount] {
+        var counts: [String: Int] = [:]
+        for item in items {
+            for tag in item.tags where !tag.isEmpty {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
+            .map { TagCount(tag: $0.key, count: $0.value) }
+            .sorted {
+                if $0.count != $1.count {
+                    return $0.count > $1.count
+                }
+                return $0.tag < $1.tag
+            }
+    }
+
+    // MARK: 手机写面（FR2.2 · 261122-android-share-capture：POST /api/v1/move）
+
+    /// move 请求体：{id, destDir}——字段 camelCase 与 Android 端逐字段同名。
+    struct MoveRequest: Codable, Equatable, Sendable {
+        var id: String
+        var destDir: String
+    }
+
+    /// move 成功响应：{"moved":true,"path":"<相对路径>"}——path 为条目落点
+    /// （相对资料库根；与 MCP move 的「已归位 → path」同源语义）。
+    struct MoveResult: Codable, Equatable, Sendable {
+        var moved: Bool
+        var path: String
+    }
+
     // MARK: 投影（WikiItem → DTO；纯函数）
 
     static func summary(of item: WikiItem) -> ItemSummary {

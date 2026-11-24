@@ -183,11 +183,11 @@ final class RemoteReadTests: XCTestCase {
         )
         XCTAssertEqual(
             RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items"),
-            .items(dir: nil, page: 1, pageSize: 50)
+            .items(dir: nil, page: 1, pageSize: 50, filter: nil)
         )
         XCTAssertEqual(
             RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=%E5%BC%80%E5%8F%91%2F%E5%B7%A5%E5%85%B7&page=3&pageSize=10"),
-            .items(dir: "开发/工具", page: 3, pageSize: 10),
+            .items(dir: "开发/工具", page: 3, pageSize: 10, filter: nil),
             "中文目录名经 percent-decode 后安全化（开发/工具）"
         )
         XCTAssertEqual(
@@ -204,7 +204,10 @@ final class RemoteReadTests: XCTestCase {
         )
     }
 
-    /// 路径安全与非 GET（NFR1/FR1.1）：目录穿越、写方法、未知路径、越命名空间一律拒绝。
+    /// 路径安全与非 GET（NFR1/FR1.1；FR2.2 升级：POST 仅限两写路由）：目录穿越、
+    /// 写方法越界（非 capture/move 的 POST）、未知路径、越命名空间一律拒绝。
+    /// 261122-android-share-capture 契约升级：只读面 GET-only 姿态收敛为
+    /// 「POST 仅限 /api/v1/capture 与 /api/v1/move」——不是放宽，是经批准的行为变更。
     func testRouteRejectsTraversalAndNonGET() {
         XCTAssertNil(
             RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=..%2F..%2Fetc"),
@@ -214,9 +217,22 @@ final class RemoteReadTests: XCTestCase {
             RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=a%2F..%2Fb"),
             "中途 `..` 同样拒绝"
         )
+        // 写路由两例外成路（FR2.2）；其余 POST 一律 nil → 404
+        XCTAssertEqual(
+            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture"),
+            .capture
+        )
+        XCTAssertEqual(
+            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/move"),
+            .move
+        )
         XCTAssertNil(
             RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/tree"),
-            "只读面不收 POST（FR1.1 零写端点）"
+            "POST 仅限两写路由——tree 仍 404"
+        )
+        XCTAssertNil(
+            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture/extra"),
+            "写路由带多余段同样 404"
         )
         XCTAssertNil(
             RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/unknown"),

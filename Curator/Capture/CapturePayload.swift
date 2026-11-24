@@ -35,6 +35,11 @@ struct CapturePayload {
     var favicon: String?
     /// 封面图地址（http(s)；MCP create 直传），落 frontmatter `cover`
     var cover: String?
+    /// C2 增补（261122-android-share-capture，FR1.6 · 2026-11-23 编排裁定）：
+    /// 可选目的地目录——手机分享面板的目录选择直达落盘点。目录语义与 move 一致
+    /// （相对根/不存在则创建=唯一建目录口子/拒绝绝对路径与 `..`）。
+    /// 回环通道（ShareExtension/MCP）从不携带：nil = 落 `_inbox/`，既有路径零变化。
+    var destDir: String?
 }
 
 /// C2 错误面：调用方保留输入自行呈现（FR7.3 同型），库里不落半成品。

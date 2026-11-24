@@ -111,10 +111,16 @@ struct CuratorApp: App {
         if !Self.isTestLaunch {
             _ = server.start()
         }
-        // 远程只读面（261122-android-viewer）：独立于回环收录通道，只监听 tailnet；
-        // 默认关——仅在设置里开过后随启动自动拉起（FR1.1 绑定面可开关）。
+        // 远程访问面（261122-android-viewer 起，261122-android-share-capture 扩两写路由）：
+        // 独立于回环收录通道，只监听 tailnet；默认关——仅在设置里开过后随启动自动
+        // 拉起（FR1.1 绑定面可开关）。写面 capture 走共享收录管线——submitter 与回环
+        // 通道同款编排，仅来源记账用 `.share`（分享菜单，既有四值枚举内）。
         // degraded（未装 Tailscale 等）不阻断启动，原因由设置页呈现；测试宿主不占端口
-        let remoteReadServer = RemoteReadServer(library: library, tokenStore: RemoteReadTokenStore())
+        let remoteReadServer = RemoteReadServer(
+            library: library,
+            tokenStore: RemoteReadTokenStore(),
+            submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .share)
+        )
         _remoteReadServer = State(initialValue: remoteReadServer)
         if !Self.isTestLaunch, UserDefaults.standard.bool(forKey: "remoteRead.enabled") {
             _ = remoteReadServer.start()

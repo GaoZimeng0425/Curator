@@ -491,8 +491,8 @@ final nonisolated class Connection: @unchecked Sendable {
 final class CaptureServer {
     /// 端口绑定重试上限（BR3.4「有限次」；degraded 注入按此值断言）。
     static let portRetryLimit = 3
-    /// 单请求 5s 硬预算（BR3.6）。
-    static let requestBudgetSeconds: TimeInterval = 5
+    /// 单请求 5s 硬预算（BR3.6）——常量唯一事实源在共享管线（两个写面同值）。
+    static let requestBudgetSeconds = CaptureRequestPipeline.requestBudgetSeconds
 
     /// 配对区（SettingsView）的读面：当前运行目录承载 host:port 展示。
     /// 未运行/degraded 为 nil——配对不可用只是旁路状态，不构成错误（NFR5.2）。
@@ -589,95 +589,17 @@ final class CaptureServer {
 
     // MARK: /capture 编排（W4 / BR3.7 / BR3.10）
 
-    /// 收体完成后的处理链：定形（400）→ payload 构造 → 单次 C2 转接（5s 预算）→ 200/500。
+    /// 收体完成后的处理链已抽共享管线（FR1.7 · 261122-android-share-capture）：
+    /// 回环 `/capture` 与手机写面 `POST /api/v1/capture` 消费同一份编排——
+    /// 定形/搬运/5s 预算/错误体全部在 CaptureRequestPipeline，行为逐字节不变。
     private func orchestrate(
-        parser: MultipartParser, respond: @Sendable (Int, Data) -> Void
+        parser: MultipartParser, respond: @escaping @Sendable (Int, Data) -> Void
     ) async {
-        let multipart: CaptureMultipart
-        do {
-            multipart = try parser.finish()
-        } catch {
-            respond(400, HTTPResponses.badRequestBody)
-            return
-        }
-        // BR3.10 暂存键的消费点（u7 C2 增补落地，Q2=A）：扩展的 body/title/favicon
-        // 自此进入 C2 载荷——u3 的暂存停靠站不变，编排只做一次显式搬运
-        var payload = multipart.payload
-        payload.imageBytes = multipart.imageBytes
-        payload.body = multipart.body
-        payload.title = multipart.title
-        payload.favicon = multipart.favicon
-
-        do {
-            let outcome = try await submitWithBudget(payload)
-            respond(200, Self.outcomeBody(outcome))
-        } catch {
-            // 500 同因两路：预算超期与 C2 异常——都留痕不吞错（BR3.6/C4 增补）
-            logger.recordFailure("capture 请求处理", error: error)
-            respond(500, HTTPResponses.serverErrorBody)
-        }
-    }
-
-    /// 5s 硬预算竞速（nfr-design R-01 如实语义）：超期取消在途工作并回 500。
-    /// 取消不保证赶在 upsert 之前——u2 把取消并入降级路径继续完成 upsert，
-    /// 所以「客户端收 500 但条目已完整入库」是合法终态（无半写由 C1 原子性承载）；
-    /// group 退出时等待被取消任务落定，正是为了让终态在响应前收敛。
-    /// 一次性抬运箱：把「MainActor 隔离的 C2 转接」送进竞速子任务。
-    /// @unchecked Sendable 的数据竞争证明：箱内两值只在 run() 里消费，
-    /// 而 run() 是 @MainActor——子任务调用即 hop 回主隔离域串行执行，
-    /// 创建点（MainActor）到消费点（MainActor）之间无并发访问。
-    /// 直接在子闭包里写 box.submitter.submit(...) 会被区域检查器拒绝：
-    /// 非隔离上下文取非 Sendable 成员即「退出隔离域」，方法化的 hop 是正路。
-    private struct TransferBox: @unchecked Sendable {
-        let submitter: any WikiCaptureSubmitting
-        let payload: CapturePayload
-
-        @MainActor
-        func run() async throws -> WikiCaptureOutcome? {
-            try await submitter.submit(payload)
-        }
-    }
-
-    private func submitWithBudget(_ payload: CapturePayload) async throws -> WikiCaptureOutcome {
-        let box = TransferBox(submitter: submitter, payload: payload)
-        return try await withThrowingTaskGroup(of: WikiCaptureOutcome?.self) { group in
-            group.addTask {
-                try await box.run()
-            }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(Self.requestBudgetSeconds))
-                return nil
-            }
-            // 双层可选：外层 nil=无孩子完成（不可能，两条臂都必返回），
-            // 内层 nil=计时臂先到=预算超期
-            let firstFinished = try await group.next() ?? nil
-            group.cancelAll()
-            guard let winner = firstFinished else {
-                throw CaptureError.internalFailure("5s 预算超期")
-            }
-            return winner
-        }
-    }
-
-    /// 200 wire 体：{outcome, item}（C4 冻结形状；item 为消费面所需的最小字段集）。
-    private static func outcomeBody(_ outcome: WikiCaptureOutcome) -> Data {
-        let outcomeName: String
-        let item: WikiItem
-        switch outcome {
-        case let .created(created, _):
-            outcomeName = "created"
-            item = created
-        case let .existing(existing):
-            outcomeName = "existing"
-            item = existing
-        }
-        let itemObject: [String: Any] = [
-            "canonicalKey": item.canonicalKey,
-            "type": item.type.rawValue,
-            "title": item.title,
-            "url": item.url ?? "",
-        ]
-        let body: [String: Any] = ["outcome": outcomeName, "item": itemObject]
-        return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+        await CaptureRequestPipeline.orchestrate(
+            parser: parser,
+            submitter: submitter,
+            logger: logger,
+            respond: respond
+        )
     }
 }

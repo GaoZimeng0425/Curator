@@ -275,6 +275,9 @@ private nonisolated struct CapturePayloadWire: Decodable {
     let body: String?
     let title: String?
     let favicon: String?
+    /// 可选目的地目录（FR1.6 · 2026-11-23 编排裁定）：旧客户端不携带 → nil
+    /// （落 `_inbox/`）；旧服务端遇新客户端的该键按未知键忽略——双向前向兼容。
+    let destDir: String?
 
     var payload: CapturePayload {
         CapturePayload(
@@ -284,7 +287,8 @@ private nonisolated struct CapturePayloadWire: Decodable {
             note: note,
             tags: tags ?? [],
             comboItems: comboItems,
-            purpose: purpose
+            purpose: purpose,
+            destDir: destDir
         )
     }
 }

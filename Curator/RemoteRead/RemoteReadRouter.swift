@@ -15,33 +15,80 @@ nonisolated enum RemoteReadRouter {
         case preview
     }
 
+    /// items 过滤参数（FR4.1 · 261122-android-share-capture 增补批）：tag/starred/status
+    /// 三键与分页正交、可叠乘（AND）；非法值忽略该键不整条拒（宽松读面语义），
+    /// 全空 = 无过滤（与既有查询形状零差异）。
+    struct ItemFilter: Equatable, Sendable {
+        var tag: String?
+        var starred: Bool?
+        var status: ItemStatus?
+
+        var isEmpty: Bool {
+            tag == nil && starred == nil && status == nil
+        }
+
+        /// 内存投影过滤（纯函数，FR4.1）：tag 精确匹配 / starred 布尔 / status 枚举——AND 叠乘。
+        func matches(_ item: WikiItem) -> Bool {
+            if let tag, !item.tags.contains(tag) {
+                return false
+            }
+            if let starred, item.starred != starred {
+                return false
+            }
+            if let status, item.status != status {
+                return false
+            }
+            return true
+        }
+    }
+
     enum Route: Equatable, Sendable {
         case tree
-        case items(dir: String?, page: Int, pageSize: Int)
+        case items(dir: String?, page: Int, pageSize: Int, filter: ItemFilter?)
         case item(id: String)
         case search(query: String, page: Int, pageSize: Int)
         case image(id: String, kind: ImageKind)
+        case tags
+        // 手机写面（FR2.2 · 261122-android-share-capture）：POST 仅限两写路由——
+        // 命中后由引擎接管收体（Content-Length 读体），不进 GET 处理链
+        case capture
+        case move
     }
 
     // MARK: 解析
 
-    /// method 为 GET 且路径在 /api/v1/ 命名空间内才成路；其余（含 POST/未知路径）
-    /// 一律 nil——由引擎回同构 404，不区分「路径存在但方法错」与「路径不存在」（NFR1 防探测）。
+    /// GET 六端点（五端点 + tags，FR4.1）+ POST 两写路由（仅 `/api/v1/capture` 与
+    /// `/api/v1/move`）才成路；其余方法/路径一律 nil——由引擎回同构 404，不区分
+    /// 「路径存在但方法错」与「路径不存在」（NFR1 防探测；FR2.2 把 GET-only 姿态
+    /// 收敛为「POST 仅限两写路由」；过滤是纯新增查询参数，GET 既有形状不变）。
     static func route(method: String, rawTarget: String) -> Route? {
-        guard method.uppercased() == "GET" else { return nil }
         // 伪 origin 拼 URLComponents：借系统的 percent-decoding 处理中文目录/搜索词
         guard let components = URLComponents(string: "http://curator.local\(rawTarget)") else {
             return nil
         }
         let path = components.path
-        let query = [String: String](
-            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") }
-        )
 
         guard path.hasPrefix(apiPrefix) else { return nil }
         let segments = path.dropFirst(apiPrefix.count)
             .split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init)
+
+        // 写路由分派（FR2.2）：POST 只认两个写端点，其余 POST 一律 nil → 404
+        if method.uppercased() == "POST" {
+            switch segments.first {
+            case "capture" where segments.count == 1:
+                return .capture
+            case "move" where segments.count == 1:
+                return .move
+            default:
+                return nil
+            }
+        }
+
+        guard method.uppercased() == "GET" else { return nil }
+        let query = [String: String](
+            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        )
 
         switch segments.first {
         case "tree" where segments.count == 1:
@@ -56,7 +103,8 @@ nonisolated enum RemoteReadRouter {
             return .items(
                 dir: dir,
                 page: clampPage(query["page"]),
-                pageSize: clampPageSize(query["pageSize"])
+                pageSize: clampPageSize(query["pageSize"]),
+                filter: parseFilter(query)
             )
         case "items" where segments.count == 2:
             let id = segments[1]
@@ -74,9 +122,29 @@ nonisolated enum RemoteReadRouter {
                   let kind = ImageKind(rawValue: kindRaw)
             else { return nil }
             return .image(id: id, kind: kind)
+        case "tags" where segments.count == 1:
+            // 标签全集+计数（FR4.1）：GET 第六端点，与 items 同级只读资源
+            return .tags
         default:
             return nil
         }
+    }
+
+    // MARK: 过滤参数解析（FR4.1：非法值忽略该键——宽松读面，不整条拒）
+
+    /// tag 非空（trim 后）才有效；starred 只认 true/false；status 只认四值枚举。
+    /// 全部键空/非法 → nil（等价无过滤，既有响应形状不变）。
+    static func parseFilter(_ query: [String: String]) -> ItemFilter? {
+        let rawTag = query["tag"]?.trimmingCharacters(in: .whitespaces)
+        let tag = rawTag?.isEmpty == true ? nil : rawTag
+        let starred: Bool? = switch query["starred"] {
+        case "true": true
+        case "false": false
+        default: nil
+        }
+        let status = query["status"].flatMap(ItemStatus.init(rawValue:))
+        let filter = ItemFilter(tag: tag, starred: starred, status: status)
+        return filter.isEmpty ? nil : filter
     }
 
     // MARK: 参数钳制（分页边界唯一口径）

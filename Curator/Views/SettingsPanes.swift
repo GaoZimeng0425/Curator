@@ -197,20 +197,20 @@ struct MCPSettingsPane: View {
     }
 }
 
-// MARK: 远程只读（FR1.4/FR8 前置：扫码配对 + tailnet 监听开关）
+// MARK: 远程访问（FR1.4/FR8 前置：扫码配对 + tailnet 监听开关；261122-android-share-capture 起涵盖浏览 / 收录 / 移动）
 
 struct RemoteReadSettingsPane: View {
     @Environment(RemoteReadServer.self) private var server
-    /// 开关持久化口径：未存过 = 默认关（只读面不随启动默认暴露）
+    /// 开关持久化口径：未存过 = 默认关（远程访问面不随启动默认暴露）
     @AppStorage("remoteRead.enabled") private var enabled = false
 
     var body: some View {
         Form {
             Section {
-                Toggle("允许远程只读访问", isOn: enabledBinding)
+                Toggle("允许远程访问", isOn: enabledBinding)
                     .accessibilityIdentifier("settings-remote-read-toggle")
             } footer: {
-                SettingsFooter("经 Tailscale 私网向手机/pad 开放只读预览；关闭即停止监听，不影响本机收录。")
+                SettingsFooter("经 Tailscale 私网向手机/pad 开放浏览、分享收录与移动归位（同一 token）；关闭即停止监听，不影响本机收录。")
             }
 
             if enabled {
@@ -268,7 +268,8 @@ struct RemoteReadSettingsPane: View {
         }
     }
 
-    /// 配对二维码（FR1.4）：载荷 {v, host, port, token}——Android 端扫码即完成配置。
+    /// 配对二维码（FR1.4）：载荷 {v, host, port, token}——Android 端扫码即完成配置；
+    /// 读写两端共用同一 token，一次配对即获得浏览 / 收录 / 移动全部能力。
     private var qrSection: some View {
         Section {
             if let image = qrCGImage {

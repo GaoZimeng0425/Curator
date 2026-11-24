@@ -74,7 +74,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .library: "资料库"
         case .capture: "收录"
         case .mcp: "MCP"
-        case .remoteRead: "远程只读"
+        case .remoteRead: "远程访问"
         }
     }
 

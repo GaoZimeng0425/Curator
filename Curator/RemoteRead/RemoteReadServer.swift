@@ -8,16 +8,18 @@ enum RemoteReadStartResult {
     case degraded(reason: String)
 }
 
-// MARK: - 远程只读服务（编排层，FR1.1/FR1.5）
+// MARK: - 远程访问服务（编排层，FR1.1/FR1.5 · 写面 FR2.2 · 261122-android-share-capture）
 
-/// 生命周期与数据接线：引擎管帧与准入，本类管「读什么」——全部读自与 UI/MCP
-/// 同一 `WikiLibrary` 内存投影（FR1.5 同源一致性），零写路径（范围外铁律）。
-/// 与 CaptureServer 完全独立：不共享端口/路由/token（FR1.1 写通道隔离）。
+/// 生命周期与数据接线：引擎管帧与准入，本类管「读什么/写什么」——读全部来自与
+/// UI/MCP 同一 `WikiLibrary` 内存投影（FR1.5 同源一致性）；写面两路由同样汇入
+/// 单写者：capture 经共享收录管线（WikiCaptureService 同一份编排，FR1.7），
+/// move 经 `WikiLibrary.move`（与 MCP move 逐字同径）。token 读写两端共用一份
+/// （A1 裁决）——「再生成」一次吊销手机浏览与手机写（FR2.3）。
 /// @Observable：设置页实时反映 running/degraded 态（FR8 前置）。
 @Observable
 @MainActor
 final class RemoteReadServer {
-    /// 只读面固定端口：紧邻回环通道 43180 但彼此独立；QR 里带端口，端侧零配置。
+    /// 服务固定端口：紧邻回环通道 43180 但彼此独立；QR 里带端口，端侧零配置。
     static let fixedPort: UInt16 = 43181
     static let portRetryLimit = 3
 
@@ -26,6 +28,10 @@ final class RemoteReadServer {
     private let hostProvider: () -> String?
     private let portProvider: () -> UInt16
     private let engine = RemoteReadEngine()
+    /// 手机写面 capture 的收录编排（FR1.7 复用不重写）：生产注入 WikiCaptureService；
+    /// nil = 只读语义（现役只读用例与测试不触达写路由，行为零变化）
+    private let submitter: (any WikiCaptureSubmitting)?
+    private let logger: any CaptureLogging
 
     private(set) var runningHost: String?
     private(set) var runningPort: Int?
@@ -43,16 +49,22 @@ final class RemoteReadServer {
 
     /// hostProvider 注入位：生产取首个 tailnet 地址（未装 Tailscale 返 nil → degraded）；
     /// 测试注入 127.0.0.1 绑回环保持封闭（与 CaptureServerTests 同口径）。
+    /// submitter 同为注入位：写面契约用例注入桩（created/existing/落点可控），
+    /// 生产由组合根（CuratorApp）注入与回环通道同一实例。
     init(
         library: WikiLibrary,
         tokenStore: RemoteReadTokenStore,
         hostProvider: @escaping () -> String? = { TailnetInterface.tailnetIPv4Addresses().first },
-        portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort }
+        portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort },
+        submitter: (any WikiCaptureSubmitting)? = nil,
+        logger: any CaptureLogging = PulseCaptureLog()
     ) {
         self.library = library
         self.tokenStore = tokenStore
         self.hostProvider = hostProvider
         self.portProvider = portProvider
+        self.submitter = submitter
+        self.logger = logger
     }
 
     // MARK: 生命周期（幂等）
@@ -67,11 +79,24 @@ final class RemoteReadServer {
         let token = tokenStore.loadOrCreate()
         for _ in 0 ..< Self.portRetryLimit {
             guard let port = engine.bind(host: host, port: portProvider()) else { continue }
-            engine.activate(token: token, handler: { [weak self] route, respond in
-                Task { @MainActor in
-                    self?.handleRoute(route, respond: respond)
+            engine.activate(
+                token: token,
+                handler: { [weak self] route, respond in
+                    Task { @MainActor in
+                        self?.handleRoute(route, respond: respond)
+                    }
+                },
+                onCapture: { [weak self] parser, respond in
+                    Task { @MainActor in
+                        await self?.handleCapture(parser: parser, respond: respond)
+                    }
+                },
+                onMove: { [weak self] body, respond in
+                    Task { @MainActor in
+                        self?.handleMove(body: body, respond: respond)
+                    }
                 }
-            })
+            )
             runningHost = host
             runningPort = Int(port)
             lastDegradedReason = nil
@@ -88,7 +113,7 @@ final class RemoteReadServer {
         runningPort = nil
     }
 
-    /// token 再生成即吊销（FR1.4）：运行中换入新值；未运行只落盘（下次 start 用新值）。
+    /// token 再生成即吊销（FR1.4/FR2.3）：运行中换入新值；未运行只落盘（下次 start 用新值）。
     @discardableResult
     func refreshToken() -> String {
         let token = tokenStore.regenerate()
@@ -107,14 +132,20 @@ final class RemoteReadServer {
         switch route {
         case .tree:
             respondTree(respond)
-        case let .items(dir, page, pageSize):
-            respondItems(dir: dir, page: page, pageSize: pageSize, respond: respond)
+        case let .items(dir, page, pageSize, filter):
+            respondItems(dir: dir, page: page, pageSize: pageSize, filter: filter, respond: respond)
         case let .item(id):
             respondItem(id: id, respond: respond)
         case let .search(query, page, pageSize):
             respondSearch(query: query, page: page, pageSize: pageSize, respond: respond)
         case let .image(id, _):
             respondImage(id: id, respond: respond)
+        case .tags:
+            respondTags(respond)
+        case .capture, .move:
+            // 写路由由引擎收体接管（onCapture/onMove），不经此分发——不可达防御位：
+            // 如若抵达，回 404 收线，绝不让连接悬挂
+            respond(404, "application/json", RemoteReadResponses.notFoundBody)
         }
     }
 
@@ -126,23 +157,37 @@ final class RemoteReadServer {
         respondJSON(response, respond)
     }
 
-    /// 条目列表（FR1.2/FR1.3）：dir=nil 全部（含 _inbox，与 UI scope .all 同语义）；
-    /// 目录过滤复用 WikiQuery.directoryMatches（含子目录）；分页口径 50/200。
+    /// 条目列表（FR1.2/FR1.3/FR4.1）：dir=nil 全部（含 _inbox，与 UI scope .all 同语义）；
+    /// 目录过滤复用 WikiQuery.directoryMatches（含子目录）；过滤与分页正交——
+    /// 先过滤后分页（total = 过滤后全集计数）；分页口径 50/200。
     private func respondItems(
         dir: String?,
         page: Int,
         pageSize: Int,
+        filter: RemoteReadRouter.ItemFilter?,
         respond: @Sendable (Int, String, Data) -> Void
     ) {
-        let scoped: [WikiItem] = if let dir {
+        var scoped: [WikiItem] = if let dir {
             library.items.filter { WikiQuery.directoryMatches($0.path, directory: dir) }
         } else {
             library.items
+        }
+        if let filter {
+            scoped = scoped.filter(filter.matches)
         }
         let (slice, meta) = RemoteReadModels.paginate(scoped, page: page, pageSize: pageSize)
         let response = RemoteReadModels.ItemsResponse(
             items: slice.map(RemoteReadModels.summary(of:)),
             page: meta
+        )
+        respondJSON(response, respond)
+    }
+
+    /// 标签全集（FR4.1）：扫描 items 内存投影聚合计数，count 降序
+    /// （同数按字典序，纯函数 tagCounts）——与列表同源，无第二事实来源。
+    private func respondTags(_ respond: @Sendable (Int, String, Data) -> Void) {
+        let response = RemoteReadModels.TagsResponse(
+            tags: RemoteReadModels.tagCounts(of: library.items)
         )
         respondJSON(response, respond)
     }
@@ -195,6 +240,62 @@ final class RemoteReadServer {
             return respond(500, "application/json", RemoteReadResponses.serverErrorBody)
         }
         respond(200, "application/json", data)
+    }
+
+    // MARK: 手机写面（FR2.2 · 261122-android-share-capture，MainActor）
+
+    /// POST /api/v1/capture：token + 通道头已由引擎收口，这里只做转接——
+    /// 收体完成的解析器交共享收录管线（与回环 /capture 同一份编排、同一份
+    /// 响应字节，FR1.7/FR1.3；5s 预算与「回 500 但已入库」合法终态语义同回环面，NFR2）。
+    private func handleCapture(
+        parser: MultipartParser,
+        respond: @escaping @Sendable (Int, String, Data) -> Void
+    ) async {
+        guard let submitter else {
+            // 只读装配（无 submitter 注入）不会出现在生产组合根——如实 500 不吞错
+            return respond(500, "application/json", RemoteReadResponses.serverErrorBody)
+        }
+        await CaptureRequestPipeline.orchestrate(
+            parser: parser,
+            submitter: submitter,
+            logger: logger
+        ) { status, body in
+            respond(status, "application/json", body)
+        }
+    }
+
+    /// POST /api/v1/move（FR2.2）：移动语义逐字对齐 MCP move 工具——
+    /// id 形状先挡（8 位小写 hex）→ destDir 非空 → 条目存在（404）→
+    /// `WikiLibrary.move`（相对根/不存在则创建=唯一建目录口子/id 恒定）。
+    /// 绝对路径显式拒绝（FR2.2 文档语义）：sanitizedDirectory 会剥前导斜杠
+    /// （宽容相对化），写面在入口先挡；`..` 由 FileStore 的 unsafePath 分支挡（→400）。
+    private func handleMove(
+        body: Data,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        guard let request = try? JSONDecoder().decode(RemoteReadModels.MoveRequest.self, from: body),
+              RemoteReadRouter.isItemID(request.id),
+              !request.destDir.trimmingCharacters(in: .whitespaces).isEmpty,
+              !request.destDir.hasPrefix("/")
+        else {
+            return respond(400, "application/json", RemoteReadResponses.badRequestBody)
+        }
+        guard library.item(id: request.id) != nil else {
+            return respond(404, "application/json", RemoteReadResponses.notFoundBody)
+        }
+        do {
+            let moved = try library.move(id: request.id, toDirectory: request.destDir)
+            respondJSON(RemoteReadModels.MoveResult(moved: true, path: moved.path), respond)
+        } catch let error as FileStoreError {
+            switch error {
+            case .unsafePath:
+                respond(400, "application/json", RemoteReadResponses.badRequestBody)
+            case .notFound, .missingPath:
+                respond(404, "application/json", RemoteReadResponses.notFoundBody)
+            }
+        } catch {
+            respond(500, "application/json", RemoteReadResponses.serverErrorBody)
+        }
     }
 }
 
