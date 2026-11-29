@@ -10,6 +10,7 @@ import SwiftUI
 
 struct WikiGridCard: View, Equatable {
     @Environment(\.controlActiveState) private var activeState
+    @Environment(WikiCaptureService.self) private var captureService
 
     let item: WikiItem
     /// 本地图片的绝对路径（item.image 相对资料库根，由网格解析好传入）
@@ -100,6 +101,8 @@ struct WikiGridCard: View, Equatable {
                 Button("拷贝链接") { onCopy(pageURL) }
             }
             Button(item.starred ? "取消星标" : "星标") { onToggleStar() }
+            // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
+            RecollectAction.menuItem(for: item, capture: captureService)
             Divider()
             Button("删除", role: .destructive) { onDelete() }
         }
@@ -173,13 +176,24 @@ struct LinkPreviewImage: View {
     /// 封面成功披露（u2 新增，评审 R-01：既有结构无此回调）：KFImage 成功置图时触发一次；
     /// 占位 / 失败不触发。可选、默认 nil——既有调用点零破坏
     var onLoaded: (() -> Void)?
+    /// 宽高比与兜底站点图标尺寸：网格卡片用默认值；中栏索引行的小缩略图（2026-11-26 方向 3）传自己的
+    var aspect: CGFloat = Design.Metrics.gridImageAspect
+    var logoSize: CGFloat = Design.Metrics.gridPlaceholderLogoSize
 
     /// 交给 Kingfisher 的图源；页面类图源要先解析出图片地址
     @State private var resolved: Kingfisher.Source?
 
-    init(source: PreviewSource?, host: String?, onLoaded: (() -> Void)? = nil) {
+    init(
+        source: PreviewSource?,
+        host: String?,
+        aspect: CGFloat = Design.Metrics.gridImageAspect,
+        logoSize: CGFloat = Design.Metrics.gridPlaceholderLogoSize,
+        onLoaded: (() -> Void)? = nil
+    ) {
         self.source = source
         self.host = host
+        self.aspect = aspect
+        self.logoSize = logoSize
         self.onLoaded = onLoaded
         // 地址已知（本地 / 封面 / 解析过的页面）就同步给出：卡片滚回屏内直接命中 Kingfisher 内存缓存，不闪占位
         _resolved = State(initialValue: source.flatMap(PreviewURLMemo.shared.immediate(for:)))
@@ -188,7 +202,7 @@ struct LinkPreviewImage: View {
     var body: some View {
         Rectangle()
             .fill(.fill.quaternary)
-            .aspectRatio(Design.Metrics.gridImageAspect, contentMode: .fit)
+            .aspectRatio(aspect, contentMode: .fit)
             .overlay {
                 if let resolved {
                     KFImage(source: resolved)
@@ -230,7 +244,7 @@ struct LinkPreviewImage: View {
     }
 
     private var logo: some View {
-        SiteLogoView(host: host, size: Design.Metrics.gridPlaceholderLogoSize)
+        SiteLogoView(host: host, size: logoSize)
     }
 
     /// 按卡片最大宽度缩图（Kingfisher 以最长边计、乘屏幕倍率）：原图动辄一两 MB，缩完解码快、缓存小

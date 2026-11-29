@@ -7,7 +7,7 @@ import SwiftUI
 // 2026-11-14 原生化：用户指定保留卡片式与吸顶日期分节，故不换系统 List（其选中底色会画在
 // 卡片背后、吸顶分节也不可控），继续 ScrollView + LazyVStack，但去掉网页信号：
 // 悬停不变色、卡片与字号收到系统尺度（标题 13pt）、脚行不用等宽字、搜索框无描边灰底。
-// 右缘让出滚动条宽度（DESIGN.md「滚动条永远留位」）。
+// 右缘让出滚动条宽度（requirements §5.5 D3「滚动条永远留位」）。
 // 键盘 ↑↓ 仍走场景层 NSEvent monitor；这里只负责把选中项滚进可视区。
 
 struct WikiListView: View {
@@ -15,7 +15,6 @@ struct WikiListView: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.designDensity) private var density
-    @FocusState.Binding var searchFocused: Bool
 
     @State private var pendingDelete: WikiItem?
     @State private var showFailures = false
@@ -26,12 +25,16 @@ struct WikiListView: View {
     @State private var crossedBands: Set<WikiQuery.TimeBand> = []
     /// 滚动区顶部内缩（工具栏 + 分节栏）：分节标题越过它即视为进入栏下
     @State private var scrollTopInset: CGFloat = 0
+    @Environment(\.controlActiveState) private var activeState
 
     var body: some View {
         // 标题第二行（当前所在时间分节）：每次 body 只算一次，与行内分节标题的越线判断同源
-        let bandTitle = currentBandTitle
+        // 方向 3（2026-11-26）：分节名改成列表里的大字锚点，工具栏第二行改为条数
+        let bandTitle = "\(library.filtered.count.formatted()) 条"
         list
-            .background(Design.Palette.panel)
+            .background(Design.Palette.surfaceList)
+            // 工具栏底：与详情栏同一条（ToolbarBand，铺本栏底色），挂在整栏上——列表 / 空态 / 骨架都有
+            .modifier(ToolbarBandBar(fill: Design.Palette.surfaceList))
             // 列分隔线交给 NavigationSplitView 系统分隔条，不再自画竖发丝线
             .onAppear { installDeleteMonitor() }
             .onDisappear { removeDeleteMonitor() }
@@ -121,33 +124,26 @@ struct WikiListView: View {
     // 时间分节的呈现（2026-11-23 用户裁决）：「当前所在分节」名放在中栏标题的第二行（ScopeTitleLabel），
     // 不再占工具栏下方的一条 safeAreaBar——原先标题 / 分节栏 / 卡片三者左缘各不相同（7.5 / 16.5 / 20.5pt）。
     // 第一组的名字由标题承载、不画行内标题；后续各组的行内标题滚到工具栏下时，标题第二行换成该组名。
-    // 工具栏的常亮底改由 SteadyToolbarBackdrop 负责（原先那条 safeAreaBar 顺带提供了它）。
+    // 工具栏底由 ToolbarBandBar 负责（与详情栏同一条，2026-11-26，见 SidebarMaterialBackdrop.swift）。
 
     private func rows(_ items: [WikiItem]) -> some View {
         // 多组才分节（今天/昨天/过去 7 天/过去 30 天/按月/按年）；单组保持平铺
         let groups = WikiQuery.timeBands(items)
-        let grouped = groups.count > 1
-        // 顶 / 底留白：扣掉卡片行自带的半行距，首张卡到工具栏、末张卡到窗口底正好是 listEdgePadding
-        let edgeSpacer = max(0, Design.Metrics.listEdgePadding - density.listRowSpacing / 2)
+        // 顶 / 底留白：分节大字自带上边距，顶上只留一点；底部留整档
+        let topSpacer = Design.Spacing.xs
+        let edgeSpacer = Design.Metrics.listEdgePadding
         // 系统 List（NSTableView）承载：滚出屏幕的行回收复用，滚动时不再逐卡重建
         // 按钮/手势/文字/追踪区（2026-11-15 正式版实测，追踪区重算是滚动卡顿第一项）。
         // 不绑 List 的 selection：选中仍由 library.selectedID 管、卡片自绘选中态，
         // List 因此不画系统选中底；↑↓ 本就由场景层监听处理。
         return ScrollViewReader { proxy in
             List {
-                ListEdgeSpacer(height: edgeSpacer)
-                if grouped {
-                    ForEach(Array(groups.enumerated()), id: \.element.band) { index, group in
-                        if index > 0 {
-                            bandHeader(group.band, count: group.items.count)
-                                .plainListRow(EdgeInsets())
-                        }
-                        ForEach(group.items) { item in
-                            cardRow(item)
-                        }
-                    }
-                } else {
-                    ForEach(items) { item in
+                ListEdgeSpacer(height: topSpacer)
+                // 方向 3：每组都有分节大字（单组也出，读得出「这是今天」）
+                ForEach(groups, id: \.band) { group in
+                    bandHeader(group.band, count: group.items.count)
+                        .plainListRow(EdgeInsets())
+                    ForEach(group.items) { item in
                         cardRow(item)
                     }
                 }
@@ -155,7 +151,6 @@ struct WikiListView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .modifier(SteadyToolbarBackdrop())
             // 关掉 SwiftUI 给「获得焦点的 List」画的焦点效果（键盘焦点进列表时的整表描边）。
             // 注意：右键卡片时那圈蓝框不是它画的，是表的「右键菜单目标行」高亮，见 MiddleListTableTuner。
             .focusEffectDisabled()
@@ -187,7 +182,7 @@ struct WikiListView: View {
     private func bandHeader(_ band: WikiQuery.TimeBand, count: Int) -> some View {
         let threshold = scrollTopInset
         // 左缘与卡片边缘齐（不是卡片内文字）：标题块、行内分节标题、卡片三者同一条左缘
-        return ListSectionHeader(name: band.title, count: count, leadingInset: Design.Metrics.listCardLeading)
+        return ListBandHeader(name: band.title, count: count)
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.frame(in: .scrollView).minY <= threshold + 1
             } action: { crossed in
@@ -199,29 +194,23 @@ struct WikiListView: View {
             }
     }
 
-    /// 标题第二行＝当前所在的时间分节：多组时是最后一个已滚到工具栏下的组（都没越线＝第一组），
-    /// 单组就是那一组；没有条目为 nil
-    private var currentBandTitle: String? {
-        let groups = WikiQuery.timeBands(library.filtered)
-        guard let first = groups.first else { return nil }
-        var current = first
-        if groups.count > 1, let crossed = groups.dropFirst().last(where: { crossedBands.contains($0.band) }) {
-            current = crossed
-        }
-        return current.band.title
-    }
-
-    /// 卡片行：左右内边距在行内缩（右缘让出滚动条），卡间距拆成上下各半
-    /// 卡片行：左右内边距在行内缩（数值与推导见 Design.Metrics.listCard*），卡间距拆成上下各半
+    /// 索引行（方向 3）：行与行紧挨、系统分隔线隔开；选中整行铺琥珀（失焦退系统未强调灰），铺满栏宽
     private func cardRow(_ item: WikiItem) -> some View {
-        let half = density.listRowSpacing / 2
+        let selected = library.selectedID == item.id
         return elementRow(item)
-            .plainListRow(EdgeInsets(
-                top: half,
+            .listRowInsets(EdgeInsets(
+                top: 0,
                 leading: Design.Metrics.listCardLeading,
-                bottom: half,
+                bottom: 0,
                 trailing: Design.Metrics.listCardTrailing
             ))
+            .listRowSeparator(.visible)
+            .listRowSeparatorTint(Design.Palette.hairline)
+            .listRowBackground(
+                selected
+                    ? (activeState != .inactive ? Design.Palette.selection : Design.Palette.selectionInactive)
+                    : Color.clear
+            )
             .id(item.id)
     }
 
@@ -246,26 +235,30 @@ struct WikiListView: View {
     }
 }
 
-// MARK: - 列表分节标题（行内、随内容滚动；不自画底色；网格共用）
+// MARK: - 中栏分节大字（方向 3，2026-11-26：「今天」「昨天」做成目录章节号式的锚点）
 
-struct ListSectionHeader: View {
+struct ListBandHeader: View {
     let name: String
     let count: Int
-    /// 文字左缘的额外内缩（叠加在容器自己的内缩之上）：列表取卡片边缘宽度，网格保持卡片内容宽度
-    var leadingInset: CGFloat = Design.Spacing.md + Design.Spacing.xs
 
     var body: some View {
-        Text(name)
-            .font(Design.Font.listSectionHeader)
-            .foregroundStyle(Design.Palette.ink)
-            // 右缘让出滚动条（DESIGN.md「滚动条永远留位」）
-            .padding(.leading, leadingInset)
-            .padding(.trailing, Design.Metrics.scrollerGutter)
-            .padding(.top, Design.Metrics.listSectionHeaderTopPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(name)，\(count) 条")
-            .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.sm) {
+            Text(name)
+                .font(Design.Font.bandHeader)
+                .tracking(-0.4)
+                .foregroundStyle(Design.Palette.ink)
+            Text("\(count) 条")
+                .font(Design.Font.cardMeta)
+                .foregroundStyle(Design.Palette.inkTertiary)
+        }
+        .padding(.leading, Design.Metrics.listCardLeading)
+        .padding(.trailing, Design.Metrics.scrollerGutter)
+        .padding(.top, Design.Spacing.lg)
+        .padding(.bottom, Design.Spacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name)，\(count) 条")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -388,21 +381,6 @@ private struct ListEdgeSpacer: View {
     }
 }
 
-// MARK: - 工具栏常亮底（macOS 26+：顶边滚动边缘效果取 hard）
-
-/// 分节栏（safeAreaBar）拿掉后，顶边的滚动边缘效果退回默认的 soft——工具栏只有在内容滚到它下面时才有底，
-/// 静止时看着像没有背景（2026-11-23 用户：「toolbar 的背景没了」）。hard = 不论有没有内容滚到下面都常亮，
-/// 与原先 safeAreaBar 在场时的效果一致；更早系统的工具栏本来就有底，不用管。
-private struct SteadyToolbarBackdrop: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.scrollEdgeEffectStyle(.hard, for: .top)
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - 分节栏（macOS 26+ safeAreaBar：系统滚动边缘效果延伸到栏下，与工具栏一体；网格在用——
 
 // 列表的分节名已并入中栏标题第二行，2026-11-23）
@@ -457,13 +435,9 @@ extension WikiListView {
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            Button {
+            Design.GlassButton(LocalizedStringKey(kind.action), prominent: true) {
                 performEmptyAction(kind)
-            } label: {
-                Text(kind.action)
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(Design.PrimaryButtonStyle())
             .accessibilityIdentifier("wiki-list-empty-action")
         }
         .frame(maxWidth: Design.Metrics.emptyMaxWidth)
@@ -489,6 +463,9 @@ extension WikiListView {
             return .directory(path)
         case let .tag(tag):
             return .tag(tag)
+        case .source:
+            // 来源目录不走这张列表（场景层换成来源浏览器），到不了这里
+            return .library
         }
     }
 
@@ -554,11 +531,9 @@ extension WikiListView {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: Design.Spacing.sm) {
-                Button("重试") { library.refresh() }
-                    .buttonStyle(Design.PrimaryButtonStyle())
+                Design.GlassButton("重试", prominent: true) { library.refresh() }
                     .accessibilityIdentifier("wiki-list-error-retry")
-                Button("打开资料库目录") { NSWorkspace.shared.open(library.root) }
-                    .buttonStyle(Design.QuietButtonStyle())
+                Design.GlassButton("打开资料库目录") { NSWorkspace.shared.open(library.root) }
             }
         }
         .frame(maxWidth: Design.Metrics.emptyMaxWidth)
@@ -589,7 +564,7 @@ extension WikiListView {
     }
 
     private func isDeleteShortcut(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command), !searchFocused, !isTextEditing else { return false }
+        guard event.modifierFlags.contains(.command), !isTextEditing else { return false }
         return event.charactersIgnoringModifiers == "\u{7F}"
     }
 
@@ -696,35 +671,19 @@ private struct SkeletonRow: View {
     @State private var lit = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Design.Spacing.sm) {
-            HStack(spacing: Design.Spacing.sm) {
-                SkeletonBar(width: Design.Metrics.monogramWidth, height: Design.Metrics.monogramWidth)
+        // 与真索引行同形（方向 3）：时间列 / 标题·摘要·目录 / 缩略图
+        HStack(alignment: .top, spacing: Design.Spacing.md) {
+            SkeletonBar(width: Design.Metrics.indexTimeWidth - Design.Spacing.sm, height: Design.Metrics.skeletonMetaHeight)
+            VStack(alignment: .leading, spacing: Design.Spacing.xs + 2) {
                 SkeletonBar(width: nil, height: Design.Metrics.skeletonTitleHeight)
                     .frame(maxWidth: Design.Metrics.skeletonTitleMaxWidth)
-                Spacer(minLength: 0)
-                SkeletonBar(width: Design.Metrics.starHitSize, height: Design.Metrics.ledSize)
-            }
-            SkeletonBar(width: nil, height: Design.Metrics.skeletonSummaryHeight)
-            SkeletonBar(width: nil, height: Design.Metrics.skeletonMetaHeight)
-                .frame(maxWidth: Design.Metrics.skeletonMetaMaxWidth)
-            Spacer(minLength: 0)
-            HStack {
+                SkeletonBar(width: nil, height: Design.Metrics.skeletonSummaryHeight)
                 SkeletonBar(width: Design.Metrics.skeletonMetaMaxWidth / 2, height: Design.Metrics.skeletonMetaHeight)
-                Spacer(minLength: 0)
-                SkeletonBar(width: Design.Metrics.skeletonDateWidth, height: Design.Metrics.skeletonMetaHeight)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SkeletonBar(width: Design.Metrics.indexThumbWidth, height: Design.Metrics.indexThumbHeight)
         }
-        .padding(Design.Spacing.md)
-        .frame(minHeight: density.cardMinHeight, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Design.Radius.card, style: .continuous)
-                .fill(Design.Palette.raised)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Design.Radius.card, style: .continuous)
-                        .stroke(Design.Palette.hairline, lineWidth: Design.Metrics.hairlineWidth)
-                )
-        )
+        .padding(.vertical, Design.Metrics.indexRowPaddingV)
         .opacity(reduceMotion ? Design.Metrics.skeletonStaticOpacity : (lit ? Design.Metrics.skeletonLitOpacity : Design.Metrics.skeletonDimOpacity))
         .onAppear {
             guard !reduceMotion else { return }
@@ -738,19 +697,23 @@ private struct SkeletonBar: View {
     let height: CGFloat
 
     var body: some View {
+        // 骨架条压在半透明白的骨架卡上：用三级字的淡影，不用 raised（那比卡面还暗）
         RoundedRectangle(cornerRadius: Design.Radius.sm, style: .continuous)
-            .fill(Design.Palette.raised)
+            .fill(Design.Palette.inkTertiary.opacity(Design.Metrics.skeletonBarOpacity))
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
     }
 }
 
-// MARK: - 藏品卡片（标题行 + 摘要 + 元信息脚行；悬停不变色，只有选中改底）
+// MARK: - 索引行（方向 3「索引与规格」，2026-11-26 用户三方向里选定）
+
+// 左：时间列（今天 / 昨天是钟点，更早是星期 / 月日）；中：标题（已加星带小星）· 一行摘要 · 目录；右：封面缩略图。
+// 取代卡片（requirements §5.0 P4 随之改写）。选中底由列表行背景铺（满栏宽），行内不画底；悬停不变色。
 
 private struct WikiElementRow: View, Equatable {
-    @Environment(\.designDensity) private var density
     @Environment(\.linkOpener) private var linkOpener
-    @Environment(\.controlActiveState) private var activeState
+    @Environment(WikiLibrary.self) private var library
+    @Environment(WikiCaptureService.self) private var captureService
 
     let item: WikiItem
     let isSelected: Bool
@@ -764,12 +727,12 @@ private struct WikiElementRow: View, Equatable {
         lhs.item == rhs.item && lhs.isSelected == rhs.isSelected
     }
 
-    private var selected: Bool {
-        isSelected
+    private var pageURL: URL? {
+        item.url.flatMap(URL.init(string:))
     }
 
     private var host: String? {
-        item.url.flatMap { URL(string: $0)?.host }
+        pageURL?.host
     }
 
     private var summary: String {
@@ -777,54 +740,47 @@ private struct WikiElementRow: View, Equatable {
         return description.isEmpty ? (item.site ?? host ?? "") : description
     }
 
-    private struct DirectoryBadge {
-        let icon: String
-        let text: String
-        let isInbox: Bool
+    private var previewSource: PreviewSource? {
+        PreviewSource.forItem(image: item.image.map { library.root.appending(path: $0) }, cover: item.cover, page: pageURL)
     }
 
-    private var dirDisplay: DirectoryBadge {
+    private var directory: (text: String, isInbox: Bool) {
         let dir = (item.path as NSString).deletingLastPathComponent
         if dir == "_inbox" {
-            return DirectoryBadge(icon: "tray.and.arrow.down", text: "待整理", isInbox: true)
+            return ("待整理", true)
         }
-        if dir.isEmpty {
-            return DirectoryBadge(icon: "tray.full", text: "根目录", isInbox: false)
-        }
-        return DirectoryBadge(icon: "folder", text: dir, isInbox: false)
+        return (dir.isEmpty ? "根目录" : dir.replacingOccurrences(of: "/", with: " / "), false)
     }
 
-    private var metaColor: SwiftUI.Color {
-        selected ? Design.Palette.inkSecondary : Design.Palette.inkTertiary
-    }
-
-    private var cardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Design.Radius.card, style: .continuous)
+    private var thumbShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Design.Radius.sm, style: .continuous)
     }
 
     var body: some View {
-        // 星标浮在右上角（点击不冒泡到选卡）；卡内顶行给 [LED+星标] 让位
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: Design.Metrics.cardInnerSpacing) {
-                // 上：favicon + 标题 …… 状态 LED +（让位给）星标
-                HStack(spacing: Design.Spacing.sm) {
-                    SiteLogoView(host: host, size: Design.Metrics.monogramWidth)
+        HStack(alignment: .top, spacing: Design.Spacing.md) {
+            Text(WikiQuery.cardDateLabel(item.created))
+                .font(Design.Font.cardMeta)
+                .foregroundStyle(isSelected ? Design.Palette.accent : Design.Palette.inkTertiary)
+                .lineLimit(1)
+                // 先按字的真实宽度排、绝不截断，再撑到统一的最小列宽（各行标题对齐）
+                .fixedSize()
+                .frame(minWidth: Design.Metrics.indexTimeWidth, alignment: .leading)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: Design.Spacing.xs) {
                     Text(item.title)
                         .font(Design.Font.cardTitle)
                         .foregroundStyle(Design.Palette.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .layoutPriority(1)
-                    Spacer(minLength: Design.Spacing.sm)
-                    if let status = item.status {
-                        Circle()
-                            .fill(statusColor(status))
-                            .frame(width: Design.Metrics.ledSize, height: Design.Metrics.ledSize)
-                            .accessibilityLabel("状态：\(status.title)")
+                    if item.starred {
+                        Image(systemName: "star.fill")
+                            .font(Design.Font.star)
+                            .foregroundStyle(Design.Palette.star)
+                            .accessibilityLabel("已星标")
                     }
-                    Color.clear.frame(width: Design.Metrics.starHitSize, height: Design.Metrics.starHitSize)
                 }
-                // 中：摘要（弹性占位，把脚行压向卡底）
                 if !summary.isEmpty {
                     Text(summary)
                         .font(Design.Font.cardSummary)
@@ -832,128 +788,63 @@ private struct WikiElementRow: View, Equatable {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                Spacer(minLength: 0)
-                // 下：目录 · 标签 | 日期
-                footer
-            }
-            .padding(.horizontal, Design.Spacing.md)
-            .padding(.vertical, Design.Metrics.cardVerticalPadding)
-            .frame(minHeight: density.cardMinHeight, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(cardShape)
-            // 单击选中、双击打开合成一个手势：按系统点击计数分派。两个 onTapGesture 叠用时
-            // 单击要等双击超时才触发（选中迟钝），且每张卡多挂一套手势与追踪区
-            .onTapGesture {
-                if NSApp.currentEvent?.clickCount == 2 {
-                    if let url = item.url.flatMap(URL.init(string:)) {
-                        onOpen(url)
-                    }
-                } else {
-                    onSelect()
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityValue(selected ? "已选中" : "")
-            .accessibilityAction { onSelect() }
-            .accessibilityIdentifier("wiki-row-\(item.id)")
-
-            starButton
-                .padding(.horizontal, Design.Spacing.xs)
-                .padding(.vertical, Design.Metrics.cardStarInset)
-        }
-        .background(cardShape.fill(cardFill))
-        .overlay(cardShape.stroke(cardBorder, lineWidth: Design.Metrics.hairlineWidth))
-        .contextMenu {
-            if let url = item.url.flatMap(URL.init(string:)) {
-                Button("打开原链接") { onOpen(url) }
-                Button("拷贝链接") { linkOpener.copy(url.absoluteString) }
-            }
-            Button(item.starred ? "取消星标" : "星标") { onToggleStar() }
-            Divider()
-            Button("删除", role: .destructive) { onDelete() }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("wiki-row-container-\(item.id)")
-    }
-
-    private var footer: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.sm) {
-            HStack(spacing: Design.Spacing.xs) {
-                Image(systemName: dirDisplay.icon)
-                    .font(.system(size: Design.Metrics.rowIconSize))
-                    .foregroundStyle(dirDisplay.isInbox ? Design.Palette.accent : metaColor)
-                Text(dirDisplay.text)
+                Text(directory.text)
                     .font(Design.Font.cardMeta)
-                    .foregroundStyle(dirDisplay.isInbox ? Design.Palette.accent : metaColor)
+                    .foregroundStyle(directory.isInbox ? Design.Palette.accent : Design.Palette.inkTertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            if !item.tags.isEmpty {
-                Text(tagsText)
-                    .font(Design.Font.cardMeta)
-                    .foregroundStyle(metaColor)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            LinkPreviewImage(
+                source: previewSource,
+                host: host,
+                aspect: Design.Metrics.indexThumbWidth / Design.Metrics.indexThumbHeight,
+                logoSize: Design.Metrics.sidebarIconWidth
+            )
+            .frame(width: Design.Metrics.indexThumbWidth, height: Design.Metrics.indexThumbHeight)
+            .clipShape(thumbShape)
+            .overlay(thumbShape.stroke(Design.Palette.hairline, lineWidth: Design.Metrics.hairlineWidth))
+        }
+        .padding(.vertical, Design.Metrics.indexRowPaddingV)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        // 单击选中、双击打开合成一个手势：按系统点击计数分派（两个 onTapGesture 叠用会让单击等双击超时）
+        .onTapGesture {
+            if NSApp.currentEvent?.clickCount == 2 {
+                if let pageURL {
+                    onOpen(pageURL)
+                }
+            } else {
+                onSelect()
             }
-            Spacer(minLength: Design.Spacing.sm)
-            Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
-                .font(Design.Font.cardMeta)
-                .foregroundStyle(metaColor)
-                .lineLimit(1)
         }
-    }
-
-    private var tagsText: String {
-        let shown = item.tags.prefix(Design.Metrics.rowTagLimit).map { "#\($0)" }
-        let rest = item.tags.count - shown.count
-        return rest > 0 ? shown.joined(separator: " ") + " +\(rest)" : shown.joined(separator: " ")
-    }
-
-    // MARK: 状态与卡片皮
-
-    private func statusColor(_ status: ItemStatus) -> SwiftUI.Color {
-        switch status {
-        case .wants: Design.Palette.statusWants
-        case .tried: Design.Palette.statusTried
-        case .using: Design.Palette.statusUsing
-        case .abandoned: Design.Palette.statusAbandoned
+        // 与工具栏「打开 · 更多」同一套动作（§5.0 P6）；星标的增删也在这里
+        .contextMenu {
+            if let pageURL {
+                Button("打开原链接") { onOpen(pageURL) }
+                Button("拷贝链接") { linkOpener.copy(pageURL.absoluteString) }
+            }
+            Button("编辑") {
+                onSelect()
+                // 先选中、下一拍再通知：详情要先切到这一条才接得住
+                let id = item.id
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: .curatorBeginEdit, object: id)
+                }
+            }
+            Button(item.starred ? "取消星标" : "星标") { onToggleStar() }
+            // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
+            RecollectAction.menuItem(for: item, capture: captureService)
+            Divider()
+            Button("移到废纸篓", role: .destructive) { onDelete() }
         }
-    }
-
-    /// 悬停不改底（原生列表没有 hover 高亮，这是最像网页的信号）；只有选中改底
-    private var cardFill: SwiftUI.Color {
-        if selected {
-            return isActive ? Design.Palette.selection : Design.Palette.selectionInactive
-        }
-        return Design.Palette.raised
-    }
-
-    private var cardBorder: SwiftUI.Color {
-        if selected {
-            return isActive ? Design.Palette.accent.opacity(0.5) : Design.Palette.hairlineStrong
-        }
-        return Design.Palette.hairline
-    }
-
-    /// 窗口失焦：选中退成系统未强调灰（原生行为）
-    private var isActive: Bool {
-        activeState != .inactive
-    }
-
-    private var starButton: some View {
-        Button(action: onToggleStar) {
-            Image(systemName: item.starred ? "star.fill" : "star")
-                .font(Design.Font.star)
-                .foregroundStyle(item.starred ? Design.Palette.star : Design.Palette.inkTertiary)
-                .frame(width: Design.Metrics.starHitSize, height: Design.Metrics.starHitSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        // 不挂 .help：每张卡的悬停提示都是一个鼠标追踪区，滚动时整批重算（2026-11-14 实测）
-        .accessibilityLabel(item.starred ? "取消星标" : "星标")
-        .accessibilityIdentifier("wiki-row-star-\(item.id)")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(isSelected ? "已选中" : "")
+        .accessibilityAction { onSelect() }
+        .accessibilityIdentifier("wiki-row-\(item.id)")
     }
 
     private var accessibilityLabel: String {
@@ -964,13 +855,13 @@ private struct WikiElementRow: View, Equatable {
         if let status = item.status {
             parts.append("状态 \(status.title)")
         }
-        parts.append(dirDisplay.text)
+        parts.append(directory.text)
         parts.append(item.created.formatted(.dateTime.year().month().day()))
         return parts.joined(separator: "，")
     }
 }
 
-// MARK: - 中栏左右内边距（右缘让出滚动条：DESIGN.md「滚动条永远留位」）
+// MARK: - 中栏左右内边距（右缘让出滚动条：requirements §5.5 D3「滚动条永远留位」）
 
 private extension View {
     /// 系统 List 行去掉一切系统装饰：无分隔线、无行底色，行内缩由调用方给

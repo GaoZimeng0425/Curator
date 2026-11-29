@@ -38,10 +38,17 @@ final class MarkdownHTMLTests: XCTestCase {
         XCTAssertTrue(document.contains("default-src 'none'"))
         XCTAssertFalse(document.contains("script-src"), "不放行任何脚本源")
         XCTAssertTrue(document.contains(#"<article id="curator-body"><p>正文</p></article>"#))
-        XCTAssertTrue(MarkdownHTML.theme.contains("--accent: rgba(184, 134, 11, 1)"), "浅色链接色 = 琥珀浅色档")
-        XCTAssertTrue(MarkdownHTML.theme.contains("--accent: rgba(224, 179, 79, 1)"), "深色链接色 = 琥珀深色档")
+        // 2026-11-28 用户裁决去掉写死的琥珀：正文里的强调色 = 系统强调色在浅 / 深外观下的快照
+        func rgba(_ hex: UInt32) -> String {
+            "rgba(\((hex >> 16) & 0xFF), \((hex >> 8) & 0xFF), \(hex & 0xFF), 1)"
+        }
+        let accent = Design.Palette.PairValues.accent
+        XCTAssertTrue(MarkdownHTML.theme.contains("--accent: \(rgba(accent.light))"), "浅色强调色 = 系统强调色（浅色）")
+        XCTAssertTrue(MarkdownHTML.theme.contains("--accent: \(rgba(accent.dark))"), "深色强调色 = 系统强调色（深色）")
         XCTAssertTrue(MarkdownHTML.theme.contains("@media (prefers-color-scheme: dark)"), "正文跟随系统明暗")
-        XCTAssertTrue(MarkdownHTML.theme.contains("font-size: 13px"), "正文字号对齐系统正文")
+        // 2026-11-26 升级契约（requirements §5.0 P3，用户拍板）：正文 13 → 15、行高 1.6 → 1.7
+        XCTAssertTrue(MarkdownHTML.theme.contains("font-size: 15px; line-height: 1.7"), "正文 15pt / 行高 1.7")
+        XCTAssertTrue(MarkdownHTML.theme.contains("margin-left: -14px"), "引用块竖线悬挂，引用文字与正文同一左边缘")
     }
 
     func testGitHubItemsResolveAgainstRawHEADOthersAgainstThemselves() {

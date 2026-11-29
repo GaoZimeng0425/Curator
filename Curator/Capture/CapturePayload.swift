@@ -40,6 +40,10 @@ struct CapturePayload {
     /// （相对根/不存在则创建=唯一建目录口子/拒绝绝对路径与 `..`）。
     /// 回环通道（ShareExtension/MCP）从不携带：nil = 落 `_inbox/`，既有路径零变化。
     var destDir: String?
+    /// C2 增补（261127-batch-import，2026-11-27 用户裁决「先只收元数据」）：
+    /// true = 落库后不派后台正文提取（批量收录口径；正文之后经「重新收集」按需补）。
+    /// 旧调用方不传即 false，既有路径零变化。
+    var skipBodyExtraction: Bool = false
 }
 
 /// C2 错误面：调用方保留输入自行呈现（FR7.3 同型），库里不落半成品。

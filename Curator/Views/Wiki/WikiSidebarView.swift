@@ -20,8 +20,9 @@ struct WikiSidebarView: View {
     @State private var showPendingConfirm = false
     @State private var directoriesExpanded = true
     @State private var tagsExpanded = false
-    /// 折叠的目录路径；默认全部展开（与旧侧栏一致），刷新时节点按 path 认领状态
-    @State private var collapsedDirectories: Set<String> = []
+    /// 展开的目录路径，换行分隔（2026-11-26 用户裁决，requirements §5.0 P5）：默认只显示一级目录，
+    /// 展开状态按目录记住、重启后保留；节点按 path 认领状态，目录改名 / 删掉后残留的路径无害
+    @AppStorage("sidebar.expandedDirectories") private var expandedDirectoriesRaw = ""
 
     var body: some View {
         List(selection: scopeSelection) {
@@ -47,6 +48,14 @@ struct WikiSidebarView: View {
                     scope: .inbox,
                     count: library.inboxCount
                 )
+                // 来源目录（2026-11-28 用户改主意）：B 站 / Dia 各一个目录，取代原来的「同步」一行——
+                // 进去是网格 + 详情，可多选收藏（SourceBrowserView）
+                ForEach(SourceSection.allCases, id: \.self) { section in
+                    SidebarRowLabel(title: section.title, symbol: section.symbol, tint: section.tint)
+                        .tag(WikiQuery.Scope.source(section))
+                        .accessibilityLabel(section.title)
+                        .accessibilityIdentifier("wiki-scope-source-\(section.rawValue)")
+                }
                 if !library.pendingProposals.isEmpty {
                     pendingRow(count: library.pendingProposals.count)
                 }
@@ -71,6 +80,12 @@ struct WikiSidebarView: View {
             .collapsible(false)
         }
         .listStyle(.sidebar)
+        // 方向 3（2026-11-26）：侧栏是三档分层面里最深的一档，不再透出系统侧栏玻璃
+        .scrollContentBackground(.hidden)
+        .background(Design.Palette.surfaceSidebar)
+        .onChange(of: library.scope, initial: true) { _, scope in
+            revealAncestors(of: scope)
+        }
         // 底=系统 sidebar 材质（NavigationSplitView 自带）：工具栏与滚动区同一种材质，随窗口焦点变灰
         .sheet(isPresented: $showPendingConfirm) {
             PendingConfirmSheet()
@@ -99,11 +114,13 @@ struct WikiSidebarView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .selectionDisabled()
         } else {
+            let expanded = expandedDirectories
             ForEach(visibleDirectories, id: \.node.path) { entry in
                 DirectoryRow(
                     node: entry.node,
                     depth: entry.depth,
-                    isExpanded: !collapsedDirectories.contains(entry.node.path),
+                    tint: entry.tint,
+                    isExpanded: expanded.contains(entry.node.path),
                     toggle: { toggleDirectory(entry.node.path) }
                 )
                 .tag(WikiQuery.Scope.directory(entry.node.path))
@@ -195,28 +212,53 @@ struct WikiSidebarView: View {
     private struct DirectoryEntry {
         let node: WikiTree.Node
         let depth: Int
+        /// 所属一级目录的标识色（子孙继承并压淡）
+        let tint: Color
     }
 
-    /// 前序遍历把树压平成可见行；折叠节点的子孙不出现。
+    private var expandedDirectories: Set<String> {
+        Set(expandedDirectoriesRaw.split(separator: "\n").map(String.init))
+    }
+
+    private func storeExpanded(_ paths: Set<String>) {
+        expandedDirectoriesRaw = paths.sorted().joined(separator: "\n")
+    }
+
+    /// 前序遍历把树压平成可见行；没展开的节点，子孙不出现。
+    /// 标识色按一级目录在树中的次序取：树的次序固定，颜色就稳定（目录增删会顺移）。
     private var visibleDirectories: [DirectoryEntry] {
         var result: [DirectoryEntry] = []
-        func walk(_ nodes: [WikiTree.Node], depth: Int) {
-            for node in nodes {
-                result.append(DirectoryEntry(node: node, depth: depth))
-                if !collapsedDirectories.contains(node.path) {
-                    walk(node.children, depth: depth + 1)
+        let expanded = expandedDirectories
+        func walk(_ node: WikiTree.Node, depth: Int, rootTint: Color) {
+            let tint = depth == 0 ? rootTint : rootTint.opacity(Design.Metrics.directoryChildTintOpacity)
+            result.append(DirectoryEntry(node: node, depth: depth, tint: tint))
+            if expanded.contains(node.path) {
+                for child in node.children {
+                    walk(child, depth: depth + 1, rootTint: rootTint)
                 }
             }
         }
-        walk(library.tree, depth: 0)
+        for (index, node) in library.tree.enumerated() {
+            walk(node, depth: 0, rootTint: Design.Palette.directoryTint(index))
+        }
         return result
     }
 
     private func toggleDirectory(_ path: String) {
-        if collapsedDirectories.contains(path) {
-            collapsedDirectories = collapsedDirectories.subtracting([path])
-        } else {
-            collapsedDirectories = collapsedDirectories.union([path])
+        let expanded = expandedDirectories
+        storeExpanded(expanded.contains(path) ? expanded.subtracting([path]) : expanded.union([path]))
+    }
+
+    /// 选中的目录藏在没展开的上级里时（面包屑点进去、启动时恢复的范围），把各级上级展开，选中行才看得见
+    private func revealAncestors(of scope: WikiQuery.Scope) {
+        guard case let .directory(path) = scope else { return }
+        let components = path.split(separator: "/").map(String.init)
+        guard components.count > 1 else { return }
+        let ancestors = (1 ..< components.count).map { components[..<$0].joined(separator: "/") }
+        let expanded = expandedDirectories
+        let merged = expanded.union(ancestors)
+        if merged != expanded {
+            storeExpanded(merged)
         }
     }
 
@@ -231,13 +273,12 @@ struct WikiSidebarView: View {
     }
 }
 
-// MARK: - 目录行（缩进表层级；折叠箭头只在悬停时于右侧浮现）
+// MARK: - 目录行（缩进表层级；折叠箭头只在悬停时于右侧浮现——骨架在 SidebarTreeRow，这里只给内容与无障碍）
 
 private struct DirectoryRow: View {
-    @State private var hovering = false
-
     let node: WikiTree.Node
     let depth: Int
+    let tint: Color
     let isExpanded: Bool
     let toggle: () -> Void
 
@@ -246,23 +287,17 @@ private struct DirectoryRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            SidebarRowLabel(title: node.name, symbol: "folder")
-                .padding(.leading, CGFloat(depth) * Design.Metrics.treeIndentStep)
-            Spacer(minLength: Design.Spacing.xs)
-            if hasChildren {
-                // 位置常驻、可见性随悬停：箭头出现时行内容不跳动
-                Button(action: toggle) {
-                    SidebarChevron(isExpanded: isExpanded)
-                }
-                .buttonStyle(.borderless)
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
-                .accessibilityLabel(isExpanded ? "折叠 \(node.name)" : "展开 \(node.name)")
-            }
+        SidebarTreeRow(
+            depth: depth,
+            count: node.count,
+            name: node.name,
+            isExpanded: isExpanded,
+            hasChildren: hasChildren,
+            toggle: toggle
+        ) {
+            // 方向 3：目录用一道标识色竖条，不用描边文件夹图标（颜色读得更清楚、更安静）
+            SidebarRowLabel(title: node.name, symbol: "folder", tint: tint, bar: true)
         }
-        .badge(node.count)
-        .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(node.name)，\(node.count) 条")
         .accessibilityValue(hasChildren ? (isExpanded ? "已展开" : "已折叠") : "")
@@ -271,18 +306,29 @@ private struct DirectoryRow: View {
     }
 }
 
-// MARK: - 侧栏行内容（图标尺寸 / 图文间距由令牌决定；入口行各自上色，其余随系统强调色；设置窗口侧栏共用）
+// MARK: - 侧栏行内容（图标尺寸 / 图文间距由令牌决定；入口行与目录行各自上色，其余随系统强调色；设置窗口侧栏共用）
 
 struct SidebarRowLabel: View {
     let title: String
     let symbol: String
     var tint: Color?
+    /// 目录行：图标位换成标识色竖条（方向 3，2026-11-26）
+    var bar = false
 
     var body: some View {
         HStack(spacing: Design.Metrics.sidebarIconGap) {
-            icon
-                .font(.system(size: Design.Metrics.sidebarIconSize, weight: .medium))
-                .frame(width: Design.Metrics.sidebarIconWidth)
+            Group {
+                if bar {
+                    RoundedRectangle(cornerRadius: Design.Metrics.sidebarTintBarWidth / 2, style: .continuous)
+                        .fill(tint ?? Design.Palette.inkTertiary)
+                        .frame(width: Design.Metrics.sidebarTintBarWidth, height: Design.Metrics.sidebarTintBarHeight)
+                        .accessibilityHidden(true)
+                } else {
+                    icon
+                        .font(.system(size: Design.Metrics.sidebarIconSize, weight: .medium))
+                }
+            }
+            .frame(width: Design.Metrics.sidebarIconWidth)
             Text(title)
                 .lineLimit(1)
         }
@@ -298,49 +344,21 @@ struct SidebarRowLabel: View {
     }
 }
 
-// MARK: - 分组标题（系统分组标题字号、次级灰加粗；悬停时右侧浮现折叠箭头，整行可点）
+// MARK: - 来源目录入口的图标与颜色
 
-private struct SidebarSectionHeader: View {
-    @State private var hovering = false
-
-    let title: String
-    @Binding var isExpanded: Bool
-
-    var body: some View {
-        Button {
-            isExpanded.toggle()
-        } label: {
-            HStack(spacing: 0) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: Design.Spacing.xs)
-                SidebarChevron(isExpanded: isExpanded)
-                    .opacity(hovering ? 1 : 0)
-            }
-            // 右缘让出滚动条宽度（DESIGN.md「滚动条永远留位」）：叠加式滚动条浮现时不压住箭头
-            .padding(.trailing, Design.Metrics.scrollerGutter)
-            .padding(.bottom, Design.Metrics.sidebarHeaderBottomGap)
-            .contentShape(Rectangle())
+private extension SourceSection {
+    /// 图标：B 站是电视、Dia 是浏览器——SF Symbol 里没有两家的品牌标记，取语义最近的
+    nonisolated var symbol: String {
+        switch self {
+        case .bilibili: "tv"
+        case .dia: "globe"
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(title)
-        .accessibilityValue(isExpanded ? "已展开" : "已折叠")
-        .accessibilityIdentifier("wiki-section-\(title)")
     }
-}
 
-// MARK: - 折叠箭头（分组标题与目录行共用同一尺寸，比正文小一档）
-
-private struct SidebarChevron: View {
-    let isExpanded: Bool
-
-    var body: some View {
-        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-            .font(.system(size: Design.Metrics.chevronSize, weight: .semibold))
-            .foregroundStyle(.tertiary)
-            .frame(width: Design.Metrics.chevronHitSize, height: Design.Metrics.chevronHitSize)
-            .contentShape(Rectangle())
+    nonisolated var tint: Color {
+        switch self {
+        case .bilibili: Design.Palette.scopeBilibili
+        case .dia: Design.Palette.scopeDia
+        }
     }
 }

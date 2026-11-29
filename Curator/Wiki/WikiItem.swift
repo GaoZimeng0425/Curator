@@ -26,6 +26,8 @@ nonisolated enum WikiSource: String, Codable, CaseIterable {
     case `extension`
     case share
     case migration
+    /// 同步（2026-11-27）：从 Dia / B 站成批收进「待整理」
+    case sync
 
     var title: String {
         switch self {
@@ -33,6 +35,7 @@ nonisolated enum WikiSource: String, Codable, CaseIterable {
         case .extension: "浏览器扩展"
         case .share: "分享菜单"
         case .migration: "迁移"
+        case .sync: "同步"
         }
     }
 }

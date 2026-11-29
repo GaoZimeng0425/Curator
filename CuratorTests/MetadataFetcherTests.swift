@@ -269,6 +269,32 @@ private final class StubURLProtocol: URLProtocol {
             "重定向跟随算同一 HTML 请求链，不产生第三条独立抓取"
         )
     }
+
+    /// Product Hunt 产品页：正文落「## Product Hunt 介绍」区块（库里 PH 条目的存量格式）；
+    /// 首页是榜单不是条目，照常抓元数据、不落区块。
+    func testProductHuntProductPageCarriesIntroBlockButHomePageDoesNot() async throws {
+        let intro = "Linear is a purpose-built tool for planning and building products"
+        let htmlBody = Data(#"""
+        <html><head>
+        <meta property="og:title" content="Linear — Plan and build products">
+        <meta property="og:description" content="\#(intro)">
+        </head></html>
+        """#.utf8)
+        let iconBody = Self.faviconBytes
+        StubURLProtocol.stub { request in
+            let isPage = request.url?.path == "/products/linear" || request.url?.path == "/"
+            return (self.httpResponse(url: request.url!, status: 200, body: isPage ? htmlBody : iconBody), isPage ? htmlBody : iconBody)
+        }
+
+        let product = try await makeFetcher().fetch(XCTUnwrap(URL(string: "https://www.producthunt.com/products/linear")))
+        let home = try await makeFetcher().fetch(XCTUnwrap(URL(string: "https://www.producthunt.com/")))
+
+        XCTAssertEqual(product.title, "Linear — Plan and build products")
+        XCTAssertEqual(product.description, intro)
+        XCTAssertEqual(product.body, "## Product Hunt 介绍\n\n\(intro)")
+        XCTAssertEqual(home.title, "Linear — Plan and build products", "首页照常抓元数据")
+        XCTAssertNil(home.body, "首页不是产品条目：不落介绍区块")
+    }
 }
 
 // MARK: - GitHub API 分支（2026-11-04 需求：名字/描述/README 正文三件带全）
@@ -278,9 +304,23 @@ private final class StubURLProtocol: URLProtocol {
     private static let faviconBytes = Data([0x89, 0x50, 0x4E, 0x47])
     private static let readme = "# Swift Argument Parser\n\nUsage: declare a type..."
 
+    /// 正文新格式（库里 GitHub 条目的存量形状）的稳定前缀：`## README` 区块头 + 简介引文 + 仓库名行。
+    /// 这份夹具没有星数 / 协议 / 语言，所以仓库名行后面不带「 · …」。
+    private static let readmeBlockPrefix = "## README\n\n> GitHub 简介:Straightforward, type-safe argument parsing for Swift\n> apple/swift-argument-parser"
+
     override func setUp() {
         super.setUp()
         StubURLProtocol.reset()
+    }
+
+    /// 断言一份正文是「## README」区块：稳定前缀在前，README 原文在其下。
+    /// 不断言整串相等：取数日期等细节变了不该让用例红。
+    private func assertReadmeBlock(_ body: String?, file: StaticString = #filePath, line: UInt = #line) {
+        guard let body else {
+            return XCTFail("正文缺席，应当是「## README」区块", file: file, line: line)
+        }
+        XCTAssertTrue(body.hasPrefix(Self.readmeBlockPrefix), "区块头 + 简介引文 + 仓库名行在前", file: file, line: line)
+        XCTAssertTrue(body.contains(Self.readme), "README 原文在其下", file: file, line: line)
     }
 
     private func makeFetcher() -> MetadataFetcher {
@@ -336,7 +376,7 @@ private final class StubURLProtocol: URLProtocol {
         XCTAssertEqual(metadata.title, "apple/swift-argument-parser")
         XCTAssertEqual(metadata.siteName, "GitHub")
         XCTAssertEqual(metadata.description, "Straightforward, type-safe argument parsing for Swift")
-        XCTAssertEqual(metadata.body, Self.readme)
+        assertReadmeBlock(metadata.body)
         XCTAssertEqual(metadata.faviconData, Self.faviconBytes)
         XCTAssertEqual(
             StubURLProtocol.seenRequests.map(\.path),
@@ -364,7 +404,9 @@ private final class StubURLProtocol: URLProtocol {
         let metadata = try await makeFetcher().fetch(Self.repoPageURL)
 
         XCTAssertEqual(metadata.title, "apple/swift-argument-parser")
-        XCTAssertNil(metadata.body, "README 失败只缺席正文，不拖垮名字/描述")
+        XCTAssertEqual(metadata.description, "Straightforward, type-safe argument parsing for Swift")
+        // README 失败：正文只剩区块头（引文两行），不带 README 原文；名字 / 描述照常
+        XCTAssertEqual(metadata.body, Self.readmeBlockPrefix, "README 失败只缺席 README 原文，不拖垮名字/描述")
     }
 
     /// API 不可用（404/限流）→ 回落通用 HTML 路径：og:title/og:description 照旧。
@@ -454,7 +496,7 @@ private final class StubURLProtocol: URLProtocol {
         XCTAssertFalse(degraded)
         XCTAssertEqual(item.title, "apple/swift-argument-parser")
         XCTAssertEqual(item.description, "Straightforward, type-safe argument parsing for Swift")
-        XCTAssertEqual(item.body, Self.readme)
+        assertReadmeBlock(item.body)
         XCTAssertEqual(item.site, "GitHub")
     }
 
@@ -479,5 +521,128 @@ private final class StubURLProtocol: URLProtocol {
         let inbox = root.appending(path: "_inbox")
         let written = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
         XCTAssertTrue(written.isEmpty, "库里不落任何文件")
+    }
+}
+
+// MARK: - GitHub / Product Hunt 正文格式（纯函数：与库里存量条目一致的正文形状）
+
+/// 下面三个常量放文件作用域：Repo 的属性默认值在非隔离上下文里求值，引用不到主线程隔离的 Self.xxx。
+private let githubIntro = "Straightforward, type-safe argument parsing for Swift"
+private let githubReadme = "# Swift Argument Parser\n\nUsage: declare a type..."
+/// 取数日期夹具：2026-01-01 正午（UTC）——任何时区读出来都是同一天，断言不受机器时区影响。
+private let githubFetchedOn = ISO8601DateFormatter().date(from: "2026-01-01T12:00:00Z")!
+
+@MainActor final class MetadataFetcherBodyFormatTests: XCTestCase {
+    /// 区块头 + 简介引文（取数时这三行固定，后面接仓库名行）
+    private static let readmeHeader = "## README\n\n> GitHub 简介:\(githubIntro)\n"
+
+    /// githubBody 的一份入参；默认字段带全
+    private struct Repo {
+        var description: String? = githubIntro
+        var stars: Int? = 512
+        var license: String? = "MIT"
+        var language: String? = "Swift"
+        var readme: String? = githubReadme
+    }
+
+    // MARK: GitHub
+
+    /// 字段带全：区块头 → 空行 → 简介引文 → 仓库名行（★ 星数(取数日期) · 协议 · 语言）→ 空行 → README 原文
+    func testGithubBodyCarriesEveryField() {
+        XCTAssertEqual(
+            body(),
+            Self.readmeHeader + "> apple/swift-argument-parser · ★ 512(2026-01-01) · MIT · Swift\n\n"
+                + "# Swift Argument Parser\n\nUsage: declare a type..."
+        )
+    }
+
+    /// 缺星数 / 协议 / 语言：仓库名行只列有的那几样，前后不留空的「 · 」；空白的协议 / 语言不算有值
+    func testGithubBodyOmitsMissingStarsLicenseAndLanguage() {
+        XCTAssertEqual(
+            body(Repo(stars: nil, license: nil, language: nil, readme: nil)),
+            Self.readmeHeader + "> apple/swift-argument-parser",
+            "三样都缺：仓库名行后面什么都不加"
+        )
+        XCTAssertEqual(
+            body(Repo(license: nil, language: nil, readme: nil)),
+            Self.readmeHeader + "> apple/swift-argument-parser · ★ 512(2026-01-01)",
+            "只剩星数：只列星数"
+        )
+        XCTAssertEqual(
+            body(Repo(stars: nil, readme: nil)),
+            Self.readmeHeader + "> apple/swift-argument-parser · MIT · Swift",
+            "缺星数：协议与语言照列"
+        )
+        XCTAssertEqual(
+            body(Repo(license: "  ", language: "", readme: nil)),
+            Self.readmeHeader + "> apple/swift-argument-parser · ★ 512(2026-01-01)",
+            "空白的协议 / 语言当没有"
+        )
+    }
+
+    /// 没有 README：只有区块头，后面不拖空行
+    func testGithubBodyWithoutReadmeIsJustTheHeader() {
+        XCTAssertEqual(
+            body(Repo(readme: nil)),
+            Self.readmeHeader + "> apple/swift-argument-parser · ★ 512(2026-01-01) · MIT · Swift"
+        )
+    }
+
+    /// 没有描述：简介写「（无）」；空串、空白同样算没有
+    func testGithubBodyWritesPlaceholderWhenDescriptionIsMissing() {
+        let expected = "## README\n\n> GitHub 简介:（无）\n> apple/swift-argument-parser · ★ 512(2026-01-01) · MIT · Swift\n\n"
+            + "# Swift Argument Parser\n\nUsage: declare a type..."
+        XCTAssertEqual(body(Repo(description: nil)), expected)
+        XCTAssertEqual(body(Repo(description: "")), expected, "空串算没有")
+        XCTAssertEqual(body(Repo(description: "   ")), expected, "空白算没有")
+    }
+
+    /// 取数日期写成 yyyy-MM-dd；星数走系统数字格式（千分位随系统语言，不写死）
+    func testGithubBodyFormatsFetchedDateAndStars() {
+        XCTAssertTrue(body().contains("★ 512(2026-01-01)"), "「★ 星数(取数日期)」，日期是 yyyy-MM-dd")
+        XCTAssertTrue(body(Repo(stars: 12345)).contains("★ 12345(2026-01-01)"), "星数写纯数字：与库里存量一致，也不随系统语言变")
+    }
+
+    // MARK: Product Hunt
+
+    /// 产品页 = /products/… 与 /posts/…（路径不分大小写、带不带 www 都认）；首页、其它路径、别的站不算
+    func testProductHuntPageDetection() {
+        XCTAssertTrue(isProductHuntPage("https://www.producthunt.com/products/linear"))
+        XCTAssertTrue(isProductHuntPage("https://www.producthunt.com/products/linear/reviews"))
+        XCTAssertTrue(isProductHuntPage("https://www.producthunt.com/posts/notion-launch"))
+        XCTAssertTrue(isProductHuntPage("https://producthunt.com/products/linear"), "不带 www 也认")
+        XCTAssertTrue(isProductHuntPage("https://www.producthunt.com/PRODUCTS/Linear"), "路径不分大小写")
+        XCTAssertFalse(isProductHuntPage("https://www.producthunt.com/"), "首页是榜单，不是条目")
+        XCTAssertFalse(isProductHuntPage("https://www.producthunt.com/launches"))
+        XCTAssertFalse(isProductHuntPage("https://example.com/products/x"), "别的站的同名路径不算")
+        XCTAssertFalse(isProductHuntPage("https://producthunt.com.evil.example/products/x"), "域名后缀碰瓷不算")
+        XCTAssertFalse(isProductHuntPage("/products/linear"), "没有 host 的相对地址不算")
+    }
+
+    /// 有描述出「## Product Hunt 介绍」区块；没有描述不出（不落一个空区块）
+    func testProductHuntBodyIsIntroBlockOrNil() {
+        let expected = "## Product Hunt 介绍\n\nLinear is a better way to build products"
+        XCTAssertEqual(MetadataFetcher.productHuntBody(description: "Linear is a better way to build products"), expected)
+        XCTAssertNil(MetadataFetcher.productHuntBody(description: nil))
+        XCTAssertNil(MetadataFetcher.productHuntBody(description: ""), "空串不出区块")
+        XCTAssertNil(MetadataFetcher.productHuntBody(description: "  "), "空白不出区块")
+    }
+
+    // MARK: 辅助
+
+    private func body(_ repo: Repo = Repo()) -> String {
+        MetadataFetcher.githubBody(
+            fullName: "apple/swift-argument-parser",
+            description: repo.description,
+            stars: repo.stars,
+            license: repo.license,
+            language: repo.language,
+            readme: repo.readme,
+            fetchedOn: githubFetchedOn
+        )
+    }
+
+    private func isProductHuntPage(_ raw: String) -> Bool {
+        URL(string: raw).map(MetadataFetcher.isProductHuntPage) ?? false
     }
 }

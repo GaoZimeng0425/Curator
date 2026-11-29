@@ -49,4 +49,28 @@ import XCTest
         let payload = CapturePayload(source: .name, value: "我的自托管栈")
         XCTAssertEqual(CaptureTypeInference.infer(payload), .techStack)
     }
+
+    /// GitHub 仓库页 → product：库里存量 GitHub 条目就是「产品」。仓库下的文件页仍归这个仓库；
+    /// GitHub 自己的功能页、个人页不是仓库，照旧归文章。
+    func testGitHubRepoPageInfersProduct() {
+        XCTAssertEqual(inferred("https://github.com/apple/swift-argument-parser"), .product)
+        XCTAssertEqual(inferred("https://github.com/apple/swift-argument-parser/blob/main/README.md"), .product, "仓库里的文件页仍归这个仓库")
+        XCTAssertEqual(inferred("https://github.com/features/actions"), .article, "功能页不是仓库")
+        XCTAssertEqual(inferred("https://github.com/apple"), .article, "个人页不是仓库")
+    }
+
+    /// Product Hunt 产品页 → product：与库里存量 PH 条目同一种类型。
+    func testProductHuntProductPageInfersProduct() {
+        XCTAssertEqual(inferred("https://www.producthunt.com/products/linear"), .product)
+        XCTAssertEqual(inferred("https://www.producthunt.com/posts/some-launch"), .product)
+    }
+
+    /// Product Hunt 首页是榜单，不是产品条目 → article。
+    func testProductHuntHomePageInfersArticle() {
+        XCTAssertEqual(inferred("https://www.producthunt.com/"), .article)
+    }
+
+    private func inferred(_ url: String) -> ItemType {
+        CaptureTypeInference.infer(CapturePayload(source: .url, value: url))
+    }
 }

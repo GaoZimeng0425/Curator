@@ -1,13 +1,18 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Curator 设计令牌 · 自绘设计 + 原生机制（2026-11-12 起）
+// MARK: - Curator 设计令牌（颜色 / 字阶 / 间距 / 圆角 / 尺寸 / 动效的单一来源）
 
 //
-// 单一来源：颜色 / 字阶 / 间距 / 圆角 / 尺寸 / 动效全部住在这里，视图层零魔法数。
-// 设计语言沿用 B 方向（冷墨四阶 + 琥珀唯一强调、选中整行铺色），但按原生规矩执行：
-// 颜色全部是浅深双套动态色（跟随系统外观）、窗口材质透窗、滚动指示器可见。
-// 密度是配置不是常量：compact / regular 统一驱动行高、行距、行内边距与侧栏节奏。
+// 这里只放数值；材质与控件归属见 requirements §5.6（面）与 §5.7（控件与材质）：
+// - 面：三栏不透明分层面（2026-11-26 方向 3：侧栏最深、中栏次之、详情最浅，Palette.surface*），
+//   颜色全部是浅深双套动态色；强调色跟随系统（Palette.accent，2026-11-28 去掉写死的琥珀），侧栏一级目录
+//   另取标识色（Palette.directoryTints）；琥珀只留在品牌标记（Palette.brand，与 AppIcon 同色）。
+// - 控件：按钮 = 系统 Liquid Glass（Design.GlassButton，见 GlassButton.swift）；工具栏、菜单是系统玻璃；
+//   分组标题 / 树行（SidebarDisclosure.swift）、勾选框、胶囊分段是自绘。
+//   2026-11-28 用户裁决「app 是 liquid glass 风格」：旧的自绘按钮样式（琥珀实心 / 描边 / 静默）已删除，
+//   旧方案的设计规范文档也一并删除——别再按它们出稿。
+// - 密度是配置不是常量：compact / regular 统一驱动行高、行距、行内边距与侧栏节奏。
 
 nonisolated enum Design {
     // MARK: 密度（调密度 = 只改这一处）
@@ -107,7 +112,7 @@ nonisolated enum Design {
         }
     }
 
-    // MARK: 调色板 · 冷墨四阶 + 琥珀锚点（浅深双套动态色）
+    // MARK: 调色板 · 冷墨四阶 + 系统强调色（浅深双套动态色）
 
     nonisolated enum Palette {
         /// 浅深双色数值对：单一来源——SwiftUI 动态色与 Markdown 正文 CSS 同用这组值。
@@ -142,26 +147,37 @@ nonisolated enum Design {
             static let sidebar = Pair(light: 0xEDECE7, dark: 0x14151A)
             /// 列表栏面
             static let panel = Pair(light: 0xFBFAF8, dark: 0x17181C)
+            /// 三栏分层面（2026-11-26 方向 3「索引与规格」：不透明石墨三档，侧栏最深、详情最浅；浅色对应暖白三档）。
+            /// 取代 11-25「三栏都铺系统 sidebar 材质」——用户在三方向里选了这一版
+            static let surfaceSidebar = Pair(light: 0xEEEDEA, dark: 0x161719)
+            static let surfaceList = Pair(light: 0xF6F5F3, dark: 0x1C1D20)
+            static let surfaceDetail = Pair(light: 0xFCFBFA, dark: 0x212225)
             /// 实起面（输入框/代码块/浮层）
             static let raised = Pair(light: 0xFFFFFF, dark: 0x1E1F24)
             /// raised 上的 hover：浅色沉一档 / 深色亮一档
             static let raisedHover = Pair(light: 0xF1EFE9, dark: 0x2B2D36)
+            /// 中栏卡片面（2026-11-25）：浮在 sidebar 材质上的一层半透明白。此前用不透明 raised——
+            /// 中栏改材质后深色下卡片比所在的栏还暗（像凹坑）。深浅两档不透明度分别定：
+            /// 深色 9%（离屏渲染 7 / 9 / 12% 三档比对，9% 浮起又不刺眼），浅色 86%（柔和的白卡）
+            static let cardSheet = Pair(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.86, darkAlpha: 0.09)
+            /// 卡片环境柔影：只在浅色下给（深色下黑影看不出，省掉一次离屏合成）
+            static let cardShadow = Pair(light: 0x000000, dark: 0x000000, lightAlpha: 0.10, darkAlpha: 0)
+            /// 正文里的代码块 / 行内代码底（2026-11-26）：详情栏改材质后与卡片同理——用半透明白浮在材质上，
+            /// 不再用不透明 raised（深色下比所在的底还暗）
+            static let codeSheet = Pair(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.06)
 
             /// 主字
-            static let ink = Pair(light: 0x26262C, dark: 0xD6D8DE)
+            static let ink = Pair(light: 0x24231F, dark: 0xECEAE5)
             /// 次字
-            static let inkSecondary = Pair(light: 0x545460, dark: 0xB5B9C2)
+            static let inkSecondary = Pair(light: 0x5F5C56, dark: 0xA8A59E)
             /// 三级字
-            static let inkTertiary = Pair(light: 0x8A8A94, dark: 0x8A8E99)
+            static let inkTertiary = Pair(light: 0x86827B, dark: 0x83817B)
 
             /// 1px 结构发丝线（浅色墨基 / 深色白基）
-            static let hairline = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.055)
+            static let hairline = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.07)
             static let hairlineStrong = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.18, darkAlpha: 0.14)
             /// 树 guide 线
             static let guide = Pair(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.09)
-
-            /// 琥珀——唯一强调色（浅色加深一档保对比）
-            static let accent = Pair(light: 0xB8860B, dark: 0xE0B34F)
 
             /// 状态四段：只用于详情分段与 LED，不铺大面积（浅色各加深一档）
             static let statusWants = Pair(light: 0x2F6CB3, dark: 0x65ADED)
@@ -172,6 +188,22 @@ nonisolated enum Design {
             /// 侧栏入口图标：低饱和灰蓝 / 灰绿，和琥珀星标同一明度档，不抢正文
             static let scopeAll = Pair(light: 0x6B7F96, dark: 0x93A6BC)
             static let scopeInbox = Pair(light: 0x6E8C80, dark: 0x96B3A7)
+
+            /// 侧栏一级目录的标识色（2026-11-25 用户裁决：对目录放开「琥珀唯一强调」）。
+            /// 按一级目录在树中的次序取色，相邻两色色相拉开；不含橙 / 黄 / 红——黄留给品牌琥珀、红留给错误
+            /// 2026-11-26 方向 3：整体降饱和（原先的鲜蓝鲜绿在石墨底上太跳，用户偏好低饱和）
+            static let directoryTints: [Pair] = [
+                Pair(light: 0x5F7190, dark: 0x7E8FAA), // 灰蓝
+                Pair(light: 0x5E7B60, dark: 0x7F9A80), // 灰绿
+                Pair(light: 0x7B6785, dark: 0x9A86A3), // 灰紫
+                Pair(light: 0x527C77, dark: 0x719A95), // 灰青
+                Pair(light: 0x86646E, dark: 0xA5838D), // 灰玫
+                Pair(light: 0x66689A, dark: 0x8587B0), // 灰靛
+                Pair(light: 0x8A6C57, dark: 0xA88B77), // 陶土
+                Pair(light: 0x77764D, dark: 0x97966D), // 橄榄
+                Pair(light: 0x616C77, dark: 0x808B95), // 石板
+                Pair(light: 0x568070, dark: 0x76A08F), // 薄荷灰
+            ]
 
             /// 危险/错误
             static let danger = Pair(light: 0xC0392B, dark: 0xE06F65)
@@ -187,10 +219,15 @@ nonisolated enum Design {
         static let panel = PairValues.panel.color
         static let raised = PairValues.raised.color
         static let raisedHover = PairValues.raisedHover.color
+        static let cardSheet = PairValues.cardSheet.color
+        static let cardShadow = PairValues.cardShadow.color
+        static let surfaceSidebar = PairValues.surfaceSidebar.color
+        static let surfaceList = PairValues.surfaceList.color
+        static let surfaceDetail = PairValues.surfaceDetail.color
 
         /// 行 hover：只改整行 tint，不加边框（原生质感=hover 降级，C3 收敛）
         static let hover = accent.opacity(0.06)
-        /// 行选中：琥珀 16%，全场统一铺满整行
+        /// 行选中：强调色 16%，全场统一铺满整行
         static let selection = accent.opacity(0.16)
         /// 窗口失焦时的选中色：系统「未强调选中」原生灰（Finder/Mail 同款行为）
         static let selectionInactive = SwiftUI.Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
@@ -227,14 +264,6 @@ nonisolated enum Design {
         static let inkSecondary = PairValues.inkSecondary.color
         static let inkTertiary = PairValues.inkTertiary.color
 
-        /// 琥珀——唯一强调色
-        static let accent = PairValues.accent.color
-        /// 琥珀底上的深字（两态通用）
-        static let accentInk = SwiftUI.Color(red: 0.10, green: 0.085, blue: 0.02)
-        /// 琥珀底上的字（语义别名）
-        static let badgeText = accentInk
-        static let star = accent
-
         static let guide = PairValues.guide.color
 
         static let statusWants = PairValues.statusWants.color
@@ -243,6 +272,21 @@ nonisolated enum Design {
         static let statusAbandoned = PairValues.statusAbandoned.color
         static let scopeAll = PairValues.scopeAll.color
         static let scopeInbox = PairValues.scopeInbox.color
+        /// 一级目录的标识色：按次序循环取用（目录数超过色板时回头复用）
+        static func directoryTint(_ index: Int) -> Color {
+            let tints = PairValues.directoryTints
+            return tints[((index % tints.count) + tints.count) % tints.count].color
+        }
+
+        /// 强调色——跟随系统「外观 › 强调色」，实时：系统设置里换了强调色，下一次重绘就跟着变
+        /// （系统动态色，绘制时按外观解析）。系统强调色设成「多色」时是 App 的 AccentColor 资产（琥珀），
+        /// 用户选了别的颜色就跟随。2026-11-28 用户：「为什么还是黄色的主题色啊」——此前这里写死琥珀，是旧方案留下的
+        static let accent = SwiftUI.Color(nsColor: .controlAccentColor)
+        /// 品牌标记的琥珀（与 AppIcon 同色）。它是品牌，不是强调色；只有 CuratorMark 用
+        static let brand = PairValues.brand.color
+        /// 强调色底上的字 / 对勾：系统各强调色的按钮上都是白字
+        static let accentInk = SwiftUI.Color.white
+        static let star = accent
 
         static let danger = PairValues.danger.color
         static let errorText = PairValues.errorText.color
@@ -257,19 +301,24 @@ nonisolated enum Design {
         static let logoChipInk = SwiftUI.Color(red: 0.24, green: 0.25, blue: 0.28)
     }
 
-    // MARK: 字阶（正文 14，行标题 15 半粗，详情 28）
+    // MARK: 字阶（2026-11-26：正文 5 档 11 / 12 / 13 / 15 / 20 ＋ 方向 3 的两档展示字 24 / 32，见 requirements §5.0 P3；不许再加新档）
 
     nonisolated enum Font {
-        static let detailTitle = SwiftUI.Font.system(size: detailTitleSize, weight: .semibold)
+        static let detailTitle = SwiftUI.Font.system(size: detailTitleSize, weight: .bold)
         /// 页头收起（正文滚动后）的标题字号
         static let detailTitleCompactSize: CGFloat = 15
-        static let detailTitleSize: CGFloat = 22
+        /// 方向 3：详情标题是展示字（32 粗、字距收紧），收起后回到 15
+        static let detailTitleSize: CGFloat = 32
+        /// 方向 3：中栏分节大字（「今天」「昨天」）与详情规格格的数值
+        static let displayBandSize: CGFloat = 24
+        static let bandHeader = SwiftUI.Font.system(size: displayBandSize, weight: .bold)
+        static let specValue = SwiftUI.Font.system(size: displayBandSize, weight: .semibold).monospacedDigit()
         /// 详情面包屑 / meta / 标签 / 字段名：系统字，不用等宽
-        static let detailMeta = SwiftUI.Font.system(size: 12)
-        /// 详情 meta 行时长段（US5.2）：与同行 detailMeta 同 12pt，仅数字等宽——
+        static let detailMeta = SwiftUI.Font.system(size: 11)
+        /// 详情 meta 行时长段（US5.2）：与同行 detailMeta 同 11pt，仅数字等宽——
         /// 「40:12」刷新/变宽时不推挤相邻段（评审 N-01：既有 detailMeta 无 monospacedDigit，
         /// 时长段为本族新增，非复用）
-        static let metaMono = SwiftUI.Font.system(size: 12).monospacedDigit()
+        static let metaMono = SwiftUI.Font.system(size: 11).monospacedDigit()
         /// 页头收起态的 meta / 描述 / 标签：缩一档保文字，不删信息
         static let detailMetaCompactSize: CGFloat = 11
         static let detailMetaCompact = SwiftUI.Font.system(size: detailMetaCompactSize)
@@ -285,15 +334,11 @@ nonisolated enum Design {
         static let settingsCommand = SwiftUI.Font.system(size: 12, design: .monospaced)
         /// 快捷收录面板的大号输入行（Spotlight 式）
         static let captureField = SwiftUI.Font.system(size: 20)
-        static let sheetTitle = SwiftUI.Font.system(size: 18, weight: .semibold)
+        static let sheetTitle = SwiftUI.Font.system(size: 15, weight: .semibold)
         static let toolbarTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
         /// 工具栏标题的第二行（中栏：当前所在时间分节，邮件「收件箱 / 67 未读」同款）
         static let toolbarSubtitle = SwiftUI.Font.system(size: 11)
-        /// 工具栏中央的当前条目标题（Finder 式）
-        static let toolbarItemTitle = SwiftUI.Font.system(size: 16, weight: .semibold)
-        static let sectionTitle = SwiftUI.Font.system(size: 14, weight: .semibold)
         static let rowTitle = SwiftUI.Font.system(size: 15, weight: .semibold)
-        static let rowSummary = SwiftUI.Font.system(size: 12.5)
         /// 中栏卡片：标题取系统正文档（同「邮件」主题行），摘要 / 脚行逐档递减；不用等宽字
         static let cardTitle = SwiftUI.Font.system(size: 13, weight: .semibold)
         static let cardSummary = SwiftUI.Font.system(size: 12)
@@ -302,14 +347,9 @@ nonisolated enum Design {
         static let listSectionHeader = SwiftUI.Font.system(size: 13, weight: .bold)
         static let rowMonogram = SwiftUI.Font.system(size: 12, weight: .semibold, design: .monospaced)
         static let star = SwiftUI.Font.system(size: 11, weight: .medium)
-        static let sidebarRow = SwiftUI.Font.system(size: 14)
-        static let sidebarCount = SwiftUI.Font.system(size: 11, design: .monospaced).monospacedDigit()
 
-        static let body = SwiftUI.Font.system(size: 14)
-        static let bodyLarge = SwiftUI.Font.system(size: 15)
-        static let bodySecondary = SwiftUI.Font.system(size: 13.5)
+        static let body = SwiftUI.Font.system(size: 13)
         static let caption = SwiftUI.Font.system(size: 12)
-        static let micro = SwiftUI.Font.system(size: 11, weight: .semibold)
         static let button = SwiftUI.Font.system(size: 13, weight: .medium)
         static let buttonSmall = SwiftUI.Font.system(size: 12, weight: .medium)
         /// 胶囊分段 Compact 档（页头收起态）
@@ -318,15 +358,14 @@ nonisolated enum Design {
         /// mono：计数 / 路径 / 时间 / 面包屑
         static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
         static let monoCaption = SwiftUI.Font.system(size: 11, design: .monospaced)
-        static let monoDigit = SwiftUI.Font.system(size: 12, design: .monospaced).monospacedDigit()
 
         /// 正文 Markdown 字阶：正文由 WebView 渲染，CSS 直取这组数值（SwiftUI.Font 不暴露字号）。
-        /// 对齐系统正文密度（13pt 档），标题按原生标题层级递缩
-        static let markdownH1Size: CGFloat = 19
-        static let markdownH2Size: CGFloat = 16
-        static let markdownH3Size: CGFloat = 14
-        static let markdownBodySize: CGFloat = 13
-        static let markdownLineHeight: CGFloat = 1.6
+        /// 2026-11-26（§5.0 P3）：正文 15、行高 1.7；标题不另设档——h1 = 20，h2 = 15 粗，h3 及以下 = 13 粗
+        static let markdownH1Size: CGFloat = 20
+        static let markdownH2Size: CGFloat = 15
+        static let markdownH3Size: CGFloat = 13
+        static let markdownBodySize: CGFloat = 15
+        static let markdownLineHeight: CGFloat = 1.7
         static let codeSize: CGFloat = 12
         static let code = SwiftUI.Font.system(size: codeSize, design: .monospaced)
     }
@@ -351,7 +390,9 @@ nonisolated enum Design {
         static let listMinWidth: CGFloat = 300
         static let listIdealWidth: CGFloat = 368
         static let listMaxWidth: CGFloat = 460
-        static let detailMaxWidth: CGFloat = 820
+        /// 详情 Markdown 正文的最大宽（只管最下面那段正文，居中；页头、规格格、字段、封面都占满详情栏）：
+        /// 760 ≈ 15pt 正文一行 50 个汉字。2026-11-26 用户：「只有正文有最大宽度，而且应该居中」「亮点什么的不要改」
+        static let detailMaxWidth: CGFloat = 760
 
         static let hairlineWidth: CGFloat = 1
         /// 工具栏标题条目（名字+目录末段）最大宽度：超长走省略号
@@ -375,7 +416,6 @@ nonisolated enum Design {
 
         static let statusBarHeight: CGFloat = 28
         static let statusBarHorizontalPadding: CGFloat = 12
-        static let statusBarIconSize: CGFloat = 10
         static let keyCapHorizontalPadding: CGFloat = 4
         static let keyCapVerticalPadding: CGFloat = 1
         static let keyCapRadius: CGFloat = 3
@@ -390,20 +430,28 @@ nonisolated enum Design {
 
         /// 侧栏一级入口与目录首级缩进
         static let sidebarChildIndent: CGFloat = 12
-        static let sidebarIconSize: CGFloat = 11.5
-        static let sidebarIconWidth: CGFloat = 16
+        /// 侧栏图标：与 13pt 行文字等大（2026-11-25，原 11.5pt 比文字小一号显得单薄）
+        static let sidebarIconSize: CGFloat = 13
+        static let sidebarIconWidth: CGFloat = 18
         /// 侧栏图标与文字间距
         static let sidebarIconGap: CGFloat = 9
         /// 中栏卡片：上下内边距 / 行间距 / 星标角距
-        static let cardVerticalPadding: CGFloat = 10
-        static let cardInnerSpacing: CGFloat = 5
+        static let cardVerticalPadding: CGFloat = 12
+        /// 中栏卡片左右内边距（2026-11-25：随圆角加大从 12 放到 14）
+        static let cardHorizontalPadding: CGFloat = 14
+        static let cardInnerSpacing: CGFloat = 6
         static let cardStarInset: CGFloat = 6
+        /// 卡片环境柔影（浅色）：模糊半径与下沉
+        static let cardShadowRadius: CGFloat = 6
+        static let cardShadowY: CGFloat = 2
+        /// 工具栏底下缘的渐隐过渡高度（底色从实到无，内容滚上来时柔和地没入工具栏）
+        static let toolbarBandFade: CGFloat = 14
         /// 详情页头副标题最多行数：页头固定，不能被长描述撑高
         static let detailSubtitleLineLimit = 2
         /// 吸顶日期标题上方留白：与上一节最后一张卡拉开，读得出分节
         static let listSectionHeaderTopPadding: CGFloat = 10
         /// 滚动区右缘留给滚动条的宽度：传统常显滚动条 15pt + 1pt 余量。
-        /// 叠加式滚动条平时隐藏、滚动时浮现，同样按这个宽度留位（DESIGN.md「滚动条永远留位」）
+        /// 叠加式滚动条平时隐藏、滚动时浮现，同样按这个宽度留位（requirements §5.5 D3「滚动条永远留位」）
         static let scrollerGutter: CGFloat = 16
         /// 侧栏分组标题与首项的间距
         static let sidebarHeaderBottomGap: CGFloat = 6
@@ -412,6 +460,8 @@ nonisolated enum Design {
         /// guide 线相对子级缩进的偏移：0 = 与父级文字起始边平齐
         static let treeGuideOffset: CGFloat = 0
         static let treeGuideTopPadding: CGFloat = 4
+        /// 侧栏子孙目录继承一级目录标识色时的不透明度（比一级目录安静一档）
+        static let directoryChildTintOpacity: Double = 0.72
 
         /// 搜索框高度：系统常规控件 28pt 档
         static let searchFieldHeight: CGFloat = 28
@@ -423,11 +473,7 @@ nonisolated enum Design {
         /// 卡片右上角状态 LED 色点
         static let ledSize: CGFloat = 6
         static let rowIconSize: CGFloat = 10
-        static let rowColumnSpacing: CGFloat = 10
-        static let rowTitleLineLimit = 2
-        static let rowTagLimit = 2
-        static let rowGridColumnCount = 4
-        static let detailTitleLineLimit = 1
+        static let detailTitleLineLimit = 2
 
         static let emptyIconSize: CGFloat = 30
         static let emptyMaxWidth: CGFloat = 340
@@ -435,18 +481,15 @@ nonisolated enum Design {
         static let emptyMarkHeight: CGFloat = 32
         static let markSpacingRatio: CGFloat = 0.12
 
-        static let badgeHeight: CGFloat = 18
-        static let badgeHorizontalPadding: CGFloat = 7
-        static let badgeMinWidth: CGFloat = 20
-        static let countMinWidth: CGFloat = 24
-
+        /// 列表「无法读取资料库」横幅的高度
         static let buttonHeight: CGFloat = 34
-        static let buttonHeightLarge: CGFloat = 40
-        static let buttonHorizontalPadding: CGFloat = 14
         static let iconButtonSize: CGFloat = 30
 
-        static let detailImageMaxHeight: CGFloat = 280
-        static let detailHeaderSpacing: CGFloat = 14
+        /// 详情页头身份块（meta / 标题 / 描述）的行距：收紧成一组
+        static let detailHeaderGroupSpacing: CGFloat = 6
+        /// 身份块与下方控件行（状态·标签·切换·星标）之间的距离：比身份块行距大一档，读得出是两层
+        /// （2026-11-26：控件行缩成 11pt 小控件后从 18 收到 10——§5.0 P1「页头精简」）
+        static let detailHeaderControlsGap: CGFloat = 10
         /// 收录浮层输入框左侧图标（链接 / 文字）
         static let captureIconSize: CGFloat = 18
         static let captureIconWidth: CGFloat = 22
@@ -478,6 +521,31 @@ nonisolated enum Design {
         static let markdownListGlyphWidth: CGFloat = 16
         static let markdownCodePadding: CGFloat = 10
         static let quoteGuideWidth: CGFloat = 1
+        /// 引用块竖线悬挂进正文列左侧的距离（2026-11-26 §5.0 P2：引用文字与正文同一条左边缘）。
+        /// 正文 WebView 两侧各外扩这么多、CSS body 再内缩回来，引用块用负外边距把竖线挂进这段空白
+        static let quoteHang: CGFloat = 14
+        /// 方向 3 中栏索引行：时间列宽 / 封面缩略图 / 行内边距
+        /// 时间列宽 40（用户定：58 太宽不好看）。列里最长的字是钟点「14:20」与数字日期「12/31」，约 30pt；
+        /// 「11月23日」这种写法放不下（被截成「11 月…」），所以日期改数字写法（见 WikiQuery.cardDateLabel）。
+        /// 视图侧另加 fixedSize：万一放不下也不截断，只把这一行的标题往右推
+        static let indexTimeWidth: CGFloat = 40
+        static let indexThumbWidth: CGFloat = 64
+        static let indexThumbHeight: CGFloat = 40
+        static let indexRowPaddingV: CGFloat = 10
+        /// 方向 3 详情：字段名悬挂列宽、封面最大高度、规格格内边距
+        static let fieldLabelWidth: CGFloat = 84
+        static let detailCoverMaxHeight: CGFloat = 300
+        static let specCellPadding: CGFloat = 14
+        /// 字段内容行距（15pt 正文配约 1.7 倍行高）；字段名比内容小一号，顶部下移对齐首行
+        static let fieldLineSpacing: CGFloat = 7
+        static let fieldLabelBaselineNudge: CGFloat = 2
+        /// 侧栏目录标识竖条
+        static let sidebarTintBarWidth: CGFloat = 3
+        static let sidebarTintBarHeight: CGFloat = 14
+        /// 自绘工具栏搜索框（2026-11-26 用户裁决弃用系统 .searchable，工具才能贴着搜索框）
+        static let searchFieldWidth: CGFloat = 220
+        /// 详情栏窄于这个宽度时搜索框收成放大镜按钮，点开再展开
+        static let searchCollapseWidth: CGFloat = 560
         static let quoteIndent: CGFloat = 12
 
         static let captureHeaderSpacing: CGFloat = 6
@@ -500,6 +568,8 @@ nonisolated enum Design {
         static let skeletonStaticOpacity: Double = 0.8
         static let skeletonLitOpacity: Double = 1
         static let skeletonDimOpacity: Double = 0.5
+        /// 骨架条的墨色不透明度（压在半透明白的骨架卡上）
+        static let skeletonBarOpacity: Double = 0.2
 
         static let focusRingWidth: CGFloat = 1.5
         static let statusFillOpacity: Double = 0.14
@@ -563,111 +633,9 @@ nonisolated enum Design {
     }
 }
 
-// MARK: - 按钮样式（主 / 次 / 静默 / 危险 icon）
+// MARK: - 文字链按钮（行内的一句链接，如「登录…」；实心 / 描边按钮已删，见 GlassButton.swift）
 
 extension Design {
-    @MainActor
-    struct PrimaryButtonStyle: ButtonStyle {
-        var height: CGFloat = Metrics.buttonHeight
-
-        func makeBody(configuration: Configuration) -> some View {
-            PrimaryButtonBody(configuration: configuration, height: height)
-        }
-    }
-
-    @MainActor
-    private struct PrimaryButtonBody: View {
-        @Environment(\.isEnabled) private var isEnabled
-        let configuration: ButtonStyleConfiguration
-        let height: CGFloat
-
-        var body: some View {
-            configuration.label
-                .font(Font.button)
-                .foregroundStyle(Palette.accentInk)
-                .padding(.horizontal, Metrics.buttonHorizontalPadding)
-                .frame(height: height)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .fill(Palette.accent.opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.38))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-    }
-
-    @MainActor
-    struct SecondaryButtonStyle: ButtonStyle {
-        var height: CGFloat = Metrics.buttonHeight
-
-        func makeBody(configuration: Configuration) -> some View {
-            SecondaryButtonBody(configuration: configuration, height: height)
-        }
-    }
-
-    @MainActor
-    private struct SecondaryButtonBody: View {
-        @Environment(\.isEnabled) private var isEnabled
-        let configuration: ButtonStyleConfiguration
-        let height: CGFloat
-
-        var body: some View {
-            configuration.label
-                .font(Font.button)
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, Metrics.buttonHorizontalPadding)
-                .frame(height: height)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .fill(Palette.raised.opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1) : 0.4))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                                .stroke(Palette.hairlineStrong, lineWidth: Metrics.hairlineWidth)
-                        )
-                )
-                .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-    }
-
-    @MainActor
-    struct QuietButtonStyle: ButtonStyle {
-        var height: CGFloat = Metrics.buttonHeight
-
-        func makeBody(configuration: Configuration) -> some View {
-            QuietButtonBody(configuration: configuration, height: height)
-        }
-    }
-
-    @MainActor
-    private struct QuietButtonBody: View {
-        @Environment(\.isEnabled) private var isEnabled
-        let configuration: ButtonStyleConfiguration
-        let height: CGFloat
-
-        var body: some View {
-            configuration.label
-                .font(Font.button)
-                .foregroundStyle(isEnabled ? Palette.inkSecondary : Palette.inkTertiary.opacity(0.5))
-                .padding(.horizontal, Metrics.buttonHorizontalPadding)
-                .frame(height: height)
-                .background(
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .fill(configuration.isPressed ? Palette.hover : .clear)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-    }
-
-    @MainActor
-    struct DangerIconButtonStyle: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(Palette.danger.opacity(configuration.isPressed ? 0.68 : 1))
-                .frame(width: Metrics.iconButtonSize, height: Metrics.iconButtonSize)
-                .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        }
-    }
-
     @MainActor
     struct LinkButtonStyle: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
@@ -687,7 +655,8 @@ extension Design {
         static let md: CGFloat = 6
         static let lg: CGFloat = 8
         static let row: CGFloat = 6
-        static let card: CGFloat = 8
+        /// 中栏卡片圆角（2026-11-25：8 → 12，去描边后圆角承担卡片的柔和度）
+        static let card: CGFloat = 12
         static let toast: CGFloat = 8
         /// 快捷收录玻璃面板
         static let capturePanel: CGFloat = 22

@@ -187,7 +187,7 @@ nonisolated enum MarkdownHTML {
             --ink: \(c(PairValues.ink)); --ink-2: \(c(PairValues.inkSecondary)); --ink-3: \(c(PairValues.inkTertiary));
             --accent: \(c(PairValues.accent));
             --sel: \(c(PairValues.accent, 0.22));
-            --raised: \(c(PairValues.raised)); --hairline: \(c(PairValues.hairline)); --hairline-strong: \(c(PairValues.hairlineStrong));
+            --raised: \(c(PairValues.codeSheet)); --hairline: \(c(PairValues.hairline)); --hairline-strong: \(c(PairValues.hairlineStrong));
             """
         }
         return """
@@ -199,6 +199,9 @@ nonisolated enum MarkdownHTML {
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
           font-size: \(px(Fonts.markdownBodySize)); line-height: \(number(Fonts.markdownLineHeight));
           -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; overflow-wrap: break-word;
+          /* 两侧内缩 quoteHang：WebView 在 SwiftUI 侧外扩同样的量，正文文字仍落在阅读列左边缘，
+             引用块竖线挂进这段空白（§5.0 P2） */
+          padding: 0 \(px(Design.Metrics.quoteHang));
         }
         #\(rootID) { display: flow-root; }
         #\(rootID) > :first-child { margin-top: 0 !important; }
@@ -211,7 +214,7 @@ nonisolated enum MarkdownHTML {
         h1 { font-size: \(px(Fonts.markdownH1Size)); }
         h2 { font-size: \(px(Fonts.markdownH2Size)); }
         h3 { font-size: \(px(Fonts.markdownH3Size)); }
-        h4, h5, h6 { font-size: \(px(Fonts.markdownBodySize)); }
+        h4, h5, h6 { font-size: \(px(Fonts.markdownH3Size)); }
         h6 { color: var(--ink-3); }
         a { color: var(--accent); text-decoration: none; }
         a:hover { text-decoration: underline; }
@@ -231,7 +234,8 @@ nonisolated enum MarkdownHTML {
         }
         pre code { padding: 0; background: none; border-radius: 0; font-size: inherit; }
         blockquote {
-          padding: 0 \(px(Space.md)); color: var(--ink-2);
+          margin-left: -\(px(Design.Metrics.quoteHang));
+          padding: 0 0 0 \(px(Design.Metrics.quoteHang - Design.Metrics.quoteGuideWidth)); color: var(--ink-2);
           border-left: \(px(Design.Metrics.quoteGuideWidth)) solid var(--hairline-strong);
         }
         hr { height: 1px; margin: \(px(Space.xl)) 0; border: 0; background: var(--hairline); }

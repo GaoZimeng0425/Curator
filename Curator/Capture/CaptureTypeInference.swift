@@ -24,12 +24,54 @@ enum CaptureTypeInference {
         }
         switch payload.source {
         case .url:
-            return matchesVideoHost(payload.value) ? .videoLink : .article
+            let link = payload.value
+            if matchesVideoHost(link) {
+                return .videoLink
+            }
+            // GitHub 仓库与 Product Hunt 产品页归「产品」——库里存量就是这样（2026-11-27 实测
+            // GitHub 634/656、PH 543/549 条是 product），同种条目同一种类型
+            if isGitHubRepoPage(link) || isProductHuntProductPage(link) {
+                return .product
+            }
+            return .article
         case .imageData:
             return .designImage
         case .name:
             return .techStack
         }
+    }
+
+    /// github.com/features/actions 这类导航路径的首段（小写），与抓取器里的 GitHubRepoDetection 同一张清单
+    private nonisolated static let githubNonRepoFirstSegments: Set<String> = [
+        "about", "apps", "business", "codespaces", "collections", "enterprise", "events",
+        "explore", "features", "gist", "issues", "login", "marketplace", "new", "nonprofit",
+        "notifications", "open-source", "orgs", "pricing", "pulls", "readme", "security",
+        "settings", "sponsors", "signup", "site", "sso", "topics", "watch",
+    ]
+
+    /// GitHub 仓库页（/owner/repo 及其下的页面）；个人页、功能页不算。
+    /// GitHubRepoDetection 住在依赖 Pulse 的抓取器文件里，进不了分享扩展，而本文件两边都编——各写一份精简版。
+    private nonisolated static func isGitHubRepoPage(_ raw: String) -> Bool {
+        guard
+            let url = URL(string: raw),
+            let host = url.host?.lowercased(),
+            host == "github.com" || host == "www.github.com"
+        else { return false }
+        let segments = url.path.split(separator: "/").map { $0.lowercased() }
+        guard segments.count >= 2 else { return false }
+        return !githubNonRepoFirstSegments.contains(segments[0]) && segments.allSatisfy { !$0.isEmpty }
+    }
+
+    /// Product Hunt 的产品页（/products/… 与 /posts/…）；榜单首页、话题页不是单个产品，仍归文章。
+    /// 与 MetadataFetcher.isProductHuntPage 同口径——那个文件依赖 Pulse，进不了分享扩展，这里各写一份。
+    private nonisolated static func isProductHuntProductPage(_ raw: String) -> Bool {
+        guard
+            let url = URL(string: raw),
+            let host = url.host?.lowercased(),
+            host == "producthunt.com" || host.hasSuffix(".producthunt.com")
+        else { return false }
+        let path = url.path.lowercased()
+        return path.hasPrefix("/products/") || path.hasPrefix("/posts/")
     }
 
     /// 域名命中判「本域或任意子域」：www. 前缀与移动端子域（m.youtube.com）

@@ -3,13 +3,15 @@ import Foundation
 // MARK: - 查询谓词（纯函数；UI 只消费结果，不各自过滤）
 
 nonisolated enum WikiQuery {
-    /// 侧栏 scope：全部 / 星标 / 待整理 / 某目录 / 某标签。
+    /// 侧栏 scope：全部 / 星标 / 待整理 / 某目录 / 某标签 / 来源目录（B 站、Dia）。
+    /// 来源目录下列表恒为空——它的内容是来源浏览器（SourceBrowserView），不是库里的条目。
     enum Scope: Equatable, Hashable {
         case all
         case starred
         case inbox
         case directory(String)
         case tag(String)
+        case source(SourceSection)
 
         /// 展示名：窗口标题与中栏左缘的范围名共用；目录只取最后一段
         var title: String {
@@ -19,6 +21,7 @@ nonisolated enum WikiQuery {
             case .inbox: "待整理"
             case let .directory(path): path.split(separator: "/").last.map(String.init) ?? "根目录"
             case let .tag(tag): "#\(tag)"
+            case let .source(section): section.title
             }
         }
     }
@@ -119,6 +122,7 @@ nonisolated enum WikiQuery {
             case .inbox: item.path.hasPrefix("_inbox/") || item.path == "_inbox"
             case let .directory(dir): directoryMatches(item.path, directory: dir)
             case let .tag(tag): item.tags.contains(tag)
+            case .source: false
             }
         }
         let scoped = items.filter(inScope)
@@ -195,6 +199,29 @@ nonisolated enum WikiQuery {
     struct TimeBand: Hashable {
         let title: String
         let start: Date
+    }
+
+    /// 中栏索引行的时间（2026-11-26，requirements §5.0 P4）：分节标题已给出日子，这里只补分节标题没说的那一截——
+    /// 今天 / 昨天 → 钟点「14:20」；过去 7 天 → 星期「周二」；更早 → 数字月日「11/3」（往年同样只给月日：
+    /// 往年条目归在「2025年」分节下，年份由分节标题给出）。时间列只有 40pt（用户定），「11月23日」「2025/11/03」
+    /// 都放不进、被截成「11 月…」，所以用数字写法。
+    /// 只按日历日比较（与 timeBands 同口径）；未来日期（时钟偏差 / 手填）按今天算。
+    static func cardDateLabel(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let today = calendar.startOfDay(for: now)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let weekAgo = calendar.date(byAdding: .day, value: -7, to: today) ?? today
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: date)
+        let month = parts.month ?? 1
+        let day = parts.day ?? 1
+        if date >= yesterday {
+            return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
+        if date >= weekAgo {
+            let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+            let index = ((parts.weekday ?? 1) - 1 + names.count) % names.count
+            return names[index]
+        }
+        return "\(month)/\(day)"
     }
 
     /// 按 created 归节：节序由近到远，节内保持输入顺序，空节省略。

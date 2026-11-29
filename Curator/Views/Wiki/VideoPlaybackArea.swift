@@ -289,10 +289,9 @@ struct VideoPlaybackArea: View {
         }
     }
 
-    /// 「在 B 站打开」有 cover 形态（M2 状态C：既有次要按钮样式）
+    /// 「在 B 站打开」有 cover 形态（M2 状态C）：系统玻璃次按钮
     private var openInBilibiliButton: some View {
-        Button("在 B 站打开") { openOriginalLink() }
-            .buttonStyle(Design.SecondaryButtonStyle())
+        Design.GlassButton("在 B 站打开") { openOriginalLink() }
             .accessibilityIdentifier("wiki-play-open-external")
     }
 

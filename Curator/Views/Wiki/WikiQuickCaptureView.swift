@@ -101,8 +101,7 @@ struct WikiQuickCaptureView: View {
             .help(errorText ?? "")
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button("收录") { submit(continuous: false) }
-                .modifier(CaptureSubmitButtonStyle())
+            Design.GlassButton("收录", prominent: true) { submit(continuous: false) }
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(trimmed.isEmpty || isSubmitting)
@@ -208,14 +207,4 @@ struct WikiQuickCaptureView: View {
     }
 }
 
-// MARK: - 收录按钮：macOS 26 用系统玻璃强调样式（与面板同一种 Liquid Glass），更早系统用强调按钮
-
-private struct CaptureSubmitButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
-        }
-    }
-}
+// 收录按钮：Design.GlassButton（系统玻璃强调样式，与面板同一种 Liquid Glass；见 GlassButton.swift）

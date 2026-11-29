@@ -27,7 +27,15 @@ final class WikiLibrary {
     /// agent 提交的建议归位（待确认清单）；refresh() 时从磁盘拉齐
     private(set) var pendingProposals: [Proposal] = []
 
-    var scope: WikiQuery.Scope = .all
+    /// 浏览范围（侧栏 / 标签菜单）。换范围后选中项跟上列表（2026-11-26 用户裁决），
+    /// 见 reconcileSelectionWithList
+    var scope: WikiQuery.Scope = .all {
+        didSet {
+            guard scope != oldValue else { return }
+            reconcileSelectionWithList()
+        }
+    }
+
     var query: String = ""
     var selectedID: String?
 
@@ -144,6 +152,18 @@ final class WikiLibrary {
             offset >= 0 ? 0 : list.count - 1
         }
         selectedID = list[newIndex].id
+    }
+
+    /// 换范围后让选中项跟上列表（2026-11-26 用户裁决）：点了别的目录，详情就切到新列表，不再停在
+    /// 上一个目录的条目上（此前侧栏选「数据库」、中栏是它的条目、详情却显示别的目录里的那一条）。
+    /// 原选中项还在新列表里就不动；不在就选新列表第一条；新范围为空则清空选中（详情出空选态）。
+    /// 只管换范围——搜索词每敲一个字列表都会变，跟着跳太闪，不在此列；启动时也不自动选（未议）。
+    private func reconcileSelectionWithList() {
+        let list = filtered
+        if let selectedID, list.contains(where: { $0.id == selectedID }) {
+            return
+        }
+        selectedID = list.first?.id
     }
 
     var tree: [WikiTree.Node] {

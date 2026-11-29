@@ -23,5 +23,7 @@ final class WikiScopeTitleTests: XCTestCase {
 
     func testTagTitleCarriesHashPrefix() {
         XCTAssertEqual(WikiQuery.Scope.tag("swift").title, "#swift")
+        XCTAssertEqual(WikiQuery.Scope.source(.bilibili).title, "B 站")
+        XCTAssertEqual(WikiQuery.Scope.source(.dia).title, "Dia")
     }
 }

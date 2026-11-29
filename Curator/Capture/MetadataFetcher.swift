@@ -136,7 +136,18 @@ final class MetadataFetcher: MetadataFetching {
         if let metadata = try await fetchBilibiliVideo(page: url) {
             return metadata
         }
-        return try await fetchGeneric(url)
+        let generic = try await fetchGeneric(url)
+        // Product Hunt 产品页：正文落「## Product Hunt 介绍」区块（库里 PH 条目的存量格式）
+        guard Self.isProductHuntPage(url), let body = Self.productHuntBody(description: generic.description) else {
+            return generic
+        }
+        return FetchedMetadata(
+            title: generic.title,
+            siteName: generic.siteName,
+            faviconData: generic.faviconData,
+            description: generic.description,
+            body: body
+        )
     }
 
     private func fetchGeneric(_ url: URL) async throws -> FetchedMetadata {
@@ -185,13 +196,61 @@ final class MetadataFetcher: MetadataFetching {
         }
         // GET 3：favicon（github.com/o/r → /favicon.ico，无声明回退站点根）
         let faviconData = await fetchFavicon(declaredIn: "", page: page)
+        let license = (info.license?.spdxID?.nonEmpty) ?? info.license?.name?.nonEmpty
         return FetchedMetadata(
             title: fullName,
             siteName: "GitHub",
             faviconData: faviconData,
             description: info.description?.nonEmpty,
-            body: body
+            body: Self.githubBody(
+                fullName: fullName,
+                description: info.description?.nonEmpty,
+                stars: info.stargazersCount,
+                license: license,
+                language: info.language?.nonEmpty,
+                readme: body
+            )
         )
+    }
+
+    /// 库里 GitHub 条目的正文格式（与存量条目一致）：`## README` 区块，顶上一段引文
+    /// 「GitHub 简介」与「仓库 · ★ 星数(取数日期) · 协议 · 语言」，其下是 README 原文。
+    nonisolated static func githubBody(
+        fullName: String,
+        description: String?,
+        stars: Int?,
+        license: String?,
+        language: String?,
+        readme: String?,
+        fetchedOn: Date = Date()
+    ) -> String {
+        let fetched = String(ISO8601DateFormatter().string(from: fetchedOn).prefix(10))
+        let facts = [stars.map { "★ \($0)(\(fetched))" }, license?.nonEmpty, language?.nonEmpty].compactMap(\.self)
+        var lines = [
+            "## README",
+            "",
+            "> GitHub 简介:\(description?.nonEmpty ?? "（无）")",
+            "> \(fullName)" + (facts.isEmpty ? "" : " · " + facts.joined(separator: " · ")),
+        ]
+        if let readme {
+            lines += ["", readme]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Product Hunt 的产品页（/products/… 与 /posts/…）；榜单首页等不算条目
+    nonisolated static func isProductHuntPage(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), host == "producthunt.com" || host.hasSuffix(".producthunt.com") else {
+            return false
+        }
+        let path = url.path.lowercased()
+        return path.hasPrefix("/products/") || path.hasPrefix("/posts/")
+    }
+
+    /// 库里 PH 条目的正文格式：`## Product Hunt 介绍` 区块放页面简介。四行摘要由 agent 整理时补。
+    nonisolated static func productHuntBody(description: String?) -> String? {
+        guard let description = description?.nonEmpty else { return nil }
+        return "## Product Hunt 介绍\n\n" + description
     }
 
     /// README 响应信封 `{"content": "<base64>", "encoding": "base64"}`——
@@ -479,12 +538,26 @@ nonisolated enum GitHubRepoDetection {
 
 /// api.github.com/repos 响应的最小投影：只取收录需要的两字段。
 private struct GitHubRepoInfo: Decodable {
+    struct License: Decodable {
+        let name: String?
+        let spdxID: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name
+            case spdxID = "spdx_id"
+        }
+    }
+
     let fullName: String?
     let description: String?
+    let stargazersCount: Int?
+    let language: String?
+    let license: License?
 
     enum CodingKeys: String, CodingKey {
         case fullName = "full_name"
-        case description
+        case description, language, license
+        case stargazersCount = "stargazers_count"
     }
 }
 
@@ -526,7 +599,7 @@ private nonisolated func bilibiliViewAPIURL(key: String) -> URL? {
 }
 
 private extension String {
-    var nonEmpty: String? {
+    nonisolated var nonEmpty: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }

@@ -47,6 +47,8 @@ struct CuratorApp: App {
     @State private var capturePanel: QuickCapturePanelController
     /// toast 玻璃浮窗（跟随 toastCenter.message 呈现 / 收起）
     @State private var toastPanel: ToastPanelController
+    /// 来源目录（侧栏「B 站」「Dia」：浏览 + 多选收藏 → 待整理）：来源浏览器与登录页共用
+    @State private var sourceBrowser: SourceBrowser
 
     init() {
         // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
@@ -83,6 +85,11 @@ struct CuratorApp: App {
                     .environment(toastCenter)
             )
         })
+        // 来源目录的收藏走独立的收录编排：来源记账用 .sync；只收元数据，正文留给「重新收集」
+        _sourceBrowser = State(initialValue: SourceBrowser(
+            library: library,
+            capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .sync)
+        ))
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
@@ -158,6 +165,7 @@ struct CuratorApp: App {
                 .environment(captureService)
                 .environment(quickCapture)
                 .environment(mainWindowPresenter)
+                .environment(sourceBrowser)
                 .frame(minWidth: 1080, minHeight: 640)
                 .task {
                     handleLaunchArguments()
@@ -207,6 +215,11 @@ struct CuratorApp: App {
                     }
                 }
                 .disabled(library.selection == nil)
+
+                // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
+                if let item = library.selection {
+                    RecollectAction.menuItem(for: item, capture: captureService)
+                }
             }
         }
         Settings {

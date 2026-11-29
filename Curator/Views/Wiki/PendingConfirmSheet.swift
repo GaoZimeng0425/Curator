@@ -6,6 +6,7 @@ import SwiftUI
 // 「高置信 agent 自己 move，拿不准的 propose」——这里是拍板的地方。
 // 采纳 = 真 move；否决 = 不动文件，仅移除建议。全部采纳 = 一键清空。
 // 视觉与列表同构：满宽平铺行、hover 只改整行 tint，不再做卡片套卡片。
+// 2026-11-28：系统 sheet（不铺底色、不画色带），按钮是系统玻璃（requirements §5.7）。
 
 struct PendingConfirmSheet: View {
     @Environment(WikiLibrary.self) private var library
@@ -17,13 +18,10 @@ struct PendingConfirmSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle()
-                .fill(Design.Palette.hairline)
-                .frame(height: Design.Metrics.hairlineWidth)
+            Divider()
             content
         }
         .frame(minWidth: Design.Metrics.sheetMinWidth, minHeight: Design.Metrics.sheetMinHeight)
-        .background(Design.Palette.background)
         .alert(
             "采纳失败",
             isPresented: Binding(
@@ -57,18 +55,15 @@ struct PendingConfirmSheet: View {
                     .foregroundStyle(Design.Palette.inkTertiary)
             }
             Spacer(minLength: Design.Spacing.md)
-            Button("全部采纳", action: adoptAll)
-                .buttonStyle(Design.PrimaryButtonStyle())
+            Design.GlassButton("全部采纳", prominent: true) { adoptAll() }
                 .disabled(library.pendingProposals.isEmpty)
                 .accessibilityIdentifier("wiki-adopt-all")
-            Button("完成") { dismiss() }
-                .buttonStyle(Design.QuietButtonStyle())
+            Design.GlassButton("完成") { dismiss() }
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("wiki-pending-done")
         }
         .padding(.horizontal, Design.Spacing.xl)
         .padding(.vertical, Design.Spacing.lg)
-        .background(Design.Palette.sidebar)
     }
 
     @ViewBuilder

@@ -12,6 +12,18 @@ enum WikiCaptureOutcome {
     case existing(WikiItem)
 }
 
+/// 重新收集的结果（WikiCaptureService.recollect）。
+nonisolated enum RecollectOutcome: Equatable, Sendable {
+    /// 正文已补上
+    case bodyFilled
+    /// 已有正文：正文不动，本次只补了缺的元数据
+    case keptBody
+    /// 试过了但没拿到正文（页面拒绝 / 太短 / 超时 / 设置里关了正文提取）
+    case bodyUnavailable
+    /// 这条本来就不抓正文（B 站视频页走内嵌播放器等）
+    case notExtractable
+}
+
 /// 收录编排端口（文件树时代）：通道/快捷收录只依赖此形状；实现=WikiCaptureService。
 protocol WikiCaptureSubmitting {
     func submit(_ payload: CapturePayload) async throws -> WikiCaptureOutcome
@@ -93,7 +105,8 @@ final class WikiCaptureService: WikiCaptureSubmitting {
                 // App 内正文提取（只补空缺）：优先级 = 显式传入 > 元数据（GitHub README）
                 // > 离屏提取。失败/超时/门控跳过都不影响落库，也不计入 degraded
                 // （正文缺失的链接条目是合法形态）——提取转为落库后的异步回填。
-                if item.body.isEmpty, ArticleExtractorLogic.shouldExtract(url) {
+                // 批量收录的元数据模式（skipBodyExtraction）不登记：正文留给「重新收集」。
+                if !payload.skipBodyExtraction, item.body.isEmpty, ArticleExtractorLogic.shouldExtract(url) {
                     pendingExtractionURL = url
                 }
             } else {
@@ -141,7 +154,100 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         try? library.patch(id: id, title: title, body: extraction.body)
     }
 
+    /// 重新收集：对已在库的条目再走一遍收录（2026-11-27 用户追加「重新收集」——没正文
+    /// 的条目补正文）。元数据只补空缺（域名壳标题 / 站点 / 描述 / 封面 / 作者 / 时长），
+    /// 正文为空才提取；与 enrichBody 同口径，用户写过的字段一律不动。
+    /// 返回 nil = 条目已不在库，或没有可重收的网页链接。
+    /// 元数据抓取失败不算错（条目保留原样，正文照旧尝试）；只有落盘失败才抛。
+    func recollect(id: String) async throws -> RecollectOutcome? {
+        guard
+            let current = library.item(id: id),
+            let raw = current.url,
+            let url = URL(string: raw),
+            url.scheme == "http" || url.scheme == "https"
+        else { return nil }
+        let extractable = ArticleExtractorLogic.shouldExtract(url)
+
+        let metadata = try? await fetcher.fetch(url)
+        // GitHub / PH 这类条目的正文由抓取器成块给出（## README / ## Product Hunt 介绍）：
+        // 正文为空且抓到了就直接用，格式与首次收录一致；没抓到才走离屏提取
+        let fetchedBody = current.body.isEmpty ? metadata?.body : nil
+        var extraction: ArticleExtraction?
+        if current.body.isEmpty, fetchedBody == nil, extractable, let articleExtractor {
+            extraction = await articleExtractor.extract(url)
+        }
+        // 上面两次等待期间用户可能正在编辑这条：以最新盘面为准再合并，不覆盖刚写的内容
+        guard var item = library.item(id: id) else { return nil }
+        fillBlanks(&item, with: metadata, url: url)
+        let filled = fillBodyIfEmpty(&item, fetchedBody: fetchedBody, extraction: extraction, rawURL: raw)
+        if item != library.item(id: id) {
+            _ = try library.update(item)
+        }
+
+        if filled {
+            return .bodyFilled
+        }
+        if !item.body.isEmpty {
+            return .keptBody
+        }
+        return extractable ? .bodyUnavailable : .notExtractable
+    }
+
     // MARK: 内部
+
+    /// 域名壳标题：收录时抓不到标题落的占位（URL 的 host；解析不出 host 时是整条链接）。
+    nonisolated static func isPlaceholderTitle(_ title: String, rawURL: String) -> Bool {
+        let placeholder = URL(string: rawURL)?.host ?? rawURL
+        return title == placeholder || title.isEmpty
+    }
+
+    /// 重新收集的元数据合并：只补空缺——域名壳标题让位，站点 / 描述 / 封面 / 作者 /
+    /// 时长缺了才填，favicon 落本地缓存（与 submit 同一处）。
+    private func fillBlanks(_ item: inout WikiItem, with metadata: FetchedMetadata?, url: URL) {
+        guard let metadata else { return }
+        if Self.isPlaceholderTitle(item.title, rawURL: url.absoluteString), !metadata.title.isEmpty {
+            item.title = metadata.title
+        }
+        item.site = item.site ?? metadata.siteName ?? url.host
+        if item.description == nil {
+            item.description = metadata.description
+        }
+        if item.cover == nil {
+            item.cover = metadata.coverURL
+        }
+        if item.author == nil {
+            item.author = metadata.ownerName
+        }
+        if item.duration == nil {
+            item.duration = metadata.durationSeconds
+        }
+        let faviconHost = metadata.canonicalURL.flatMap(URL.init(string:))?.host ?? url.host
+        if let faviconData = metadata.faviconData, let host = faviconHost {
+            _ = LogoStore.shared.store(host: host, data: faviconData)
+        }
+    }
+
+    /// 正文为空才落提取结果。标题优先级与收录一致（元数据 > 离屏提取）：
+    /// 元数据没补上标题才轮到提取标题。返回是否真的补上了正文。
+    private func fillBodyIfEmpty(
+        _ item: inout WikiItem,
+        fetchedBody: String?,
+        extraction: ArticleExtraction?,
+        rawURL: String
+    ) -> Bool {
+        guard item.body.isEmpty else { return false }
+        // 抓取器成块给出的正文（GitHub 的 ## README / PH 的 ## Product Hunt 介绍）优先：与首次收录同一格式
+        if let fetchedBody {
+            item.body = fetchedBody
+            return true
+        }
+        guard let extraction else { return false }
+        item.body = extraction.body
+        if Self.isPlaceholderTitle(item.title, rawURL: rawURL), let title = extraction.title {
+            item.title = title
+        }
+        return true
+    }
 
     /// `.url` 分支的元数据抓取与合并（从 submit 拆出控复杂度）：
     /// 抓取成功按「显式传入优先、接口只补空缺」合并进 item，B 站 canonical 命中

@@ -42,15 +42,28 @@ struct WikiGridView: View {
 
     var body: some View {
         content
-            .background(Design.Palette.panel)
-            // 右簇（各自独立胶囊）：[列表/网格] [条目动作] [收录] [详情开关]；
+            .background(Design.Palette.surfaceList)
+            // 与列表模式同一排法（2026-11-26 用户裁决，requirements §5.0 P6）：左缘 [范围名] [列表/网格]；
+            // [打开 · 更多] [收录] [详情开关] [搜索框] 贴右——搜索框是自绘的，原因见 ToolbarSearchField。
+            // 范围名用自绘条目、不用系统窗口标题：系统标题后面自带一段弹性空隙，会和下面的弹性间隔平分空间，
+            // 切换按钮就被挤到右边去了（2026-11-26 用户：「grid 时候在右侧，都应该在左侧」）。
             // 整簇只挂在这里、顺序固定，不随详情浮层收起展开变化（未选中时条目动作置灰）
             .toolbar {
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(placement: .navigation) {
+                        ScopeTitleLabel(band: "\(library.filtered.count.formatted()) 条")
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .navigation) {
+                        ScopeTitleLabel(band: "\(library.filtered.count.formatted()) 条")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     LayoutModePicker()
                 }
                 if #available(macOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
                 }
                 ItemActionsToolbar(
                     item: library.selection,
@@ -75,12 +88,18 @@ struct WikiGridView: View {
                     Button {
                         quickCapture.requestBegin()
                     } label: {
-                        Label("收录", systemImage: "plus.circle.fill")
+                        Label("收录", systemImage: "plus")
                     }
                     .help("打开快捷收录面板，剪贴板链接自动预填")
                     .accessibilityIdentifier("wiki-add-button")
                 }
                 DetailPanelToggleToolbar(isShown: $detailPanelShown)
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ToolbarSearchField(collapsible: false)
+                }
             }
             .confirmationDialog(
                 pendingDelete.map { "删除《\($0.title)》？" } ?? "删除？",

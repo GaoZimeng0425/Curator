@@ -4,19 +4,22 @@ import SwiftUI
 // MARK: - 三栏 Wiki（主界面唯一形态）
 
 //
-// 侧栏（目录树/星标/待整理/标签） | 条目列表 | Markdown 预览（可编辑）
+// 侧栏（目录树/星标/待整理/标签 + 来源目录 B 站 / Dia） | 条目列表 | Markdown 预览（可编辑）
 // 外部存储变更（agent 归位）通过 2s 轮询 + 窗口激活刷新拉齐。
 // 原生反馈面（2026-11-12）：底部状态栏与 toast 退役——计数进窗口副标题（Mail 式），
 // 快捷键进菜单栏（CuratorApp.commands）；收录成功靠「待整理」角标 +1 /
 // 已在库直接选中，失败走系统 alert。
 
 extension Notification.Name {
-    /// 菜单栏「搜索 ⌘F」→ 场景层聚焦搜索框
+    /// 菜单栏「搜索 ⌘F」→ 工具栏搜索框（ToolbarSearchField）自己聚焦
     static let curatorFocusSearch = Notification.Name("curatorFocusSearch")
+    /// 卡片右键「编辑」→ 详情进编辑态（object = 条目 id；卡片先选中再发）
+    static let curatorBeginEdit = Notification.Name("curatorBeginEdit")
 }
 
 struct WikiSceneView: View {
     @Environment(WikiLibrary.self) private var library
+    @Environment(SourceBrowser.self) private var browser
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(MainWindowPresenter.self) private var mainWindowPresenter
@@ -30,7 +33,6 @@ struct WikiSceneView: View {
     /// 网格模式的详情编辑状态（编辑按钮在网格工具栏、表单在详情浮层里）
     @State private var detailEditing = false
 
-    @FocusState private var searchFocused: Bool
     /// 拖拽收录失败等场景的系统弹窗（原 toast 的错误分支收编于此）
     @State private var captureErrorText: String?
 
@@ -47,68 +49,92 @@ struct WikiSceneView: View {
         WikiLayout(rawValue: layoutRaw) ?? .list
     }
 
-    /// 列表：三栏（侧栏 | 列表 | 详情）；网格：两栏（侧栏 | 全宽网格），详情浮在网格右侧
+    private var sourceSection: SourceSection? {
+        if case let .source(section) = library.scope {
+            section
+        } else {
+            nil
+        }
+    }
+
+    /// 列表：三栏（侧栏 | 列表 | 详情）；网格：两栏（侧栏 | 全宽网格），详情浮在网格右侧。
+    /// 来源目录（侧栏「B 站」「Dia」）= 网格样式（2026-11-29 用户：「新的两个目录, 应该是 gird 样式, 不是单独的两列加
+    /// 固定详情的三栏布局」）：两栏（侧栏 | 全宽网格），详情浮在网格右侧，与库的网格布局同一个骨架；
+    /// 网格布局下在库范围与来源目录之间切换，窗口骨架与侧栏是同一个 NavigationSplitView、不重建。
     @ViewBuilder
     private var split: some View {
-        switch layout {
-        case .list:
+        if sourceSection != nil || layout == .grid {
+            NavigationSplitView {
+                WikiSidebarView()
+            } detail: {
+                if let sourceSection {
+                    sourceGrid(section: sourceSection)
+                } else {
+                    libraryGrid
+                }
+            }
+        } else {
             NavigationSplitView {
                 WikiSidebarView()
             } content: {
-                WikiListView(searchFocused: $searchFocused)
+                WikiListView()
             } detail: {
                 WikiDetailView()
             }
-        case .grid:
-            NavigationSplitView {
-                WikiSidebarView()
-            } detail: {
-                WikiGridView(columns: $gridColumns, detailPanelShown: $detailPanelShown, isEditing: $detailEditing)
-                    // 详情浮在网格右侧（不用系统检查器：检查器展开会挤窄网格、卡片整体重排）
-                    .overlay(alignment: .trailing) {
-                        if detailPanelShown {
-                            WikiDetailView()
-                                .environment(\.showsCaptureButton, false)
-                                .environment(\.detailEditing, $detailEditing)
-                                .environment(\.detailInFloatingPanel, true)
-                                .modifier(FloatingDetailPanel())
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
-                        }
-                    }
-                    .animation(Design.Motion.detailPanel, value: detailPanelShown)
-            }
-            .onAppear { detailPanelShown = library.selectedID != nil }
         }
+    }
+
+    /// 库的网格布局：详情浮在网格右侧（不用系统检查器：检查器展开会挤窄网格、卡片整体重排）
+    private var libraryGrid: some View {
+        WikiGridView(columns: $gridColumns, detailPanelShown: $detailPanelShown, isEditing: $detailEditing)
+            .overlay(alignment: .trailing) {
+                if detailPanelShown {
+                    WikiDetailView()
+                        .environment(\.showsCaptureButton, false)
+                        .environment(\.detailEditing, $detailEditing)
+                        .environment(\.detailInFloatingPanel, true)
+                        .modifier(FloatingDetailPanel())
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(Design.Motion.detailPanel, value: detailPanelShown)
+            .onAppear { detailPanelShown = library.selectedID != nil }
+    }
+
+    /// 来源目录的网格区：详情浮层跟着 SourceBrowser.selectedItem 走（点卡片即展开、点空白或 Esc 收起）
+    private func sourceGrid(section: SourceSection) -> some View {
+        SourceBrowserView(section: section)
+            .overlay(alignment: .trailing) {
+                if let item = browser.selectedItem {
+                    SourceItemDetailView(item: item)
+                        .id(item.id)
+                        .modifier(FloatingDetailPanel())
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(Design.Motion.detailPanel, value: browser.selectedItem?.id)
     }
 
     private var mainSplit: some View {
         split
-            // 窗口标题仍是当前范围（Mission Control / 窗口菜单用）；列表模式下不在工具栏里显示——
-            // 中栏那一段由中栏自己的范围名占据（2026-11-23，配方见 TagScopeMenu.swift），网格模式照旧居中
+            // 窗口标题仍是当前范围（Mission Control / 窗口菜单用），但两种模式都不在工具栏里显示：
+            // 列表模式中栏、网格模式网格段各自挂自绘范围名（ScopeTitleLabel，配方见 TagScopeMenu.swift）。
+            // 网格模式 2026-11-26 也藏掉——系统标题自带的弹性空隙会把 [列表/网格] 挤到右边
             .navigationTitle(library.scope.title)
-            .modifier(HideWindowToolbarTitle(hidden: layout == .list))
+            .modifier(HideWindowToolbarTitle(hidden: true))
             // 不挂副标题：系统把标题与副标题挤成紧贴的两行（用户评「没有任何间距」），
             // 且每个范围的条数侧栏角标已给出，副标题是重复信息
-            // 搜索用系统工具栏搜索框（原生外观、清除按钮、⌘F 聚焦），不再在列表栏自绘
-            .searchable(
-                text: Binding(get: { library.query }, set: { library.query = $0 }),
-                placement: .toolbar,
-                prompt: "搜索标题、正文、标签或链接"
-            )
-            .searchFocused($searchFocused)
+            // 搜索框改自绘（ToolbarSearchField，2026-11-26 用户裁决）：列表模式挂在详情段、网格模式挂在网格工具栏，
+            // 都排在工具簇最右；⌘F 由搜索框自己监听 curatorFocusSearch 聚焦
             .onDrop(of: [.url, .image], isTargeted: nil) { providers in
                 handleDrop(providers)
             }
             .background(SceneKeyboardShortcuts(
-                searchFocused: $searchFocused,
                 detailPanelShown: $detailPanelShown,
                 layout: layout,
                 gridColumns: gridColumns
             ))
             .background(MainWindowReporter())
-            .onReceive(NotificationCenter.default.publisher(for: .curatorFocusSearch)) { _ in
-                searchFocused = true
-            }
             .alert(
                 "收录失败",
                 isPresented: Binding(
@@ -193,9 +219,9 @@ private struct MainWindowReporter: NSViewRepresentable {
 /// 文本框编辑中一律放行，保证光标移动/回车换行照常。
 private struct SceneKeyboardShortcuts: View {
     @Environment(WikiLibrary.self) private var library
+    @Environment(SourceBrowser.self) private var browser
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
-    @FocusState.Binding var searchFocused: Bool
     /// 网格模式的详情浮层：Esc 收起
     @Binding var detailPanelShown: Bool
     let layout: WikiLayout
@@ -217,8 +243,32 @@ private struct SceneKeyboardShortcuts: View {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let hasModifiers = !event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
-            guard !quickCapture.isPresented, !searchFocused, !isTextEditing, !isNativeListFocused, !hasModifiers
+            guard !quickCapture.isPresented, !isTextEditing, !isNativeListFocused, !hasModifiers
             else { return event }
+            // 来源目录（网格样式）：Esc 退出多选 / 收起详情浮层；↩ 打开选中那一条的原链接。
+            // 有 sheet / 弹窗挂着时一律放行——那时的 Esc 与回车是它们的
+            if case .source = library.scope, !hasModalAttached {
+                switch event.charactersIgnoringModifiers {
+                case "\u{1B}":
+                    if browser.isSelecting {
+                        browser.isSelecting = false
+                        return nil
+                    }
+                    if browser.selectedItem != nil {
+                        browser.select(nil)
+                        return nil
+                    }
+                    return event
+                case "\r":
+                    if let url = browser.selectedItem.flatMap({ URL(string: $0.url) }) {
+                        linkOpener.open(url)
+                        return nil
+                    }
+                    return event
+                default:
+                    return event
+                }
+            }
             // 网格：←→ 逐张、↑↓ 跨一行；列表：↑↓ 逐条、←→ 放行
             let rowStep = layout == .grid ? max(gridColumns, 1) : 1
             switch event.charactersIgnoringModifiers {
@@ -259,6 +309,11 @@ private struct SceneKeyboardShortcuts: View {
         }
     }
 
+    /// 此刻有没有模态挂在那儿（sheet / 系统弹窗）
+    private var hasModalAttached: Bool {
+        NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil }
+    }
+
     /// 当前键盘焦点是否落在可编辑文本上：放行方向键与回车，避免抢走编辑操作。
     private var isTextEditing: Bool {
         guard let responder = NSApp.keyWindow?.firstResponder else { return false }
@@ -274,7 +329,7 @@ private struct SceneKeyboardShortcuts: View {
     }
 }
 
-// MARK: - 列表模式隐藏工具栏里的窗口标题（中栏那一段让给范围名；网格模式保留）
+// MARK: - 隐藏工具栏里的窗口标题（范围名由各栏自绘的 ScopeTitleLabel 承担）
 
 private struct HideWindowToolbarTitle: ViewModifier {
     let hidden: Bool
@@ -288,9 +343,9 @@ private struct HideWindowToolbarTitle: ViewModifier {
     }
 }
 
-// MARK: - 网格模式的详情浮层（系统材质圆角面板，盖在网格右侧；网格列数与宽度不变）
+// MARK: - 网格的详情浮层（系统材质圆角面板，盖在网格右侧；网格列数与宽度不变。库的网格布局与来源目录共用）
 
-private struct FloatingDetailPanel: ViewModifier {
+struct FloatingDetailPanel: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Design.Radius.detailPanel, style: .continuous)
         content
