@@ -6,6 +6,11 @@
 - 界面上要放一个控件（按钮 / 折叠列表 / tab 与分段切换 / 对话框 / 网格卡片 / 详情浮层…）时，先在仓库里搜同类实现在用的组件：有标准件就用它；标准件被 `private` 锁在某个文件里就抽出来共用，不要复制一份或另起一套。规范没写、仓库也没有的控件，先问用户，不要默认拿系统控件顶上。
 - 做完把用到的标准件和新定的口径写回 requirements §5.7 与决策记录（文档与代码在同一个 commit 里对齐）。
 
+## 设计技能 huashu-design（2026-11-29）
+
+- 做设计稿、原型、评审时用 `huashu-design`：真目录在 `.agents/skills/huashu-design/`，`.claude/skills/huashu-design` 是指向它的软链。它不入库（48M，大头是背景音乐与样张图），仓库里只提交锁文件 `skills-lock.json`。
+- 新克隆或换机器后，在项目目录跑 `npx skills install` 还原（先看它会做什么可加 `--dry-run`）。
+
 ## 每轮改动的验证口径（2026-11-21 用户指令，两次强调）
 
 - **每轮改动后自动执行 `./build.sh`，不需要用户提醒**——这是完整流水线：门 C/D 格式与静态检查 → 门 A 全量单测 + extractor tsc/vitest → Release archive/真签名/DMG → 装 /Applications → 冒烟 → 重启正式实例。build.sh 失败要修到绿才算本轮完成。

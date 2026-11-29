@@ -47,6 +47,11 @@ extension/coverage/
 .aidlc-engine/
 .zcode/
 
+# 设计技能 huashu-design：真目录在 .agents/skills/，.claude/skills/ 下是指向它的软链（2026-11-29）。
+# 不入库（48M），只提交 skills-lock.json；新克隆后 `npx skills install` 还原
+/.agents/
+/.claude/skills/huashu-design
+
 # 本地 Debug 编译产物（xcodebuild -derivedDataPath build/DerivedData）
 build/
 *.profraw
