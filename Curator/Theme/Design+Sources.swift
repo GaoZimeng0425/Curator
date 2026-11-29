@@ -15,13 +15,14 @@ extension Design.Metrics {
     static let sourceSelectionMarkShadowRadius: CGFloat = 2
     /// 多选时没勾中的卡片压暗到几成
     static let sourceUnpickedOpacity: Double = 0.55
-    /// 底部胶囊（多选 / 结果提示）：离内容区底边的距离、内边距、按钮之间的分隔线高度；
-    /// 多选时网格底部给它让出的高度（胶囊高 + 上下各一段留白）
-    static let sourceBarBottomPadding: CGFloat = 16
-    static let sourceBarPaddingH: CGFloat = 12
-    static let sourceBarPaddingV: CGFloat = 8
-    static let sourceBarDividerHeight: CGFloat = 16
-    static let sourceBarClearance: CGFloat = 84
+    /// 底部玻璃胶囊按钮组（多选 / 结果提示）：离内容区底边的距离、按钮内边距、分隔线高度；
+    /// 多选时网格底部给它让出的高度。2026-11-29 用户：「改为按钮组吧, 比之前大就行」——
+    /// 比第一版大一圈（字 13 → 15pt，内边距 12×8 → 16×10）
+    static let sourceBarBottomPadding: CGFloat = 20
+    static let sourceBarPaddingH: CGFloat = 16
+    static let sourceBarPaddingV: CGFloat = 10
+    static let sourceBarDividerHeight: CGFloat = 20
+    static let sourceBarClearance: CGFloat = 80
     /// 收藏进行中进度条的最大宽
     static let sourceProgressWidth: CGFloat = 160
     /// 收藏结果提示停留的秒数（与收录结果 toast 的成功档一致）
@@ -50,4 +51,9 @@ extension Design.Palette {
     nonisolated static let scopeDia = PairValues.scopeDia.color
     /// 多选时压在封面上的空心选择圈（任意封面上都要看得清；浅深两态同值）
     nonisolated static let sourceSelectionRing = SwiftUI.Color.white
+}
+
+extension Design.Font {
+    /// 来源目录底部按钮组的文字：比页头里的按钮大一档（15pt，正文档）
+    nonisolated static let sourceBarButton = SwiftUI.Font.system(size: 15, weight: .medium)
 }

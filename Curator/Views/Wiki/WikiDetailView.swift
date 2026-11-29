@@ -46,6 +46,32 @@ struct WikiDetailView: View {
         case original
     }
 
+    /// 只读预览一条不在库里的条目（来源目录「B 站」「Dia」里还没收藏的视频 / 网址）：页头、正文、播放区与库里的条目
+    /// 是同一个组件（2026-11-29 用户：「为什么收藏里的 B 站详情和 B 站里详情不一样啊」——此前来源目录另写了一套详情）。
+    /// 预览时写库的动作（星标 / 状态 / 编辑 / 重新收集 / 面包屑跳转）不出现；页头右缘（库里放星标的位置）
+    /// 放调用方给的动作（「收藏」等）。
+    private let previewItem: WikiItem?
+    private let previewActions: AnyView?
+
+    init() {
+        previewItem = nil
+        previewActions = nil
+    }
+
+    init(previewing item: WikiItem, @ViewBuilder actions: () -> some View) {
+        previewItem = item
+        previewActions = AnyView(actions())
+    }
+
+    /// 此刻显示的条目：预览的那条，否则是库里选中的那条
+    private var displayedItem: WikiItem? {
+        previewItem ?? library.selection
+    }
+
+    private var isPreview: Bool {
+        previewItem != nil
+    }
+
     private var editingBinding: Binding<Bool> {
         sharedEditing ?? $localEditing
     }
@@ -57,7 +83,7 @@ struct WikiDetailView: View {
 
     var body: some View {
         Group {
-            if let item = library.selection {
+            if let item = displayedItem {
                 content(for: item)
                     .id(item.id)
                     .onAppear { load(item) }
@@ -120,7 +146,7 @@ struct WikiDetailView: View {
         }
         // 卡片右键「编辑」：卡片先选中，再经通知让详情进编辑态
         .onReceive(NotificationCenter.default.publisher(for: .curatorBeginEdit)) { note in
-            if let id = note.object as? String, id == library.selectedID {
+            if !isPreview, let id = note.object as? String, id == library.selectedID {
                 isEditing = true
             }
         }
@@ -168,31 +194,6 @@ struct WikiDetailView: View {
         } message: {
             Text(saveErrorText ?? "")
         }
-    }
-
-    // MARK: 空选
-
-    private var emptySelection: some View {
-        VStack(spacing: Design.Spacing.lg) {
-            CuratorMark()
-                .frame(width: Design.Metrics.emptyMarkWidth, height: Design.Metrics.emptyMarkHeight)
-            Text("选择一条藏品")
-                .font(Design.Font.rowTitle)
-                .foregroundStyle(Design.Palette.ink)
-            VStack(spacing: Design.Spacing.sm) {
-                Text("从中间列表选一条，按 ↩ 打开原链接。")
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkSecondary)
-                Text("按 ⌘⇧C 收录新的链接或名称。")
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-            }
-            .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("选择一条藏品。从中间列表选一条，按回车打开原链接。")
-        .accessibilityIdentifier("wiki-detail-empty")
     }
 
     // MARK: 内容
@@ -322,15 +323,17 @@ struct WikiDetailView: View {
                         if showsBodyMode(item) {
                             headerBodyModePicker()
                         }
-                        headerStarButton(item)
+                        trailingControls(item)
                     }
                 }
             }
 
             if !compact {
                 HStack(alignment: .center, spacing: Design.Spacing.md) {
-                    StatusSegmentRow(item: item)
-                        .transition(.opacity)
+                    if !isPreview {
+                        StatusSegmentRow(item: item)
+                            .transition(.opacity)
+                    }
                     if !item.tags.isEmpty {
                         tagsText(item)
                     }
@@ -338,10 +341,22 @@ struct WikiDetailView: View {
                     if showsBodyMode(item) {
                         headerBodyModePicker()
                     }
-                    headerStarButton(item)
+                    trailingControls(item)
                 }
                 .padding(.top, Design.Metrics.detailHeaderControlsGap)
             }
+        }
+    }
+
+    /// 页头右缘：库里选中的条目放星标；预览的条目不在库里、没有星标可打，那个位置放调用方给的动作
+    @ViewBuilder
+    private func trailingControls(_ item: WikiItem) -> some View {
+        if isPreview {
+            if let previewActions {
+                previewActions
+            }
+        } else {
+            headerStarButton(item)
         }
     }
 
@@ -407,38 +422,6 @@ struct WikiDetailView: View {
     private func summary(of item: WikiItem) -> String? {
         let text = item.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return text.isEmpty ? nil : text
-    }
-
-    /// meta 一行、整行贴左（§5.0 P1/P2）：面包屑 · 类型 · 站点 · 日期 [· UP 主 · 时长]；放不下从尾部截断
-    private func metaLine(_ item: WikiItem) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.sm) {
-            BreadcrumbPath(item: item)
-                .layoutPriority(1)
-            metaSeparator
-            Text(item.type.title)
-                .foregroundStyle(Design.Palette.inkTertiary)
-            if let site = detailHost(for: item) ?? item.site {
-                metaSeparator
-                Text(site)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            metaSeparator
-            Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
-                .foregroundStyle(Design.Palette.inkTertiary)
-                .fixedSize()
-            // 视频 meta 段（US5.2）：author/时长独立缺席独立隐藏（AC5.2.1）；
-            // 列表模式与网格浮层共用本详情视图，行为天然一致（AC5.2.2）
-            ForEach(MetaSegment.metaSegments(item: item), id: \.self) { segment in
-                metaSeparator
-                metaSegmentText(segment)
-            }
-            Spacer(minLength: 0)
-        }
-        .font(Design.Font.detailMeta)
-        .lineLimit(1)
-        .accessibilityIdentifier("wiki-detail-meta")
     }
 
     /// meta 段间「 · 」（既有口径：三级字弱化透明度，连接符沿用不改）
@@ -535,7 +518,9 @@ extension WikiDetailView {
             // 内嵌播放区（US4.1/AC4.2.x 挂点）：非 B 站/番剧/直播等条目自判 hidden 渲染为空，不占位
             VideoPlaybackArea(item: item)
 
-            if let cover {
+            // 可站内播放的视频，播放区已经带着这张封面（封面 + 播放键），下面不再单独出一张
+            // （2026-11-29 用户截图：库里 B 站视频的详情同一张封面出现了两次）
+            if let cover, !Self.showsCoverInPlaybackArea(item) {
                 DetailCover(source: cover, host: detailHost(for: item))
             }
 
@@ -548,7 +533,7 @@ extension WikiDetailView {
             if item.body.isEmpty {
                 // 没正文且这类页面本来会抓正文的：就地出「重新收集」（2026-11-27 用户追加）；
                 // B 站视频页等本来就不抓正文的，仍是一行说明
-                if RecollectAction.isAvailable(for: item) {
+                if !isPreview, RecollectAction.isAvailable(for: item) {
                     RecollectEmptyState(item: item)
                 } else {
                     Text("（无正文）")
@@ -590,6 +575,14 @@ extension WikiDetailView {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("wiki-detail-note")
+    }
+
+    /// 这条的视频封面是否已经由播放区显示（可站内播放的视频：封面态 / 播放态 / 不可用态都压着封面）
+    private static func showsCoverInPlaybackArea(_ item: WikiItem) -> Bool {
+        if case .playable = VideoPlaybackLogic.videoSupport(from: item.url) {
+            return true
+        }
+        return false
     }
 
     private func localImageURL(for item: WikiItem) -> URL? {
@@ -678,7 +671,8 @@ extension WikiDetailView {
         saveTask?.cancel()
         // 条目已不在库里（删除后选中清空，本视图随之消失并再触发一次 flush；或防抖保存还没到点条目就被删了）：
         // 没有可保存的对象，静默跳过——否则 patch 抛 notFound，弹「保存失败」假错（2026-11-23 用户报）
-        guard let id = loadedID, library.item(id: id) != nil else { return }
+        // 预览的条目不在库里，没什么可保存；它之后被收进库里时，更不能拿这里的草稿去盖刚收录的那条
+        guard !isPreview, let id = loadedID, library.item(id: id) != nil else { return }
         let tags = draftTags
             .split(whereSeparator: { $0 == "," || $0 == "，" })
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -843,5 +837,72 @@ private struct PinnedHeaderBar<Bar: View>: ViewModifier {
                 bar().background(.bar)
             }
         }
+    }
+}
+
+// MARK: - 空选态与 meta 行（同文件扩展：主体已到行数上限，内容不变）
+
+extension WikiDetailView {
+    private var emptySelection: some View {
+        VStack(spacing: Design.Spacing.lg) {
+            CuratorMark()
+                .frame(width: Design.Metrics.emptyMarkWidth, height: Design.Metrics.emptyMarkHeight)
+            Text("选择一条藏品")
+                .font(Design.Font.rowTitle)
+                .foregroundStyle(Design.Palette.ink)
+            VStack(spacing: Design.Spacing.sm) {
+                Text("从中间列表选一条，按 ↩ 打开原链接。")
+                    .font(Design.Font.caption)
+                    .foregroundStyle(Design.Palette.inkSecondary)
+                Text("按 ⌘⇧C 收录新的链接或名称。")
+                    .font(Design.Font.caption)
+                    .foregroundStyle(Design.Palette.inkTertiary)
+            }
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("选择一条藏品。从中间列表选一条，按回车打开原链接。")
+        .accessibilityIdentifier("wiki-detail-empty")
+    }
+
+    /// meta 一行、整行贴左（§5.0 P1/P2）：面包屑 · 类型 · 站点 · 日期 [· UP 主 · 时长]；放不下从尾部截断
+    private func metaLine(_ item: WikiItem) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.sm) {
+            if isPreview {
+                // 预览（来源目录里还没收藏的条目）：面包屑的位置写它来自哪个目录（此刻的范围），也没有收录日期
+                Text(library.scope.title)
+                    .foregroundStyle(Design.Palette.ink)
+            } else {
+                BreadcrumbPath(item: item)
+                    .layoutPriority(1)
+            }
+            metaSeparator
+            Text(item.type.title)
+                .foregroundStyle(Design.Palette.inkTertiary)
+            if let site = detailHost(for: item) ?? item.site {
+                metaSeparator
+                Text(site)
+                    .foregroundStyle(Design.Palette.inkTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if !isPreview {
+                metaSeparator
+                Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
+                    .foregroundStyle(Design.Palette.inkTertiary)
+                    .fixedSize()
+            }
+            // 视频 meta 段（US5.2）：author/时长独立缺席独立隐藏（AC5.2.1）；
+            // 列表模式与网格浮层共用本详情视图，行为天然一致（AC5.2.2）
+            ForEach(MetaSegment.metaSegments(item: item), id: \.self) { segment in
+                metaSeparator
+                metaSegmentText(segment)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Design.Font.detailMeta)
+        .lineLimit(1)
+        .accessibilityIdentifier("wiki-detail-meta")
     }
 }

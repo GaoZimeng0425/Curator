@@ -1,34 +1,18 @@
-import AppKit
+import SwiftUI
 
-// MARK: - 强调色与品牌色
+// MARK: - Design.Palette 增补：强调色与品牌色
 
 //
-// 单独成文件：Design.swift 里的 Design 枚举体已到 lint 上限。
-// 2026-11-28 用户：「为什么还是黄色的主题色啊」——强调色此前写死琥珀，是旧方案留下的；系统强调色是蓝的，
-// Curator 里走系统的控件（如侧栏「待整理」的计数）本来就是蓝的，只有写死的令牌在发黄。
-// 现行口径（requirements §5.7）：强调色跟随系统；琥珀只属于品牌标记。
-// 这里两个成员必须显式写 nonisolated：工程默认主线程隔离，扩展里的成员不写就会被隔离到主线程，
-// 而 Design.Palette 是非隔离的枚举体（Swift 6 下在它的属性默认值里读不到主线程隔离的成员）。
+// 单独成文件：Design.swift 里的 Design 枚举体量已到 lint 上限，新令牌一律放扩展，
+// 数值仍然只有这一处真相源（requirements §5.1：视图层零魔法数）。
+//
+// 2026-11-29 用户：「我们项目里，从来没有蓝色主色」。强调色一直是品牌琥珀——与 App 的 AccentColor 资产同一个值，
+// 只表示选中与星标，不铺按钮（requirements §5.0 P5、§5.6）。2026-11-28 我曾把它改成「跟随系统强调色」
+// （本机系统强调色是蓝），那是把用户那句「为什么还是黄色的主题色啊」读错了（嫌的是琥珀被铺成了按钮），已撤回。
 
 extension Design.Palette.PairValues {
-    /// 强调色在浅 / 深两种外观下的数值快照，只给 Markdown 正文的 CSS 用（CSS 读不到系统色，也不能实时）
-    nonisolated static let accent = Design.Palette.Pair(light: systemAccentHex(dark: false), dark: systemAccentHex(dark: true))
-
-    /// 品牌：图标里那三道胶囊的琥珀（Palette.brand，与 AppIcon 同色）。它是品牌标记，不是强调色
+    /// 强调色：琥珀，浅深两档（与 AccentColor 资产同值）；正文 CSS 用它的快照
+    nonisolated static let accent = Design.Palette.Pair(light: 0xB8860B, dark: 0xE0B34F)
+    /// 品牌色：与强调色同一个琥珀（CuratorMark 与 AppIcon 同色）
     nonisolated static let brand = Design.Palette.Pair(light: 0xB8860B, dark: 0xE0B34F)
-}
-
-/// 取系统强调色在某一外观下的 sRGB 数值；取不到时退回原来的琥珀值，保证有颜色可用
-nonisolated func systemAccentHex(dark: Bool) -> UInt32 {
-    let fallback: UInt32 = dark ? 0xE0B34F : 0xB8860B
-    guard let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) else { return fallback }
-    var hex = fallback
-    appearance.performAsCurrentDrawingAppearance {
-        guard let color = NSColor.controlAccentColor.usingColorSpace(.sRGB) else { return }
-        func channel(_ value: CGFloat) -> UInt32 {
-            UInt32((value * 255).rounded())
-        }
-        hex = channel(color.redComponent) << 16 | channel(color.greenComponent) << 8 | channel(color.blueComponent)
-    }
-    return hex
 }

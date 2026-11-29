@@ -96,7 +96,11 @@ nonisolated enum VideoPlaybackLogic {
 // 「在 B 站打开」复用既有打开原链动作（LinkOpener），点击只开浏览器不变态（PR4.5）。
 
 struct VideoPlaybackArea: View {
-    let item: WikiItem
+    /// 只认这三样，不认整个条目：库里的条目与来源目录里还没收藏的视频（B 站 / Dia 目录）共用同一个播放区
+    /// （2026-11-29 用户：「B 站视频在没收藏的时候, 无法观看」）。id 只用来在换条目时把状态归零。
+    let id: String
+    let url: String?
+    let cover: String?
 
     @Environment(\.linkOpener) private var linkOpener
     @State private var phase: PlaybackPhase
@@ -113,9 +117,15 @@ struct VideoPlaybackArea: View {
     }
 
     init(item: WikiItem) {
-        self.item = item
+        self.init(id: item.id, url: item.url, cover: item.cover)
+    }
+
+    init(id: String, url: String?, cover: String?) {
+        self.id = id
+        self.url = url
+        self.cover = cover
         // 起步三态由纯函数定（W1 判定表）：视图层不猜
-        _phase = State(initialValue: Self.initialPhase(url: item.url))
+        _phase = State(initialValue: Self.initialPhase(url: url))
     }
 
     var body: some View {
@@ -126,7 +136,7 @@ struct VideoPlaybackArea: View {
             case .degraded:
                 degradedRow
             case .cover:
-                if item.cover != nil {
+                if cover != nil {
                     coverStage
                 } else {
                     playableCapsule
@@ -134,7 +144,7 @@ struct VideoPlaybackArea: View {
             case let .playing(bvid):
                 playingStage(bvid: bvid)
             case .unavailable:
-                if item.cover != nil {
+                if cover != nil {
                     unavailableStage
                 } else {
                     unavailableCapsule
@@ -142,13 +152,13 @@ struct VideoPlaybackArea: View {
             }
         }
         // 卸载语义（AC4.1.4/PR4.3）：切条目全态归零，下次进入从起步态重来。详情内容本就
-        // 按 .id(item.id) 重建（整树换新），本 onChange 是同一卸载语义的第二道闸——
+        // 按条目 id 重建（整树换新），本 onChange 是同一卸载语义的第二道闸——
         // Esc 不在此自处理：网格浮层的 Esc 由场景层键盘监视器收浮层（WikiSceneView
         // SceneKeyboardShortcuts「\u{1B} → detailPanelShown = false」），浮层移除 →
         // 本视图出树 → dismantleNSView → stopLoading 停播，卸载链路既有、无需自建。
-        .onChange(of: item.id) { _, _ in
+        .onChange(of: id) { _, _ in
             playHovered = false
-            phase = Self.initialPhase(url: item.url)
+            phase = Self.initialPhase(url: url)
         }
         .accessibilityIdentifier("wiki-playback-area")
     }
@@ -311,7 +321,7 @@ struct VideoPlaybackArea: View {
 
     /// 点击播放键 → playing（bvid 现场解析自 videoSupport，不缓存——条目 url 变更后重判）
     private func startPlaying() {
-        guard case let .playable(bvid) = VideoPlaybackLogic.videoSupport(from: item.url) else { return }
+        guard case let .playable(bvid) = VideoPlaybackLogic.videoSupport(from: url) else { return }
         phase = .playing(bvid: bvid)
     }
 
@@ -324,7 +334,7 @@ struct VideoPlaybackArea: View {
     }
 
     private var pageURL: URL? {
-        item.url.flatMap(URL.init(string:))
+        url.flatMap(URL.init(string:))
     }
 
     private var pageHost: String? {
@@ -332,7 +342,7 @@ struct VideoPlaybackArea: View {
     }
 
     private var coverURL: URL? {
-        item.cover.flatMap(URL.init(string:))
+        cover.flatMap(URL.init(string:))
     }
 
     private var playAreaShape: RoundedRectangle {

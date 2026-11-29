@@ -6,8 +6,8 @@ import SwiftUI
 //
 // 这里只放数值；材质与控件归属见 requirements §5.6（面）与 §5.7（控件与材质）：
 // - 面：三栏不透明分层面（2026-11-26 方向 3：侧栏最深、中栏次之、详情最浅，Palette.surface*），
-//   颜色全部是浅深双套动态色；强调色跟随系统（Palette.accent，2026-11-28 去掉写死的琥珀），侧栏一级目录
-//   另取标识色（Palette.directoryTints）；琥珀只留在品牌标记（Palette.brand，与 AppIcon 同色）。
+//   颜色全部是浅深双套动态色；强调色 = 琥珀（Palette.accent，只表示选中与星标，不铺按钮），侧栏一级目录
+//   另取标识色（Palette.directoryTints）；琥珀也是品牌色（Palette.brand，与 AppIcon 同色）。
 // - 控件：按钮 = 系统 Liquid Glass（Design.GlassButton，见 GlassButton.swift）；工具栏、菜单是系统玻璃；
 //   分组标题 / 树行（SidebarDisclosure.swift）、勾选框、胶囊分段是自绘。
 //   2026-11-28 用户裁决「app 是 liquid glass 风格」：旧的自绘按钮样式（琥珀实心 / 描边 / 静默）已删除，
@@ -278,14 +278,12 @@ nonisolated enum Design {
             return tints[((index % tints.count) + tints.count) % tints.count].color
         }
 
-        /// 强调色——跟随系统「外观 › 强调色」，实时：系统设置里换了强调色，下一次重绘就跟着变
-        /// （系统动态色，绘制时按外观解析）。系统强调色设成「多色」时是 App 的 AccentColor 资产（琥珀），
-        /// 用户选了别的颜色就跟随。2026-11-28 用户：「为什么还是黄色的主题色啊」——此前这里写死琥珀，是旧方案留下的
-        static let accent = SwiftUI.Color(nsColor: .controlAccentColor)
-        /// 品牌标记的琥珀（与 AppIcon 同色）。它是品牌，不是强调色；只有 CuratorMark 用
+        /// 强调色 = 品牌琥珀（浅深两档，与 App 的 AccentColor 资产同一个值；数值在 Design+Accent.swift）：
+        /// 只表示选中与星标，不铺按钮。2026-11-29 用户：「我们项目里，从来没有蓝色主色」——11-28 我把它改成
+        /// 跟随系统强调色（本机为蓝），是把「为什么还是黄色的主题色啊」读错了（嫌的是琥珀被铺成按钮），已撤回
+        static let accent = PairValues.accent.color
+        /// 品牌色：与强调色同一个琥珀（CuratorMark 与 AppIcon 同色）
         static let brand = PairValues.brand.color
-        /// 强调色底上的字 / 对勾：系统各强调色的按钮上都是白字
-        static let accentInk = SwiftUI.Color.white
         static let star = accent
 
         static let danger = PairValues.danger.color
@@ -619,8 +617,9 @@ nonisolated enum Design {
         /// 封面加载失败退站点图标的尺寸（与网格占位 logo 同 32 档；M2 状态A「失败退站点图标」）
         static let playAreaLogoSize: CGFloat = 32
         static let gridFooterLogoSize: CGFloat = 14
-        /// 网格模式的详情浮层：宽度、与网格区四边的间距、阴影（浮在网格上，不改网格宽度）
-        static let detailPanelWidth: CGFloat = 420
+        /// 网格的详情浮层（库的网格布局与 B 站 / Dia 目录共用）：宽度、与网格区四边的间距、阴影（浮在网格上，不改网格宽度）。
+        /// 宽度 2026-11-29：420 → 480（「太窄了, 加宽一些」）→ 680（用户给了数）
+        static let detailPanelWidth: CGFloat = 680
         static let detailPanelInset: CGFloat = 10
         static let detailPanelShadowRadius: CGFloat = 16
         static let detailPanelShadowY: CGFloat = 4
