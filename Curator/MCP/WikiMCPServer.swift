@@ -210,7 +210,9 @@ final class WikiMCPServer {
             "supportedVersions": Self.supportedVersions,
             "capabilities": ["tools": [:]],
             "_meta": serverInfoMeta,
-            "instructions": "Curator = 个人藏品库（markdown 文件树）。整理流程：先 list_inbox 看待整理，search/get 读条目，move 归位到目录；create 收录新条目；不确定时先 tree 了解层级；delete 会进废纸篓。",
+            "instructions": "Curator = 个人藏品库（markdown 文件树）。整理流程：先 list_inbox 看待整理，search/get 读条目，move 归位到目录；"
+                + "create 收录新条目；不确定时先 tree 了解层级；delete 会进废纸篓。"
+                + "同步进「待整理」的条目：list_inbox 翻页读，move_many 批量归位。",
             "cacheScope": "public",
             "ttlMs": 3_600_000,
         ])

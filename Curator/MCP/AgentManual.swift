@@ -51,6 +51,27 @@ nonisolated enum AgentManual {
     - tags 是整表替换（传你想要的完整集合）。
     - `starred`、`status` 主要是用户消费的，你可以打星或建议，但通常留给用户。
 
+    ## 从 B 站 / Dia 收进来的条目怎么整理
+
+    1. 用户在 App 侧栏的「B 站」「Dia」目录里收藏视频 / 网址后，条目进入 `_inbox/`（frontmatter `source: sync`，
+       tags 里带来源标签，如 `稍后再看`、`B站收藏夹/<夹名>`、`书签/<路径>`、`Dia/<Space>`）。
+    2. `list_inbox(offset)` 翻页读清单（每页最多 200 条），`get(id)` 看内容。归位会让清单变短：
+       条目多于一页时，先把各页读完再 `move_many`，或者每次归位后从 offset 0 重读。
+    3. **分类就是目录**：分析每条的内容，把它归进资料库现有的目录（AI / Web 服务 / 应用 / 开发 / 安全隐私 …），
+       文章、视频、产品都一样；确有需要可以新建目录。`type`（文字 / 视频 / 产品）只是 tag，收录时已设好，不用改。
+    4. `move_many(moves=[{id, dest_dir}])` 批量归位；拿不准的照旧用 `propose_move`，不要硬塞。
+    5. 四种条目的格式（照库里存量）：
+       - **GitHub**（type `product`）：四行摘要，空一行，`---`，空一行，`## README` 区块
+         （收录时已自动生成：GitHub 简介、仓库 · ★ 星数 · 协议 · 语言的引文，和 README 原文）。
+       - **Product Hunt**（type `product`）：同样四行摘要 + `---`，接 `## Product Hunt 介绍` 区块（收录时已自动生成）。
+       - **微信文章**（type `article`）：正文是抓下来的全文，保持不动。
+       - **B 站视频**（type `videoLink`）：封面 / UP 主 / 时长在 frontmatter（cover / author / duration），正文为空，不要加正文。
+
+    GitHub / PH 条目整理时，在正文**最顶部**补四行摘要——`一句话:` / `简介:` / `亮点:` / `为什么关注:`
+    （各一行、中文、`键:内容` 中间不加空格），然后空一行、`---`、空一行，接上原有的 `## README` /
+    `## Product Hunt 介绍` 区块；用 `update(id, body)` 写回（body 是完整正文）。
+    微信文章和 B 站视频不要改正文。
+
     **记住：你的建议，用户来拍板。**看不懂就 propose_move，不动手。
     去 `tree` 就完了，剩下留给 App 里的人。
     """

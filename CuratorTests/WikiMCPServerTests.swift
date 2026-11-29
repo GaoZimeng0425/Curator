@@ -104,10 +104,12 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertEqual(error?["code"] as? Int, -32602)
     }
 
-    func testToolsListIsDeterministicTenTools() async {
+    func testToolsListIsDeterministicElevenTools() async {
         let legacy = await rpc("tools/list", id: 11)
         let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
-        XCTAssertEqual(names, ["search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move", "about"])
+        XCTAssertEqual(names, [
+            "search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move", "about", "move_many",
+        ])
         let modern = await rpc("tools/list", params: modernMeta(), id: 12)
         XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
     }
@@ -130,7 +132,7 @@ final class WikiMCPServerTests: XCTestCase {
         let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
         let list = await rpc("tools/list", params: sessionOnly, id: 33)
         XCTAssertNil(list["error"])
-        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 10)
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 11)
 
         let call = await rpc("tools/call", params: [
             "name": "tree",
@@ -150,7 +152,7 @@ final class WikiMCPServerTests: XCTestCase {
         let modernResult = resultDict(modern)
         XCTAssertEqual(modernResult["cacheScope"] as? String, "public")
         XCTAssertEqual(modernResult["ttlMs"] as? Int, 3_600_000)
-        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 10)
+        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 11)
 
         let legacy = await rpc("tools/list", id: 15)
         let legacyResult = resultDict(legacy)
@@ -314,6 +316,96 @@ final class WikiMCPServerTests: XCTestCase {
     private func firstHexId(in text: String) -> String? {
         guard let match = text.firstMatch(of: /`([0-9a-f]{8})`/) else { return nil }
         return String(match.1)
+    }
+}
+
+// MARK: - move_many 与 list_inbox 翻页（新用例放 extension：类主体已到 type_body_length 上限）
+
+extension WikiMCPServerTests {
+    func testMoveManyPartialSuccessMovesWithoutRollback() async throws {
+        let created = await tool("create", ["title": "批量归位甲"])
+        let id = try XCTUnwrap(firstHexId(in: toolText(created)))
+        // 一条成功、一条 id 不存在、一条缺 dest_dir：成功的照常移动，失败的逐条列出
+        let response = await tool("move_many", ["moves": [
+            ["id": id, "dest_dir": "开发/工具"],
+            ["id": "deadbeef", "dest_dir": "开发"],
+            ["id": "cafebabe"],
+        ]])
+        let text = toolText(response)
+        XCTAssertFalse(toolIsError(response), text)
+        XCTAssertEqual(text.components(separatedBy: "\n").first, "已归位 1 条，失败 2 条。", text)
+        XCTAssertTrue(text.contains("deadbeef — not_found"), text)
+        XCTAssertTrue(text.contains("cafebabe — invalid_params: 缺少 dest_dir"), text)
+        // 成功的那条确实被移动（失败的两条不影响它）：离开了待整理、落在 开发/工具
+        let tree = await tool("tree", [:])
+        XCTAssertTrue(toolText(tree).contains("工具/ — 1 条"), toolText(tree))
+        XCTAssertTrue(toolText(tree).contains("待整理） — 0 条"), toolText(tree))
+    }
+
+    func testMoveManyRejectsMalformedMoves() async {
+        // moves 不是对象数组、或缺失 → invalid_params，isError
+        let notArray = await tool("move_many", ["moves": "开发/工具"])
+        XCTAssertTrue(toolIsError(notArray))
+        XCTAssertTrue(toolText(notArray).hasPrefix("invalid_params:"), toolText(notArray))
+        let missing = await toolText(tool("move_many", [:]))
+        XCTAssertTrue(missing.hasPrefix("invalid_params:"), missing)
+    }
+
+    func testMoveManyAllFailedIsError() async {
+        let response = await tool("move_many", ["moves": [
+            ["id": "deadbeef", "dest_dir": "开发"],
+            ["id": "cafebabe", "dest_dir": "开发"],
+        ]])
+        let text = toolText(response)
+        XCTAssertTrue(toolIsError(response), text)
+        XCTAssertTrue(text.hasPrefix("已归位 0 条，失败 2 条。"), text)
+    }
+
+    func testListInboxPagesWithOffset() async {
+        for suffix in ["a", "b", "c"] {
+            _ = await tool("create", ["url": "https://example.com/page-\(suffix)", "title": "翻页\(suffix)"])
+        }
+        // offset 0：整份清单，不带翻页提示；负数当 0
+        for offset in [0, -5] {
+            let text = await toolText(tool("list_inbox", ["offset": offset]))
+            XCTAssertTrue(text.contains("待整理 3 条"), text)
+            XCTAssertEqual(inboxEntryCount(text), 3, text)
+            XCTAssertFalse(text.contains("用 offset 翻页"), text)
+        }
+        // offset 2：只剩最后 1 条，带翻页提示
+        let tail = await toolText(tool("list_inbox", ["offset": 2]))
+        XCTAssertEqual(inboxEntryCount(tail), 1, tail)
+        XCTAssertTrue(tail.contains("（本页第 3–3 条，共 3 条；用 offset 翻页）"), tail)
+    }
+
+    /// list_inbox 清单里的条目行数（每条一行「- `id`」）
+    private func inboxEntryCount(_ text: String) -> Int {
+        text.components(separatedBy: "\n- `").count - 1
+    }
+}
+
+// MARK: - update 的 body（正文整体替换）
+
+extension WikiMCPServerTests {
+    /// agent 整理 GitHub / PH 条目时把四行摘要写在正文顶部、整篇写回；只传有约束的字段也照常生效
+    func testUpdateReplacesBody() async throws {
+        let created = await tool("create", ["title": "正文更新", "body": "旧正文"])
+        let id = try XCTUnwrap(firstHexId(in: toolText(created)))
+
+        let replaced = await tool("update", ["id": id, "body": "一句话:新\n\n---\n\n## README\n\n正文"])
+        XCTAssertFalse(toolIsError(replaced), toolText(replaced))
+        XCTAssertTrue(toolText(replaced).contains("body"), "回复里列出改了 body")
+        let after = await toolText(tool("get", ["id": id]))
+        XCTAssertTrue(after.contains("一句话:新"), after)
+        XCTAssertTrue(after.contains("## README"), after)
+        XCTAssertFalse(after.contains("旧正文"), after)
+
+        // 只给一个有约束的字段（starred）：不带的字段保持原值
+        let starred = await tool("update", ["id": id, "starred": true])
+        XCTAssertFalse(toolIsError(starred), toolText(starred))
+        let afterStar = await toolText(tool("get", ["id": id]))
+        XCTAssertTrue(afterStar.contains("starred: true"), afterStar)
+        XCTAssertTrue(afterStar.contains("一句话:新"), "正文没被带掉")
     }
 }
 

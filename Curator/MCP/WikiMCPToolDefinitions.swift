@@ -7,7 +7,7 @@ enum WikiMCPToolDefinitions {
     static let definitions: [[String: Any]] = [
         searchDefinition, treeDefinition, listInboxDefinition, getDefinition,
         createDefinition, updateDefinition, moveDefinition, deleteDefinition,
-        proposeMoveDefinition, aboutDefinition,
+        proposeMoveDefinition, aboutDefinition, moveManyDefinition,
     ]
 
     private static let searchDefinition: [String: Any] = [
@@ -33,8 +33,13 @@ enum WikiMCPToolDefinitions {
     private static let listInboxDefinition: [String: Any] = [
         "name": "list_inbox",
         "title": "待整理列表",
-        "description": "列出全部未归位（_inbox/）的条目：id、标题、链接。归位前先看这份清单。" + AgentHints.organizeRule,
-        "inputSchema": objectSchema(properties: [:], required: []),
+        "description": "列出全部未归位（_inbox/）的条目：id、标题、链接。归位前先看这份清单。支持 offset 翻页（每页最多 200 条）；批量归位用 move_many。" + AgentHints.organizeRule,
+        "inputSchema": objectSchema(
+            properties: [
+                "offset": ["type": "integer", "description": "起始位置，默认 0；每页最多 200 条", "minimum": 0],
+            ],
+            required: []
+        ),
     ]
 
     private static let getDefinition: [String: Any] = [
@@ -69,7 +74,7 @@ enum WikiMCPToolDefinitions {
     private static let updateDefinition: [String: Any] = [
         "name": "update",
         "title": "更新条目",
-        "description": "补丁式更新：只更新提供的字段；tags 整表替换；url 修改不重算 id；status 传空串可清除。不提供的字段保持原值。",
+        "description": "补丁式更新：只更新提供的字段；tags 整表替换；url 修改不重算 id；status 传空串可清除；body 是正文整体替换（原样保存）。不提供的字段保持原值。",
         "inputSchema": objectSchema(
             properties: [
                 "id": ["type": "string", "description": "条目 id"],
@@ -81,6 +86,7 @@ enum WikiMCPToolDefinitions {
                 "note": ["type": "string", "description": "用户笔记（多行；传空串清除）"],
                 "url": ["type": "string", "description": "修正链接；id 不变"],
                 "cover": ["type": "string", "description": "封面图地址（http(s) 图片链接）；传空串清除"],
+                "body": ["type": "string", "description": "正文 markdown 整体替换（原样保存）；传空串清空正文"],
             ],
             required: ["id"]
         ),
@@ -118,6 +124,29 @@ enum WikiMCPToolDefinitions {
         "title": "整理手册（先读这个）",
         "description": "Curator 的基本使用约定与完整整理流程（任何 agent 接入后应先读）：list_inbox → get(id) → move(高置信)/propose_move(拿不准)。返回 Markdown。\n" + AgentHints.organizeRule,
         "inputSchema": objectSchema(properties: [:], required: []),
+    ]
+
+    private static let moveManyDefinition: [String: Any] = [
+        "name": "move_many",
+        "title": "批量归位",
+        "description": "批量归位：moves 为 [{id, dest_dir}]，逐条生效，失败的在回复里逐条列出。分类就是目录——分析内容后把条目归进资料库现有的目录（需要时可以新建）。",
+        "inputSchema": objectSchema(
+            properties: [
+                "moves": [
+                    "type": "array",
+                    "items": [
+                        "type": "object",
+                        "properties": [
+                            "id": ["type": "string", "description": "条目 id，8 位小写 hex（见 list_inbox）"],
+                            "dest_dir": ["type": "string", "description": "目标目录，相对资料库根，如 「开发/工具」"],
+                        ],
+                        "required": ["id", "dest_dir"],
+                    ],
+                    "description": "要归位的条目，一次可以很多条",
+                ],
+            ],
+            required: ["moves"]
+        ),
     ]
 
     private static let deleteDefinition: [String: Any] = [
