@@ -68,6 +68,7 @@ import dev.curator.reader.ui.TreeState
 import dev.curator.reader.ui.common.CapsuleSegments
 import dev.curator.reader.ui.common.DetailCoverImage
 import dev.curator.reader.ui.common.DetailMaxWidth
+import dev.curator.reader.ui.common.fadingEdges
 import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.GhostButton
@@ -120,10 +121,11 @@ fun DetailScreen(
     // 会顶动内容区。内容区由 weight(1f) 定界，进度条是内容区顶缘的**常驻覆层**
     // （alpha 门控显隐，不参与布局）。
     val onMove = remember { { showMoveSheet = true } }
-    // 修订 15：整个详情（顶栏 + 内容）收在最宽 [DetailMaxWidth] 的列里、水平居中——pad 的宽栏上顶栏与正文
+    // 2026-12-01（用户：「detail 没有 100% 宽度」）：顶栏与页头占满整栏，只有 markdown 正文封顶 [DetailMaxWidth] 居中（同 Mac）。
+    // 原修订 15：整个详情（顶栏 + 内容）收在最宽 [DetailMaxWidth] 的列里、水平居中——pad 的宽栏上顶栏与正文
     // 共用一条左缘，正文行长照 Mac 端的口径；栏比它窄（手机）时铺满，不变
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxHeight()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             DetailTopBar(vm = vm, onBack = onBack, onMove = onMove)
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 when (state) {
@@ -183,7 +185,7 @@ fun DetailScreen(
 internal fun DetailPlaceholder() {
     val colors = LocalReaderColors.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxHeight()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             ScreenHeader(title = "")
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
@@ -274,6 +276,7 @@ private fun DetailContent(
                 .fillMaxSize()
                 .zIndex(if (state.viewingOriginal) 0f else 1f)
                 .then(if (state.viewingOriginal) Modifier.alpha(0f) else Modifier)
+                .fadingEdges()
                 .verticalScroll(bodyScroll),
             feedback = {
                 // 移动失败就地反馈（入口在顶栏 📁，成功经状态流即时刷新详情/列表/树）

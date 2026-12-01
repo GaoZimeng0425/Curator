@@ -63,6 +63,14 @@ interface ReadApi {
     @GET("api/v1/items/{id}")
     suspend fun item(@Path("id") id: String): ItemDetail
 
+    /** Wiki 页列表（2026-12-01）：更新时间倒序，服务端定序 */
+    @GET("api/v1/wiki")
+    suspend fun wikiPages(): WikiPagesResponse
+
+    /** 一页 Wiki；页名含中文，Retrofit 的 @Path 逐个百分号编码 */
+    @GET("api/v1/wiki/{slug}")
+    suspend fun wikiPage(@Path("slug") slug: String): WikiPageDto
+
     @GET("api/v1/search")
     suspend fun search(
         @Query("q") query: String,

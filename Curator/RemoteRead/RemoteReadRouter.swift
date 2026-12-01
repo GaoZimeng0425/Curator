@@ -56,6 +56,9 @@ nonisolated enum RemoteReadRouter {
         /// 只读这份保存的列表，不是库条目
         case sources
         case sourceItems(source: SourceSection, shelf: String, page: Int, pageSize: Int)
+        /// Wiki 页（2026-12-01：Mac 能看的手机也要能看）：页列表 / 一页的内容
+        case wikiPages
+        case wikiPage(slug: String)
         // 手机写面（FR2.2 · 261122-android-share-capture）：POST 仅限两写路由——
         // 命中后由引擎收体接管（Content-Length 读体），不进 GET 处理链
         case capture
@@ -149,12 +152,22 @@ nonisolated enum RemoteReadRouter {
             return .tags
         default:
             // 2026-11-29 新增的三个只读端点单独放一个函数：免得这里的分支复杂度过 lint 红线
-            return sidebarAndSourcesRoute(segments.first, segmentCount: segments.count, query: query)
+            return sidebarAndSourcesRoute(
+                segments.first,
+                segmentCount: segments.count,
+                query: query,
+                wikiSlug: segments.count == 2 ? segments[1] : nil
+            )
         }
     }
 
     /// 2026-11-29 新增的三个只读端点：sidebar / sources / source-items
-    private static func sidebarAndSourcesRoute(_ first: String?, segmentCount: Int, query: [String: String]) -> Route? {
+    private static func sidebarAndSourcesRoute(
+        _ first: String?,
+        segmentCount: Int,
+        query: [String: String],
+        wikiSlug: String? = nil
+    ) -> Route? {
         switch first {
         case "sidebar" where segmentCount == 1:
             // 侧栏结构：与 Mac 侧栏同一投影——scopes / 目录组 / 标签组
@@ -162,6 +175,12 @@ nonisolated enum RemoteReadRouter {
         case "sources" where segmentCount == 1:
             // 来源列表：B 站 / Dia 各有哪些清单
             return .sources
+        case "wiki" where segmentCount == 1:
+            return .wikiPages
+        case "wiki" where segmentCount == 2:
+            // 页名经路径段传（URLComponents 已解码中文）；不合法 → 不成路（同构 404）
+            guard let slug = wikiSlug, WikiPageCodec.isValidSlug(slug) else { return nil }
+            return .wikiPage(slug: slug)
         case "source-items" where segmentCount == 1:
             // 某一页清单的条目。source 只认两个来源、shelf 是清单 id（经 query 传：id 里有冒号、#、/ 等，
             // 不能放进路径段）；缺了或非法 → 整条不成路。没同步过 / 清单不存在由业务层回 404

@@ -39,6 +39,8 @@ nonisolated enum RemoteReadModels {
         var author: String?
         /// 视频时长（秒）；缺省 nil——不猜格式（WikiItem duration 契约）
         var duration: Int?
+        /// 所在目录（相对资料库根；"_inbox" = 待整理，"" = 根目录）——手机列表行与 Mac 一样标出目录（2026-12-01）
+        var dir: String?
     }
 
     struct PageMeta: Codable, Equatable, Sendable {
@@ -154,12 +156,15 @@ nonisolated enum RemoteReadModels {
     static func sidebarScopeEntries(
         totalCount: Int,
         starredCount: Int,
-        inboxCount: Int
+        inboxCount: Int,
+        wikiPageCount: Int = 0
     ) -> [SidebarScopeEntry] {
+        // Wiki 紧跟待整理（与 Mac 侧栏同序，2026-12-01）；count = 页数
         let fixed = [
             SidebarScopeEntry(id: "all", title: "全部", count: totalCount),
             SidebarScopeEntry(id: "starred", title: "星标", count: starredCount),
             SidebarScopeEntry(id: "inbox", title: "待整理", count: inboxCount),
+            SidebarScopeEntry(id: "wiki", title: "Wiki", count: wikiPageCount),
         ]
         let sources = SourceSection.allCases.map { section in
             SidebarScopeEntry(id: sourceScopeID(section), title: section.title, count: 0)
@@ -174,13 +179,15 @@ nonisolated enum RemoteReadModels {
         tree: [WikiTree.Node],
         topTags: [(tag: String, count: Int)],
         starredCount: Int,
-        inboxCount: Int
+        inboxCount: Int,
+        wikiPageCount: Int = 0
     ) -> SidebarResponse {
         SidebarResponse(
             scopes: sidebarScopeEntries(
                 totalCount: items.count,
                 starredCount: starredCount,
-                inboxCount: inboxCount
+                inboxCount: inboxCount,
+                wikiPageCount: wikiPageCount
             ),
             directories: SidebarDirectorySection(title: "目录", items: tree.map(treeNode(from:))),
             tags: SidebarTagSection(
@@ -300,6 +307,62 @@ nonisolated enum RemoteReadModels {
         )
     }
 
+    // MARK: Wiki 页（2026-12-01：GET /api/v1/wiki、/api/v1/wiki/<slug>）
+
+    struct WikiPageSummary: Codable, Equatable, Sendable {
+        var slug: String
+        var title: String
+        var summary: String
+        /// 更新时间，epoch 秒（与条目的 created 同口径）
+        var updated: Int
+        var refCount: Int
+    }
+
+    struct WikiPagesResponse: Codable, Equatable, Sendable {
+        var pages: [WikiPageSummary]
+    }
+
+    /// 页里引用的一条：在不在库、库里的标题（端侧列「引用的条目」、点了开详情）
+    struct WikiPageRef: Codable, Equatable, Sendable {
+        var id: String
+        var title: String?
+        var inLibrary: Bool
+    }
+
+    struct WikiPageResponse: Codable, Equatable, Sendable {
+        var slug: String
+        var title: String
+        var summary: String
+        var updated: Int
+        /// 已渲染的 markdown：[[id|短名]] 换成 [短名](curator-item://id)，库里没有的标「已不在库」——与 Mac 同一个渲染
+        var markdown: String
+        var refs: [WikiPageRef]
+    }
+
+    static func wikiPageSummary(_ page: WikiPage) -> WikiPageSummary {
+        WikiPageSummary(
+            slug: page.slug,
+            title: page.title,
+            summary: page.summary,
+            updated: Int(page.updated.timeIntervalSince1970),
+            refCount: page.itemRefs.count
+        )
+    }
+
+    static func wikiPageResponse(_ page: WikiPage, title: (String) -> String?) -> WikiPageResponse {
+        WikiPageResponse(
+            slug: page.slug,
+            title: page.title,
+            summary: page.summary,
+            updated: Int(page.updated.timeIntervalSince1970),
+            markdown: WikiPageRender.markdown(page.body, title: title),
+            refs: page.itemRefs.map { id in
+                let itemTitle = title(id)
+                return WikiPageRef(id: id, title: itemTitle, inLibrary: itemTitle != nil)
+            }
+        )
+    }
+
     // MARK: 手机写面（FR2.2 · 261122-android-share-capture：POST /api/v1/move）
 
     /// move 请求体：{id, destDir}——字段 camelCase 与 Android 端逐字段同名。
@@ -332,7 +395,8 @@ nonisolated enum RemoteReadModels {
             hasImage: item.image != nil,
             status: item.status?.rawValue,
             author: item.author,
-            duration: item.duration
+            duration: item.duration,
+            dir: (item.path as NSString).deletingLastPathComponent
         )
     }
 

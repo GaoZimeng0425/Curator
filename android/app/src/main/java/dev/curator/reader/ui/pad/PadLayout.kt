@@ -44,3 +44,15 @@ fun paneScaffoldDirectiveFor(info: WindowAdaptiveInfo): PaneScaffoldDirective =
     calculatePaneScaffoldDirective(
         if (padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane) info else COMPACT_INFO,
     )
+
+/**
+ * 侧栏常驻的窗宽下界（2026-12-01 用户：「不应该只有点击顶部才能出现分类」）：Pad 横屏（约 1360dp）放得下
+ * 侧栏 | 列表 | 详情 三栏，与 Mac 同骨架；更窄的双栏（Pad 竖屏约 900dp）侧栏仍收在左栏顶部的按钮里。
+ */
+const val SIDEBAR_PANE_MIN_DP = 1200
+
+/** 侧栏常驻的宽度 */
+const val SIDEBAR_PANE_WIDTH_DP = 260
+
+/** 窗宽 → 侧栏是否常驻（纯函数） */
+fun showsSidebarPane(widthDp: Int): Boolean = widthDp >= SIDEBAR_PANE_MIN_DP

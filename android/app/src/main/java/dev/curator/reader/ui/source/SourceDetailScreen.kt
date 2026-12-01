@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.curator.reader.data.SourceItemDto
 import dev.curator.reader.ui.common.DetailCoverImage
-import dev.curator.reader.ui.common.DetailMaxWidth
+import dev.curator.reader.ui.common.fadingEdges
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.GhostButton
 import dev.curator.reader.ui.common.ScreenHeader
@@ -66,9 +66,9 @@ import dev.curator.reader.ui.theme.LocalReaderColors
 @Composable
 fun SourceDetailScreen(vm: SourceViewModel, onBack: (() -> Unit)?) {
     val item = vm.selected
-    // 修订 15：整个详情收在最宽 [DetailMaxWidth] 的列里、居中（同库详情）；栏更窄时铺满，不变
+    // 2026-12-01：详情占满整栏，只有正文封顶 [DetailMaxWidth] 居中（同库详情、同 Mac）
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxHeight()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             SourceDetailTopBar(vm = vm, item = item, onBack = onBack)
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (item == null) {
@@ -142,7 +142,7 @@ private fun InLibraryMark() {
 private fun SourceDetailContent(vm: SourceViewModel, item: SourceItemDto) {
     DetailBody(
         facts = detailFactsOf(item),
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxSize().fadingEdges().verticalScroll(rememberScrollState()),
         feedback = { CaptureFeedback(vm = vm, item = item) },
     )
 }

@@ -92,6 +92,16 @@ class DtoTest {
     }
 
     @Test
+    fun `parses a wiki page with rendered markdown and refs`() {
+        val page = json.decodeFromString<dev.curator.reader.data.WikiPageDto>(fixture("wiki-page.json"))
+
+        assertEquals("agent-记忆库", page.slug)
+        assertTrue("条目引用已是 curator-item 链接", page.markdown.contains("curator-item://e273e10f"))
+        assertEquals(listOf(true, false), page.refs.map { it.inLibrary })
+        assertNull("不在库的没有标题", page.refs[1].title)
+    }
+
+    @Test
     fun `parses login required and sync failure like the mac shows`() {
         val decoded = json.decodeFromString<SourcesResponse>(fixture("sources-login.json"))
 

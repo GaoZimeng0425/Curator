@@ -34,6 +34,8 @@ data class ItemSummary(
     val status: String? = null,
     val author: String? = null,
     val duration: Int? = null,
+    /** 所在目录（"_inbox" = 待整理，"" = 根目录）；旧服务端不给 = null */
+    val dir: String? = null,
 )
 
 @Serializable
@@ -231,4 +233,41 @@ data class MoveRequest(
 data class MoveResult(
     val moved: Boolean,
     val path: String,
+)
+
+// —— Wiki 页（2026-12-01：Mac 能看的手机也要能看）——
+// GET /api/v1/wiki、GET /api/v1/wiki/{slug} 的响应，键名与服务端 RemoteReadModels 逐字一致。
+// 页是 agent 读了条目之后写的综述；markdown 由 Mac 渲染好（条目引用已是 curator-item://<id> 链接）。
+
+/** 页列表的一项；updated = epoch 秒 */
+@Serializable
+data class WikiPageSummaryDto(
+    val slug: String,
+    val title: String,
+    val summary: String = "",
+    val updated: Long,
+    val refCount: Int = 0,
+)
+
+@Serializable
+data class WikiPagesResponse(
+    val pages: List<WikiPageSummaryDto> = emptyList(),
+)
+
+/** 页里引用的一条：库里没有了 inLibrary = false、title = null */
+@Serializable
+data class WikiPageRefDto(
+    val id: String,
+    val title: String? = null,
+    val inLibrary: Boolean = false,
+)
+
+@Serializable
+data class WikiPageDto(
+    val slug: String,
+    val title: String,
+    val summary: String = "",
+    val updated: Long,
+    val markdown: String,
+    val refs: List<WikiPageRefDto> = emptyList(),
 )

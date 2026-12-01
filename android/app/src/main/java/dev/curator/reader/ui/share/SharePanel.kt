@@ -1,5 +1,6 @@
 package dev.curator.reader.ui.share
 
+import dev.curator.reader.ui.common.fadingEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -131,6 +132,7 @@ private fun SharePanel(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .fadingEdges()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

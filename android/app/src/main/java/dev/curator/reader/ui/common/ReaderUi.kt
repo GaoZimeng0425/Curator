@@ -196,8 +196,11 @@ fun CapsuleSegments(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     segmentWidth: Dp = 58.dp,
+    /** 每段各自的宽度（跟着文字走，如来源页的清单条）；不给 = 每段都是 [segmentWidth] */
+    segmentWidths: List<Dp>? = null,
 ) {
     val colors = LocalReaderColors.current
+    val widths = segmentWidths?.takeIf { it.size == options.size } ?: List(options.size) { segmentWidth }
     Box(
         modifier
             .clip(RoundedCornerShape(50))
@@ -205,8 +208,12 @@ fun CapsuleSegments(
             .padding(3.dp),
     ) {
         val offset by androidx.compose.animation.core.animateDpAsState(
-            targetValue = segmentWidth * selected,
+            targetValue = widths.take(selected.coerceIn(0, widths.size)).fold(0.dp) { sum, w -> sum + w },
             label = "capsule-segment-thumb",
+        )
+        val thumbWidth by androidx.compose.animation.core.animateDpAsState(
+            targetValue = widths.getOrElse(selected) { segmentWidth },
+            label = "capsule-segment-thumb-width",
         )
         // 滑块层先声明=垫底；matchParentSize 不参与测高（高度由文字行决定）
         Box(Modifier.matchParentSize()) {
@@ -214,7 +221,7 @@ fun CapsuleSegments(
                 Modifier
                     .offset(x = offset)
                     .fillMaxHeight()
-                    .width(segmentWidth)
+                    .width(thumbWidth)
                     .clip(RoundedCornerShape(50))
                     .background(colors.Light),
             )
@@ -223,7 +230,7 @@ fun CapsuleSegments(
             options.forEachIndexed { index, label ->
                 Box(
                     Modifier
-                        .width(segmentWidth)
+                        .width(widths[index])
                         .clickable(enabled = selected != index) { onSelect(index) }
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
@@ -298,5 +305,29 @@ fun DetailCoverImage(model: Any?) {
                 if (state is AsyncImagePainter.State.Error) visible = false
             },
         )
+    }
+}
+
+/**
+ * 顶栏图标按钮（2026-12-01 用户：「顶部样式不好看, 根本看不出来能点击」）：36dp 圆形 Surf2 底 + T1 图标，
+ * 一眼看得出是按钮；按下有涟漪（clip 先于 clickable）。顶栏的侧栏 / 搜索 / 清除过滤都用它。
+ */
+@Composable
+fun HeaderIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalReaderColors.current
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(colors.Surf2)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(icon, contentDescription = contentDescription, tint = colors.T1, modifier = Modifier.size(20.dp))
     }
 }

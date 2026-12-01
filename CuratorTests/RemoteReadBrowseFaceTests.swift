@@ -278,11 +278,15 @@ extension RemoteReadBrowseFaceTests {
 
         XCTAssertEqual(
             sidebar.scopes.map(\.id),
-            ["all", "starred", "inbox", "source:bilibili", "source:dia"],
-            "顺序固定：all / starred / inbox，其后来源按 SourceSection.allCases"
+            ["all", "starred", "inbox", "wiki", "source:bilibili", "source:dia"],
+            "顺序固定：all / starred / inbox / wiki（2026-12-01，同 Mac 侧栏），其后来源按 SourceSection.allCases"
         )
-        XCTAssertEqual(sidebar.scopes.map(\.title), ["全部", "星标", "待整理", "B 站", "Dia"])
-        XCTAssertEqual(sidebar.scopes.map(\.count), [5, 1, 1, 0, 0], "全部 / 星标 / 待整理；来源目录那两行不带计数（同 Mac 侧栏）")
+        XCTAssertEqual(sidebar.scopes.map(\.title), ["全部", "星标", "待整理", "Wiki", "B 站", "Dia"])
+        XCTAssertEqual(
+            sidebar.scopes.map(\.count),
+            [5, 1, 1, 0, 0, 0],
+            "全部 / 星标 / 待整理 / Wiki 页数；来源目录那两行不带计数（同 Mac 侧栏）"
+        )
 
         XCTAssertEqual(sidebar.directories.title, "目录")
         XCTAssertEqual(
@@ -412,14 +416,53 @@ extension RemoteReadBrowseFaceTests {
     /// 纯函数直测：scopes 顺序固定、0 照给、来源目录那两行不带计数
     func testScopeEntriesOrderAndCounts() {
         XCTAssertEqual(
-            RemoteReadModels.sidebarScopeEntries(totalCount: 1295, starredCount: 0, inboxCount: 46),
+            RemoteReadModels.sidebarScopeEntries(totalCount: 1295, starredCount: 0, inboxCount: 46, wikiPageCount: 1),
             [
                 RemoteReadModels.SidebarScopeEntry(id: "all", title: "全部", count: 1295),
                 RemoteReadModels.SidebarScopeEntry(id: "starred", title: "星标", count: 0),
                 RemoteReadModels.SidebarScopeEntry(id: "inbox", title: "待整理", count: 46),
+                // Wiki 紧跟待整理，与 Mac 侧栏同序（2026-12-01：Mac 能看的手机也要能看）
+                RemoteReadModels.SidebarScopeEntry(id: "wiki", title: "Wiki", count: 1),
                 RemoteReadModels.SidebarScopeEntry(id: "source:bilibili", title: "B 站", count: 0),
                 RemoteReadModels.SidebarScopeEntry(id: "source:dia", title: "Dia", count: 0),
             ]
         )
+    }
+}
+
+// MARK: - Wiki 页（2026-12-01：Mac 能看的手机也要能看）
+
+extension RemoteReadBrowseFaceTests {
+    func testWikiRoutes() throws {
+        XCTAssertEqual(try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/wiki"), .wikiPages)
+        XCTAssertEqual(
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/wiki/agent-%E8%AE%B0%E5%BF%86%E5%BA%93"),
+            .wikiPage(slug: "agent-记忆库"),
+            "中文页名经百分号编码传"
+        )
+        XCTAssertNil(try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/wiki/..%2Fetc"), "页名不合法不成路")
+        XCTAssertNil(try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/wiki"), "只读")
+    }
+
+    /// 页列表 + 一页的内容：引用渲染成可点链接（与 Mac 同一个渲染），引用表标出在不在库；没有的页 404
+    func testWikiPagesAndPageAreServed() async throws {
+        let item = try library.create(WikiItem(id: "a1b2c3d4", title: "memorix", url: "https://example.com/m", type: .product))
+        try library.writePage(slug: "memory", title: "记忆", summary: "一句话", body: "见 [[\(item.id)|memorix]] 与 [[deadbeef]]")
+        let token = try startServer()
+
+        let (listBody, listResponse) = try await send("/api/v1/wiki", token: token)
+        XCTAssertEqual(listResponse.statusCode, 200)
+        let list = try JSONDecoder().decode(RemoteReadModels.WikiPagesResponse.self, from: listBody)
+        XCTAssertEqual(list.pages.map(\.slug), ["memory"])
+        XCTAssertEqual(list.pages.first?.refCount, 2)
+
+        let (pageBody, pageResponse) = try await send("/api/v1/wiki/memory", token: token)
+        XCTAssertEqual(pageResponse.statusCode, 200)
+        let page = try JSONDecoder().decode(RemoteReadModels.WikiPageResponse.self, from: pageBody)
+        XCTAssertEqual(page.markdown, "见 [memorix](curator-item://a1b2c3d4) 与 ~~deadbeef~~（已不在库）")
+        XCTAssertEqual(page.refs.map(\.inLibrary), [true, false])
+
+        let (_, missing) = try await send("/api/v1/wiki/nope", token: token)
+        XCTAssertEqual(missing.statusCode, 404)
     }
 }

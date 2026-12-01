@@ -3,10 +3,18 @@ package dev.curator.reader.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import dev.curator.reader.ui.common.HeaderIconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +51,12 @@ import dev.curator.reader.ui.pad.PadLibraryPane
 import dev.curator.reader.ui.pad.PadPane
 import dev.curator.reader.ui.pad.PadSidebarPane
 import dev.curator.reader.ui.pad.PadState
+import dev.curator.reader.ui.pad.SIDEBAR_PANE_WIDTH_DP
+import dev.curator.reader.ui.pad.SidebarToggleButton
+import dev.curator.reader.ui.pad.showsSidebarPane
+import dev.curator.reader.ui.wiki.WikiListScreen
+import dev.curator.reader.ui.wiki.WikiPageScreen
+import dev.curator.reader.ui.wiki.WikiViewModel
 import dev.curator.reader.ui.pad.SelectionReconcile
 import dev.curator.reader.ui.pad.padLayoutMode
 import dev.curator.reader.ui.pad.paneScaffoldDirectiveFor
@@ -55,6 +69,10 @@ import dev.curator.reader.ui.source.SourceViewModel
 import dev.curator.reader.ui.source.openSource
 import dev.curator.reader.ui.source.sourceRoutes
 import dev.curator.reader.ui.theme.LocalReaderColors
+
+/** Wiki 页列表 / 阅读页（手机主 NavHost，2026-12-01） */
+private const val WIKI_ROUTE = "wiki"
+private const val WIKI_PAGE_ROUTE = "wiki-page"
 
 /**
  * 应用根（FR7.1/FR8.1）：无连接 → 连接屏；已连接 → 库浏览。
@@ -117,6 +135,31 @@ private fun PhoneRoot(vm: AppViewModel, pad: PadState) {
                 onOpenSettings = { nav.navigate("settings") },
                 // 修订 14：抽屉的「B 站」「Dia」→ 来源列表页（只读 Mac 上保存下来的清单；收藏在详情页一条条点）
                 onOpenSource = { sourceId -> nav.openSource(sourceId) },
+                // 2026-12-01：Wiki（Mac 能看的手机也要能看）
+                onOpenWiki = { nav.navigate(WIKI_ROUTE) },
+            )
+        }
+        composable(WIKI_ROUTE) {
+            val wikiVm: WikiViewModel = viewModel(factory = WikiViewModel.factory(vm))
+            WikiListScreen(
+                vm = wikiVm,
+                leading = { HeaderIconButton(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = { nav.popBackStack() }) },
+                onOpenPage = { slug ->
+                    wikiVm.open(slug)
+                    nav.navigate(WIKI_PAGE_ROUTE)
+                },
+                onChangeConnection = changeConnection,
+            )
+        }
+        composable(WIKI_PAGE_ROUTE) {
+            // 阅读页与列表页共用列表那一段持有的 VM
+            val parent = remember { nav.getBackStackEntry(WIKI_ROUTE) }
+            val wikiVm: WikiViewModel = viewModel(viewModelStoreOwner = parent, factory = WikiViewModel.factory(vm))
+            WikiPageScreen(
+                vm = wikiVm,
+                onBack = { nav.popBackStack() },
+                onOpenItem = openItem,
+                onChangeConnection = changeConnection,
             )
         }
         composable("detail") {
@@ -236,23 +279,70 @@ private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
         if (pad.pane == PadPane.Source && pad.sourceId == null) pad.showLibrary()
     }
 
-    ListDetailPaneScaffold(
-        directive = navigator.scaffoldDirective,
-        scaffoldState = navigator.scaffoldState,
-        listPane = {
-            // AnimatedPane 只当标准 pane 容器用：双栏常显，没有转场可跑
-            AnimatedPane {
-                PadListPane(vm = vm, pad = pad, onChangeConnection = onChangeConnection)
+    // 侧栏常驻（2026-12-01 用户：「不应该只有点击顶部才能出现分类」）：Pad 横屏三栏，与 Mac 同骨架；
+    // 更窄的双栏（Pad 竖屏）侧栏仍收在左栏顶部的按钮里
+    val sidebarPinned = showsSidebarPane(LocalConfiguration.current.screenWidthDp)
+    LaunchedEffect(sidebarPinned, pad.pane) {
+        // 侧栏常驻时左栏不再原地换成侧栏：回到打开它之前的那一栏
+        if (sidebarPinned && pad.pane == PadPane.Sidebar) pad.closeSidebar()
+    }
+    val wikiVm = padWikiViewModel(vm)
+    val onScope = padScopeHandler(vm, pad)
+
+    Row(Modifier.fillMaxSize()) {
+        if (sidebarPinned) {
+            Box(Modifier.width(SIDEBAR_PANE_WIDTH_DP.dp).fillMaxHeight()) {
+                PadSidebarPane(
+                    vm = vm,
+                    activeSourceId = if (pad.pane == PadPane.Source) pad.sourceId else null,
+                    activeWiki = pad.pane == PadPane.Wiki,
+                    settingsOpen = pad.settingsOpen,
+                    onBack = null,
+                    onScope = onScope,
+                    onSelectDirectory = { dir ->
+                        vm.selectDirectory(dir)
+                        pad.showLibrary()
+                    },
+                    onTag = { tag ->
+                        vm.selectTag(tag)
+                        pad.showLibrary()
+                    },
+                    onStatus = { raw ->
+                        vm.selectStatus(raw)
+                        pad.showLibrary()
+                    },
+                    onToggleSettings = { pad.settingsOpen = !pad.settingsOpen },
+                )
             }
-        },
-        detailPane = {
-            AnimatedPane {
-                Box(Modifier.fillMaxSize().background(colors.Bg)) {
-                    PadDetailPane(vm = vm, pad = pad, onChangeConnection = onChangeConnection)
-                }
-            }
-        },
-    )
+            VerticalDivider(color = colors.Border, thickness = 0.5.dp)
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            ListDetailPaneScaffold(
+                directive = navigator.scaffoldDirective,
+                scaffoldState = navigator.scaffoldState,
+                listPane = {
+                    // AnimatedPane 只当标准 pane 容器用：双栏常显，没有转场可跑
+                    AnimatedPane {
+                        PadListPane(
+                            vm = vm,
+                            pad = pad,
+                            wikiVm = wikiVm,
+                            sidebarPinned = sidebarPinned,
+                            onScope = onScope,
+                            onChangeConnection = onChangeConnection,
+                        )
+                    }
+                },
+                detailPane = {
+                    AnimatedPane {
+                        Box(Modifier.fillMaxSize().background(colors.Bg)) {
+                            PadDetailPane(vm = vm, pad = pad, wikiVm = wikiVm, onChangeConnection = onChangeConnection)
+                        }
+                    }
+                },
+            )
+        }
+    }
 
     // 系统返回键：右栏是设置就回详情 / 空态；左栏是侧栏 / 搜索 / 来源就回库列表；否则不拦（默认行为）。
     // 详情不占这层——列表常显，没有「返回列表」这一步。
@@ -271,15 +361,55 @@ private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
     }
 }
 
-/** 左栏：按 [PadState.pane] 四选一。侧栏是「盖」在原来那一栏上的——☰ 记下打开前是哪一栏，← 回去 */
+/** 侧栏里点了一个范围行（常驻侧栏与原地换上的侧栏共用） */
 @Composable
-private fun PadListPane(vm: AppViewModel, pad: PadState, onChangeConnection: () -> Unit) {
-    val colors = LocalReaderColors.current
+private fun padScopeHandler(vm: AppViewModel, pad: PadState): (ScopeAction) -> Unit = { action ->
+    when (action) {
+        ScopeAction.All -> {
+            vm.selectDirectory(null)
+            pad.showLibrary()
+        }
+        ScopeAction.Inbox -> {
+            vm.selectDirectory("_inbox")
+            pad.showLibrary()
+        }
+        ScopeAction.Starred -> {
+            vm.selectStarred()
+            pad.showLibrary()
+        }
+        // 修订 14：来源行进来源的条目列表（读 Mac 上保存下来的清单，只读），不是库过滤
+        is ScopeAction.Source -> pad.showSource(action.raw)
+        // 2026-12-01：Wiki 页列表（Mac 能看的手机也要能看）
+        ScopeAction.Wiki -> pad.showWiki()
+    }
+}
+
+/** Wiki 页里点了条目：回到「全部」并选中那一条（同 Mac 的 revealItem） */
+private fun revealItemOnPad(vm: AppViewModel, pad: PadState, id: String) {
+    vm.selectDirectory(null)
+    pad.showLibrary()
+    pad.open(id)
+    vm.openItem(id)
+}
+
+/** 左栏：按 [PadState.pane] 五选一。侧栏不常驻时是「盖」在原来那一栏上的——侧栏按钮记下打开前是哪一栏，← 回去 */
+@Composable
+private fun PadListPane(
+    vm: AppViewModel,
+    pad: PadState,
+    wikiVm: WikiViewModel,
+    sidebarPinned: Boolean,
+    onScope: (ScopeAction) -> Unit,
+    onChangeConnection: () -> Unit,
+) {
+    // 侧栏常驻时顶栏不放侧栏按钮
+    val openSidebar: (() -> Unit)? = if (sidebarPinned) null else pad::openSidebar
+    val sidebarButton: (@Composable () -> Unit)? = openSidebar?.let { open -> { SidebarToggleButton(onClick = open) } }
     when (pad.pane) {
         PadPane.Library -> PadLibraryPane(
             vm = vm,
             selectedId = pad.selectedId,
-            onOpenSidebar = pad::openSidebar,
+            onOpenSidebar = openSidebar,
             onOpenSearch = pad::showSearch,
             onOpenItem = { id ->
                 pad.open(id)
@@ -291,26 +421,10 @@ private fun PadListPane(vm: AppViewModel, pad: PadState, onChangeConnection: () 
         PadPane.Sidebar -> PadSidebarPane(
             vm = vm,
             activeSourceId = if (pad.sidebarFrom == PadPane.Source) pad.sourceId else null,
+            activeWiki = pad.sidebarFrom == PadPane.Wiki,
             settingsOpen = pad.settingsOpen,
             onBack = pad::closeSidebar,
-            onScope = { action ->
-                when (action) {
-                    ScopeAction.All -> {
-                        vm.selectDirectory(null)
-                        pad.showLibrary()
-                    }
-                    ScopeAction.Inbox -> {
-                        vm.selectDirectory("_inbox")
-                        pad.showLibrary()
-                    }
-                    ScopeAction.Starred -> {
-                        vm.selectStarred()
-                        pad.showLibrary()
-                    }
-                    // 修订 14：来源行进来源的条目列表（读 Mac 上保存下来的清单，只读），不是库过滤
-                    is ScopeAction.Source -> pad.showSource(action.raw)
-                }
-            },
+            onScope = onScope,
             onSelectDirectory = { dir ->
                 vm.selectDirectory(dir)
                 pad.showLibrary()
@@ -357,12 +471,7 @@ private fun PadListPane(vm: AppViewModel, pad: PadState, onChangeConnection: () 
                     pad.sourceLibraryId = null
                     pad.settingsOpen = false
                 },
-                // 顶栏是 ☰（同库列表）：打开侧栏换别的范围 / 别的来源
-                leading = {
-                    IconButton(onClick = pad::openSidebar) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录", tint = colors.T2)
-                    }
-                },
+                leading = sidebarButton,
                 // 换了清单：右栏里上一条的内容收掉（新的清单旁边不该留着上一条的预览）
                 onShelfSelected = {
                     pad.sourcePreviewId = null
@@ -370,12 +479,24 @@ private fun PadListPane(vm: AppViewModel, pad: PadState, onChangeConnection: () 
                 },
             )
         }
+
+        PadPane.Wiki -> WikiListScreen(
+            vm = wikiVm,
+            leading = sidebarButton,
+            onOpenPage = { slug ->
+                pad.wikiSlug = slug
+                pad.settingsOpen = false
+                wikiVm.open(slug)
+            },
+            onChangeConnection = onChangeConnection,
+            selectedSlug = pad.wikiSlug,
+        )
     }
 }
 
-/** 右栏：设置 > 来源那边的内容 > 库的选中项 > 空态 */
+/** 右栏：设置 > 来源那边的内容 / Wiki 页 > 库的选中项 > 空态 */
 @Composable
-private fun PadDetailPane(vm: AppViewModel, pad: PadState, onChangeConnection: () -> Unit) {
+private fun PadDetailPane(vm: AppViewModel, pad: PadState, wikiVm: WikiViewModel, onChangeConnection: () -> Unit) {
     when {
         // 设置占着右栏：点左栏任一条目让位回去
         pad.settingsOpen -> SettingsScreen(vm = vm, onBack = null)
@@ -396,6 +517,22 @@ private fun PadDetailPane(vm: AppViewModel, pad: PadState, onChangeConnection: (
             }
         }
 
+        pad.pane == PadPane.Wiki -> {
+            val slug = pad.wikiSlug
+            if (slug == null) {
+                DetailPlaceholder()
+            } else {
+                // 从别处回到 Wiki、或进程重建后：右栏补取那一页
+                LaunchedEffect(slug) { wikiVm.open(slug) }
+                WikiPageScreen(
+                    vm = wikiVm,
+                    onBack = null,
+                    onOpenItem = { id -> revealItemOnPad(vm, pad, id) },
+                    onChangeConnection = onChangeConnection,
+                )
+            }
+        }
+
         else -> if (pad.selectedId == null) {
             // 以选中项为准，不读 vm.detailState 的残留：没有选中就是空态
             DetailPlaceholder()
@@ -403,6 +540,13 @@ private fun PadDetailPane(vm: AppViewModel, pad: PadState, onChangeConnection: (
             DetailScreen(vm = vm, onBack = null, onChangeConnection = onChangeConnection)
         }
     }
+}
+
+/** pad 里的 Wiki ViewModel：挂在 Activity 上；key 带仓库实例（换过连接就是另一个仓库） */
+@Composable
+private fun padWikiViewModel(vm: AppViewModel): WikiViewModel {
+    val repo = checkNotNull(vm.repository) { "Wiki 只在已连接 Curator 后可达" }
+    return viewModel(key = "pad-wiki:${System.identityHashCode(repo)}", factory = WikiViewModel.factory(vm))
 }
 
 /**

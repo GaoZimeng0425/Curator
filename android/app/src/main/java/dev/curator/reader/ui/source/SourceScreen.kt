@@ -130,7 +130,7 @@ private const val SEGMENT_MAX_TEXT_EM = 140f / SEGMENT_FONT_SP
 
 /**
  * 清单切换条：胶囊分段标准件在横向滚动里——段多到一行放不下时整条横向滚动（与 Mac 端 tab 条同口径）。
- * 标准件每段定宽、段内文字不自动省略，所以按最长的清单标题统一定一个放得下的段宽，超上限的标题截断。
+ * 每段宽度跟着自己的文字走（2026-12-01 用户裁决，同 Mac）；超上限的标题截断。
  * 高度恒定（总规矩 5），没有清单时空着。
  */
 @Composable
@@ -142,8 +142,10 @@ private fun ShelfBar(shelves: List<SourceShelfDto>, selectedId: String?, onSelec
     ) {
         if (shelves.isNotEmpty()) {
             val labels = shelves.map { fitShelfLabel(it.title, maxEm = SEGMENT_MAX_TEXT_EM / fontScale) }
-            val segmentWidth: Dp =
-                (labels.maxOf { emWidthOf(it) } * SEGMENT_FONT_SP * fontScale + SEGMENT_PADDING_DP).dp.coerceAtLeast(58.dp)
+            // 每段宽度跟着自己的文字走（2026-12-01 用户：「tab 切换宽度不对, 应该跟着文字走」；同 Mac 的胶囊分段）
+            val segmentWidths: List<Dp> = labels.map { label ->
+                (emWidthOf(label) * SEGMENT_FONT_SP * fontScale + SEGMENT_PADDING_DP).dp.coerceAtLeast(44.dp)
+            }
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
@@ -153,7 +155,7 @@ private fun ShelfBar(shelves: List<SourceShelfDto>, selectedId: String?, onSelec
                     options = labels,
                     selected = shelves.indexOfFirst { it.id == selectedId }.coerceAtLeast(0),
                     onSelect = { index -> onSelect(shelves[index].id) },
-                    segmentWidth = segmentWidth,
+                    segmentWidths = segmentWidths,
                 )
             }
         }

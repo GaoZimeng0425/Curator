@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -71,9 +73,11 @@ import dev.curator.reader.ui.SidebarState
 import dev.curator.reader.ui.common.CardSurface
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.ErrorPane
+import dev.curator.reader.ui.common.HeaderIconButton
 import dev.curator.reader.ui.common.ItemRow
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.common.timeBands
 import dev.curator.reader.ui.statusTitleOf
 import dev.curator.reader.ui.title
 import dev.curator.reader.ui.theme.LocalReaderColors
@@ -100,6 +104,7 @@ fun LibraryScreen(
     onChangeConnection: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSource: (String) -> Unit = {},
+    onOpenWiki: () -> Unit = {},
 ) {
     val colors = LocalReaderColors.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -121,6 +126,7 @@ fun LibraryScreen(
                             ScopeAction.Starred -> vm.selectStarred()
                             // 修订 14：来源行进来源列表页（读 Mac 上保存下来的清单，只读），不再是库过滤
                             is ScopeAction.Source -> onOpenSource(action.raw)
+                            ScopeAction.Wiki -> onOpenWiki()
                         }
                         scope.launch { drawerState.close() }
                     },
@@ -147,22 +153,17 @@ fun LibraryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = vm.filter.title,
+                // 顶栏按钮（2026-12-01 用户：「顶部样式不好看, 根本看不出来能点击, icon 也不对」）：圆底图标按钮
                 leading = {
-                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录", tint = colors.T2)
-                    }
+                    HeaderIconButton(Icons.Filled.Menu, contentDescription = "显示侧栏", onClick = { scope.launch { drawerState.open() } })
                 },
                 trailing = {
-                    Row {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 清除过滤（FR4.3）：过滤态才显示——回「全部」
                         if (vm.filter !is BrowseFilter.Directory) {
-                            IconButton(onClick = vm::clearFilter) {
-                                Icon(Icons.Filled.Close, contentDescription = "清除过滤", tint = colors.T2)
-                            }
+                            HeaderIconButton(Icons.Filled.Close, contentDescription = "清除过滤", onClick = vm::clearFilter)
                         }
-                        IconButton(onClick = onOpenSearch) {
-                            Icon(Icons.Filled.Search, contentDescription = "搜索", tint = colors.T2)
-                        }
+                        HeaderIconButton(Icons.Filled.Search, contentDescription = "搜索", onClick = onOpenSearch)
                     }
                 },
             )
@@ -194,6 +195,7 @@ internal fun SidebarContent(
     settingsRow: Boolean = true,
     settingsSelected: Boolean = false,
     activeSourceId: String? = null,
+    activeWiki: Boolean = false,
 ) {
     LazyColumn(Modifier.fadingEdges(top = 12.dp)) {
         item(key = "drawer-top") { Spacer(Modifier.height(12.dp)) }
@@ -204,6 +206,7 @@ internal fun SidebarContent(
             onSelectDirectory = onSelectDirectory,
             onTag = onTag,
             activeSourceId = activeSourceId,
+            activeWiki = activeWiki,
         )
         statusSection(filter = filter, onStatus = onStatus)
         // 「⚙ 设置」行：手机抽屉里是列表的最后一项；pad 侧栏里钉在侧栏底部（不在这里）
@@ -290,8 +293,8 @@ private fun PaginatedList(
                 }
             }
         } else {
-            // 时间分节吸顶（FR5.2）：今天/昨天/本周/更早，节标题随滚动吸顶
-            val sections = groupByTimeSection(state.items)
+            // 时间分节吸顶（FR5.2）：与 Mac 同一套分节（今天 / 昨天 / 过去 7 天 / 过去 30 天 / 按月 / 按年），节标题随滚动吸顶
+            val sections = timeBands(state.items, { it.created }).map { (band, bandItems) -> band.title to bandItems }
             sections.forEachIndexed { sectionIndex, (label, sectionItems) ->
                 stickyHeader(key = "section-$label") {
                     // v1.2 修订 2：首节头顶距收紧 6dp（与顶栏标题贴近），后续节头维持 14dp
@@ -317,27 +320,7 @@ private fun PaginatedList(
     }
 }
 
-// MARK: 时间分节（FR5.2，对齐 Mac 端口径：今天/昨天/本周/更早，本地时区自然日）
-
-private val timeSectionOrder = listOf("今天", "昨天", "本周", "更早")
-
-/** 按收藏时间分节（纯函数）：节序固定，节内保持服务端排序（created 降序）。 */
-private fun groupByTimeSection(items: List<ItemSummary>): List<Pair<String, List<ItemSummary>>> {
-    val today = LocalDate.now()
-    val grouped = items.groupBy { sectionLabelOf(it.created, today) }
-    return timeSectionOrder.mapNotNull { label -> grouped[label]?.let { label to it } }
-}
-
-private fun sectionLabelOf(epochSeconds: Long, today: LocalDate): String {
-    val date = Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
-    val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    return when {
-        !date.isBefore(today) -> "今天"
-        date.isEqual(today.minusDays(1)) -> "昨天"
-        !date.isBefore(weekStart) -> "本周"
-        else -> "更早"
-    }
-}
+// MARK: 时间分节（FR5.2；2026-12-01 起与 Mac 同口径，见 ui/common/TimeLabels.kt）
 
 /** 节标题（11sp T3，层级语言对齐 ScreenHeader 之下的微标注）；吸顶需不透明底防透叠 */
 @Composable
@@ -361,41 +344,27 @@ private fun TimeSectionHeader(label: String, first: Boolean) {
  *  修订 14 起 internal：来源列表页（ui/source）的首屏骨架复用这一个，不另画。 */
 @Composable
 internal fun SkeletonList() {
-    Column(
-        modifier = Modifier.fillMaxSize().fadingEdges(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        repeat(4) { SkeletonRow() }
+    Column(modifier = Modifier.fillMaxSize().fadingEdges()) {
+        repeat(6) { SkeletonRow() }
     }
 }
 
+/** 骨架行与索引行同形（2026-12-01，同 Mac）：左时间列｜标题 · 摘要 · 目录｜右缩略图 */
 @Composable
 private fun SkeletonRow() {
     val colors = LocalReaderColors.current
-    CardSurface(onClick = null) {
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.Surf2),
-        )
-        Spacer(Modifier.width(13.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 2.dp, end = 12.dp).width(40.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(colors.Surf2))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth(0.7f)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.Surf2),
-            )
-            Box(
-                Modifier
-                    .fillMaxWidth(0.45f)
-                    .height(11.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.Surf2),
-            )
+            Box(Modifier.fillMaxWidth(0.7f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(colors.Surf2))
+            Box(Modifier.fillMaxWidth(0.9f).height(11.dp).clip(RoundedCornerShape(4.dp)).background(colors.Surf2))
+            Box(Modifier.fillMaxWidth(0.35f).height(9.dp).clip(RoundedCornerShape(3.dp)).background(colors.Surf2))
         }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(6.dp)).background(colors.Surf2))
     }
 }
 
@@ -409,6 +378,8 @@ internal sealed interface ScopeAction {
     data object Inbox : ScopeAction
     /** 来源行：raw = 来源 id（如 bilibili / dia）——修订 14 起是进来源列表页的入参，不再过滤库列表 */
     data class Source(val raw: String) : ScopeAction
+    /** Wiki（2026-12-01：Mac 能看的手机也要能看）：进 Wiki 页列表，不是库过滤 */
+    data object Wiki : ScopeAction
 }
 
 /** 一行 scopes 的渲染输入：接口给的行 + 端侧分派出的点击目标 */
@@ -418,6 +389,7 @@ private fun scopeActionOf(id: String): ScopeAction? = when {
     id == "all" -> ScopeAction.All
     id == "starred" -> ScopeAction.Starred
     id == "inbox" -> ScopeAction.Inbox
+    id == "wiki" -> ScopeAction.Wiki
     // source:<raw>：raw 即来源 id；前缀后为空视为不认识
     id.startsWith("source:") -> id.removePrefix("source:").takeIf { it.isNotEmpty() }?.let { ScopeAction.Source(it) }
     else -> null
@@ -426,11 +398,12 @@ private fun scopeActionOf(id: String): ScopeAction? = when {
 /** scopes 行选中态：当前过滤维度与该行的点击目标相同即高亮。
  *  来源行：pad 侧栏里左栏正列着那个来源的条目时高亮（activeSourceId，修订 15）；
  *  手机上进来源列表页时抽屉已不可见，恒不高亮 */
-private fun isScopeSelected(filter: BrowseFilter, action: ScopeAction, activeSourceId: String?): Boolean = when (action) {
+private fun isScopeSelected(filter: BrowseFilter, action: ScopeAction, activeSourceId: String?, activeWiki: Boolean): Boolean = when (action) {
     ScopeAction.All -> filter is BrowseFilter.Directory && filter.dir == null
     ScopeAction.Inbox -> filter is BrowseFilter.Directory && filter.dir == "_inbox"
     ScopeAction.Starred -> filter is BrowseFilter.Starred
     is ScopeAction.Source -> action.raw == activeSourceId
+    ScopeAction.Wiki -> activeWiki
 }
 
 /** scopes 行图标：Dia 与将来新接的来源都用通用站点图标，图标色统一 T2（调用处） */
@@ -438,6 +411,7 @@ private fun scopeIconOf(action: ScopeAction): ImageVector = when (action) {
     ScopeAction.All -> Icons.Filled.Inventory2
     ScopeAction.Starred -> Icons.Filled.Star
     ScopeAction.Inbox -> Icons.Filled.MoveToInbox
+    ScopeAction.Wiki -> Icons.Filled.AutoStories
     is ScopeAction.Source -> when (action.raw) {
         "bilibili" -> Icons.Filled.PersonalVideo
         else -> Icons.Filled.Public
@@ -455,6 +429,7 @@ private fun LazyListScope.sidebarSections(
     onSelectDirectory: (String?) -> Unit,
     onTag: (String) -> Unit,
     activeSourceId: String? = null,
+    activeWiki: Boolean = false,
 ) {
     when (state) {
         is SidebarState.Loading -> item(key = "sidebar-loading") {
@@ -478,7 +453,7 @@ private fun LazyListScope.sidebarSections(
             items(scopes, key = { "scope-${it.entry.id}" }) { scopeItem ->
                 ScopeRow(
                     scopeItem = scopeItem,
-                    selected = isScopeSelected(filter, scopeItem.action, activeSourceId),
+                    selected = isScopeSelected(filter, scopeItem.action, activeSourceId, activeWiki),
                     onClick = { onScope(scopeItem.action) },
                 )
             }

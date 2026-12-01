@@ -1,5 +1,6 @@
 package dev.curator.reader.ui.settings
 
+import dev.curator.reader.ui.common.fadingEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: (() -> Unit)?) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .fadingEdges()
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(

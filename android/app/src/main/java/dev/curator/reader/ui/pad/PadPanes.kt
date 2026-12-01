@@ -1,6 +1,7 @@
 package dev.curator.reader.ui.pad
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,11 +13,13 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.curator.reader.ui.common.HeaderIconButton
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.BrowseFilter
 import dev.curator.reader.ui.library.DrawerRow
@@ -41,7 +44,8 @@ import dev.curator.reader.ui.title
 internal fun PadLibraryPane(
     vm: AppViewModel,
     selectedId: String?,
-    onOpenSidebar: () -> Unit,
+    /** 打开侧栏；null = 侧栏常驻（Pad 横屏三栏），顶栏不放侧栏按钮 */
+    onOpenSidebar: (() -> Unit)?,
     onOpenSearch: () -> Unit,
     onOpenItem: (String) -> Unit,
     onChangeConnection: () -> Unit,
@@ -50,22 +54,14 @@ internal fun PadLibraryPane(
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = vm.filter.title,
-            leading = {
-                IconButton(onClick = onOpenSidebar) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录", tint = colors.T2)
-                }
-            },
+            leading = onOpenSidebar?.let { open -> { SidebarToggleButton(onClick = open) } },
             trailing = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 清除过滤（FR4.3）：过滤态才显示——回「全部」
                     if (vm.filter !is BrowseFilter.Directory) {
-                        IconButton(onClick = vm::clearFilter) {
-                            Icon(Icons.Filled.Close, contentDescription = "清除过滤", tint = colors.T2)
-                        }
+                        HeaderIconButton(Icons.Filled.Close, contentDescription = "清除过滤", onClick = vm::clearFilter)
                     }
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索", tint = colors.T2)
-                    }
+                    HeaderIconButton(Icons.Filled.Search, contentDescription = "搜索", onClick = onOpenSearch)
                 }
             },
         )
@@ -85,23 +81,23 @@ internal fun PadSidebarPane(
     vm: AppViewModel,
     activeSourceId: String?,
     settingsOpen: Boolean,
-    onBack: () -> Unit,
+    /** 回到打开侧栏前的那一栏；null = 侧栏常驻（三栏），没有返回 */
+    onBack: (() -> Unit)?,
     onScope: (ScopeAction) -> Unit,
     onSelectDirectory: (String?) -> Unit,
     onTag: (String) -> Unit,
     onStatus: (String) -> Unit,
     onToggleSettings: () -> Unit,
+    activeWiki: Boolean = false,
 ) {
     val colors = LocalReaderColors.current
     Column(modifier = Modifier.fillMaxSize().background(colors.Sheet)) {
-        // 顶栏没有标题（侧栏不需要），只有 ←；高度与别的顶栏一致
+        // 顶栏：常驻时写「Curator」；原地换上时只有 ←（高度与别的顶栏一致）
         ScreenHeader(
-            title = "",
-            leading = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)
-                }
-            },
+            title = if (onBack == null) "Curator" else "",
+            leading = onBack?.let { back -> {
+                HeaderIconButton(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = back)
+            } },
         )
         Box(modifier = Modifier.weight(1f)) {
             SidebarContent(
@@ -115,6 +111,7 @@ internal fun PadSidebarPane(
                 settingsRow = false,
                 settingsSelected = settingsOpen,
                 activeSourceId = activeSourceId,
+                activeWiki = activeWiki,
             )
         }
         DrawerRow(
@@ -126,4 +123,10 @@ internal fun PadSidebarPane(
             onClick = onToggleSettings,
         )
     }
+}
+
+/** 打开侧栏的按钮（双栏、侧栏不常驻时）：与 Mac 的侧栏按钮同一个意思的图标，圆底一眼看得出能点 */
+@Composable
+internal fun SidebarToggleButton(onClick: () -> Unit) {
+    HeaderIconButton(Icons.AutoMirrored.Filled.ViewSidebar, contentDescription = "显示侧栏", onClick = onClick)
 }

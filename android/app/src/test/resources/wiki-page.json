@@ -1,0 +1,11 @@
+{
+  "slug": "agent-记忆库",
+  "title": "Agent 记忆库",
+  "summary": "六条路线",
+  "updated": 1764580000,
+  "markdown": "见 [mem0](curator-item://e273e10f) 与 ~~旧项目~~（已不在库）",
+  "refs": [
+    {"id": "e273e10f", "title": "GitHub - mem0ai/mem0", "inLibrary": true},
+    {"id": "deadbeef", "inLibrary": false}
+  ]
+}

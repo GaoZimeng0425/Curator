@@ -73,6 +73,12 @@ class LibraryRepository(private val api: ReadApi) {
 
     suspend fun item(id: String): Result<ItemDetail> = catching { api.item(id) }
 
+    /** Wiki 页列表（2026-12-01：Mac 能看的手机也要能看） */
+    suspend fun wikiPages(): Result<WikiPagesResponse> = catching { api.wikiPages() }
+
+    /** 一页 Wiki；没有这一页 → NotFound */
+    suspend fun wikiPage(slug: String): Result<WikiPageDto> = catching { api.wikiPage(slug) }
+
     suspend fun search(query: String, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<SearchResponse> =
         catching { api.search(query, page, pageSize) }
 

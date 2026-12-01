@@ -51,7 +51,7 @@ fun DirectoryPickerList(
     var expanded by remember { mutableStateOf(setOf<String>()) }
     val rows = remember(nodes, expanded) { flattenRows(nodes, expanded) }
 
-    LazyColumn(modifier = modifier.testTag("directory-picker")) {
+    LazyColumn(modifier = modifier.fadingEdges().testTag("directory-picker")) {
         item {
             PickerRow(
                 label = "收进 _inbox（不选目录）",

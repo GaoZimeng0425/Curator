@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowOutward
@@ -45,6 +47,7 @@ import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.data.SourceItemDto
 import dev.curator.reader.ui.common.DetailCoverImage
+import dev.curator.reader.ui.common.DetailMaxWidth
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.theme.LocalReaderColors
 import dev.curator.reader.ui.theme.ReaderColors
@@ -177,7 +180,12 @@ fun DetailBody(
         }
 
         if (facts.body.isNotBlank()) {
-            RichText { Markdown(facts.body) }
+            // 只有 markdown 正文封顶 760dp 并居中；头图、标题、meta 占满整栏（同 Mac，2026-12-01）
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxWidth()) {
+                    RichText { Markdown(facts.body) }
+                }
+            }
         }
 
         Spacer(Modifier.height(24.dp))

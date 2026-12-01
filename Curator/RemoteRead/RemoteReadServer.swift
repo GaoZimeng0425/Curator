@@ -157,6 +157,10 @@ final class RemoteReadServer {
             respondSources(respond)
         case let .sourceItems(source, shelf, page, pageSize):
             respondSourceItems(source: source, shelf: shelf, page: page, pageSize: pageSize, respond: respond)
+        case .wikiPages:
+            respondJSON(RemoteReadModels.WikiPagesResponse(pages: library.pages.map(RemoteReadModels.wikiPageSummary)), respond)
+        case let .wikiPage(slug):
+            respondWikiPage(slug: slug, respond: respond)
         case .capture, .move:
             // 写路由由引擎收体接管（onCapture/onMove），不经此分发——不可达防御位：
             // 如若抵达，回 404 收线，绝不让连接悬挂
@@ -217,9 +221,23 @@ final class RemoteReadServer {
             tree: library.tree,
             topTags: library.topTags,
             starredCount: library.starredCount,
-            inboxCount: library.inboxCount
+            inboxCount: library.inboxCount,
+            wikiPageCount: library.pages.count
         )
         respondJSON(response, respond)
+    }
+
+    /// 一页 Wiki（2026-12-01）：没有这一页 → 404（同构）
+    private func respondWikiPage(slug: String, respond: @Sendable (Int, String, Data) -> Void) {
+        guard let page = library.page(slug: slug) else {
+            respond(404, "application/json", RemoteReadResponses.notFoundBody)
+            return
+        }
+        // 先在主线程把引用到的标题取齐，渲染函数只读这张表
+        let titles = Dictionary(uniqueKeysWithValues: page.itemRefs.compactMap { id in
+            library.item(id: id).map { (id, $0.title) }
+        })
+        respondJSON(RemoteReadModels.wikiPageResponse(page) { titles[$0] }, respond)
     }
 
     /// 来源列表（2026-11-29）：B 站 / Dia 各有没有保存的列表、有哪些清单——读的是 Mac 上「同步」

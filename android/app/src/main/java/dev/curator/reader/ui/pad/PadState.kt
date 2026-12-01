@@ -20,6 +20,9 @@ enum class PadPane {
 
     /** 某个来源的条目列表 */
     Source,
+
+    /** Wiki 页列表（2026-12-01：Mac 能看的手机也要能看）；右栏是选中的那一页 */
+    Wiki,
 }
 
 /**
@@ -48,6 +51,9 @@ class PadState {
 
     /** 右栏正显示设置：点左栏任一条目、或点了侧栏的任一范围行，就让位回去 */
     var settingsOpen by mutableStateOf(false)
+
+    /** pane == Wiki 时：右栏正看的那一页的页名 */
+    var wikiSlug by mutableStateOf<String?>(null)
 
     /**
      * 右栏此刻该显示的库条目：来源态下是「已在库」的那一条，否则是库的选中项。
@@ -85,7 +91,17 @@ class PadState {
     }
 
     fun closeSidebar() {
-        pane = if (sidebarFrom == PadPane.Source && sourceId != null) PadPane.Source else PadPane.Library
+        pane = when {
+            sidebarFrom == PadPane.Source && sourceId != null -> PadPane.Source
+            sidebarFrom == PadPane.Wiki -> PadPane.Wiki
+            else -> PadPane.Library
+        }
+    }
+
+    /** 进 Wiki 页列表：右栏是上次看的那一页（没有就是空态） */
+    fun showWiki() {
+        pane = PadPane.Wiki
+        settingsOpen = false
     }
 
     fun showSearch() {
@@ -119,6 +135,7 @@ class PadState {
         sourceLibraryId = null
         sourcePreviewId = null
         settingsOpen = false
+        wikiSlug = null
     }
 
     companion object {
@@ -136,6 +153,7 @@ class PadState {
                     s.sourceLibraryId.orEmpty(),
                     s.sourcePreviewId.orEmpty(),
                     s.settingsOpen,
+                    s.wikiSlug.orEmpty(),
                 )
             },
             restore = { values ->
@@ -146,11 +164,12 @@ class PadState {
                 PadState().apply {
                     selectedId = text(0)
                     pane = paneAt(1)
-                    sidebarFrom = paneAt(2).takeIf { it == PadPane.Source } ?: PadPane.Library
+                    sidebarFrom = paneAt(2).takeIf { it == PadPane.Source || it == PadPane.Wiki } ?: PadPane.Library
                     sourceId = text(3)
                     sourceLibraryId = text(4)
                     sourcePreviewId = text(5)
                     settingsOpen = values[6] == true
+                    wikiSlug = values.getOrNull(7)?.let { (it as? String)?.ifEmpty { null } }
                 }
             },
         )

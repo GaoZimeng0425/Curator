@@ -1,5 +1,6 @@
 package dev.curator.reader.ui.connect
 
+import dev.curator.reader.ui.common.fadingEdges
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ fun ConnectScreen(vm: AppViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .fadingEdges()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
