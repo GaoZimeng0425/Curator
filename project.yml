@@ -93,9 +93,7 @@ targets:
       # 只拖模型/纯函数文件，绝不把主应用 UI 或服务拖进扩展进程。
       - path: Curator/Capture/CaptureTypeInference.swift
       - path: Curator/Capture/CapturePayload.swift
-      - path: Curator/Models/LibraryItem.swift
-      - path: Curator/Models/UserMark.swift
-      - path: Curator/Models/ProjectStatus.swift
+      - path: Curator/Models/ItemType.swift
       - path: Curator/Models/URLNormalizer.swift
       - path: Curator/CaptureChannels/ChannelDirectoryStore.swift
     entitlements:
@@ -114,10 +112,6 @@ targets:
     platform: macOS
     sources:
       - path: CuratorTests
-        excludes:
-          - "Fixtures"
-      - path: CuratorTests/Fixtures
-        buildPhase: resources
     dependencies:
       - target: Curator
     settings:
