@@ -129,7 +129,8 @@ struct CuratorApp: App {
             library: library,
             tokenStore: RemoteReadTokenStore(),
             submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .share),
-            sourceSnapshots: { sourceBrowser.savedSnapshot(for: $0) }
+            sourceSnapshots: { sourceBrowser.savedSnapshot(for: $0) },
+            sourceStates: { sourceBrowser.remoteSyncState(for: $0) }
         )
         _remoteReadServer = State(initialValue: remoteReadServer)
         if !Self.isTestLaunch, UserDefaults.standard.bool(forKey: "remoteRead.enabled") {

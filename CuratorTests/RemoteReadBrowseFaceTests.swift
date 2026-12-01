@@ -229,13 +229,17 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
 
 extension RemoteReadBrowseFaceTests {
     /// 换一个带保存列表的服务端再起（来源列表两个端点的用例用）；不传 = 两个来源都没同步过
-    private func startServer(saving snapshots: [SourceSection: SourceSnapshot]) throws -> String {
+    private func startServer(
+        saving snapshots: [SourceSection: SourceSnapshot],
+        states: [SourceSection: RemoteReadModels.SourceSyncState] = [:]
+    ) throws -> String {
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
             hostProvider: { "127.0.0.1" },
             portProvider: { 0 },
-            sourceSnapshots: { snapshots[$0] }
+            sourceSnapshots: { snapshots[$0] },
+            sourceStates: { states[$0] ?? .init() }
         )
         return try startServer()
     }
@@ -369,6 +373,27 @@ extension RemoteReadBrowseFaceTests {
         XCTAssertEqual(missingResponse.statusCode, 404, "清单不存在")
     }
 
+    /// 手机看到的与 Mac 上一致（2026-12-01）：B 站登录过期 = 登录入口、不列清单（哪怕有保存的列表）；
+    /// 上次同步没做成的原因按来源各给各的
+    func testSourcesCarryLoginAndSyncFailureLikeTheMac() async throws {
+        let token = try startServer(
+            saving: [.dia: diaSnapshot(), .bilibili: diaSnapshot()],
+            states: [
+                .bilibili: .init(loginRequired: true, syncFailure: "B 站未登录或登录已过期"),
+                .dia: .init(loginRequired: false, syncFailure: "Dia 的书签文件读不出来"),
+            ]
+        )
+
+        let (body, response) = try await send("/api/v1/sources", token: token)
+
+        XCTAssertEqual(response.statusCode, 200)
+        let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
+        XCTAssertEqual(sources.sources.map(\.loginRequired), [true, false])
+        XCTAssertEqual(sources.sources[0].shelves, [], "登录过期：Mac 换成登录入口，手机也不列清单")
+        XCTAssertEqual(sources.sources[1].shelves.count, 2, "Dia 没事：保存的列表照常列")
+        XCTAssertEqual(sources.sources.map(\.syncFailure), ["B 站未登录或登录已过期", "Dia 的书签文件读不出来"])
+    }
+
     /// 谁都没同步过：sources 照常 200，两个来源都是 synced=false、没有清单
     func testSourcesAreListedEvenWhenNothingWasEverSynced() async throws {
         let token = try startServer()
@@ -380,6 +405,8 @@ extension RemoteReadBrowseFaceTests {
         XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia"], "目录在，哪怕一条都没有")
         XCTAssertEqual(sources.sources.map(\.synced), [false, false])
         XCTAssertEqual(sources.sources.map(\.shelves.count), [0, 0])
+        XCTAssertEqual(sources.sources.map(\.loginRequired), [false, false])
+        XCTAssertEqual(sources.sources.map(\.syncFailure), [nil, nil])
     }
 
     /// 纯函数直测：scopes 顺序固定、0 照给、来源目录那两行不带计数

@@ -219,12 +219,8 @@ private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
         }
         if (scope == handledScope) return@LaunchedEffect
         handledScope = scope
-        when (val decision = reconcileSelection(pad.selectedId, ready.items.map { it.id })) {
+        when (reconcileSelection(pad.selectedId, ready.items.map { it.id })) {
             SelectionReconcile.Keep -> Unit
-            is SelectionReconcile.Pick -> {
-                pad.open(decision.id)
-                vm.openItem(decision.id)
-            }
             SelectionReconcile.Clear -> {
                 pad.clearSelection()
                 vm.closeDetail()

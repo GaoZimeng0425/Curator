@@ -176,30 +176,58 @@ final class RemoteReadTests: XCTestCase {
     }
 
     /// 路由分派：五端点解析 + 查询参数 percent-decode（中文目录直达 WikiQuery）。
-    func testRouteDispatch() {
+    /// 请求格式不合法：同一个参数出现多次时抛错、由引擎回 400。
+    /// 此前这里拿 Dictionary(uniqueKeysWithValues:) 转字典，遇到重复参数会让整个进程崩溃，而不是报错
+    func testDuplicateQueryParameterIsAFormatError() throws {
+        XCTAssertThrowsError(try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?tag=a&tag=b")) { error in
+            XCTAssertEqual(error as? RemoteReadRouter.RequestFormatError, .duplicateParameter("tag"))
+        }
+        XCTAssertThrowsError(
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/source-items?source=dia&source=bilibili&shelf=x")
+        )
+        // 同一个参数只出现一次：照常成路
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/tree"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?tag=a&page=2"),
+            .items(dir: nil, page: 2, pageSize: 50, filter: RemoteReadRouter.ItemFilter(tag: "a", starred: nil, status: nil))
+        )
+    }
+
+    /// 同一个参数出现多次：端到端回 400、正文说明是哪个参数；进程不退出，之后的请求照常
+    func testDuplicateQueryParameterResponds400() async throws {
+        let token = try startServer()
+
+        let (body, response) = try await send("/api/v1/items?tag=a&tag=b", token: token)
+
+        XCTAssertEqual(response.statusCode, 400)
+        let text = String(decoding: body, as: UTF8.self)
+        XCTAssertTrue(text.contains(#""error":"bad-request""#), text)
+        XCTAssertTrue(text.contains("tag"), "正文说明是哪个参数重复：\(text)")
+    }
+
+    func testRouteDispatch() throws {
+        XCTAssertEqual(
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/tree"),
             .tree
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items"),
             .items(dir: nil, page: 1, pageSize: 50, filter: nil)
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=%E5%BC%80%E5%8F%91%2F%E5%B7%A5%E5%85%B7&page=3&pageSize=10"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=%E5%BC%80%E5%8F%91%2F%E5%B7%A5%E5%85%B7&page=3&pageSize=10"),
             .items(dir: "开发/工具", page: 3, pageSize: 10, filter: nil),
             "中文目录名经 percent-decode 后安全化（开发/工具）"
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items/a1b2c3d4"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items/a1b2c3d4"),
             .item(id: "a1b2c3d4")
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/search?q=hello%20world&page=2"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/search?q=hello%20world&page=2"),
             .search(query: "hello world", page: 2, pageSize: 50)
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/images/a1b2c3d4?kind=cover"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/images/a1b2c3d4?kind=cover"),
             .image(id: "a1b2c3d4", kind: .cover)
         )
     }
@@ -208,46 +236,46 @@ final class RemoteReadTests: XCTestCase {
     /// 写方法越界（非 capture/move 的 POST）、未知路径、越命名空间一律拒绝。
     /// 261122-android-share-capture 契约升级：只读面 GET-only 姿态收敛为
     /// 「POST 仅限 /api/v1/capture 与 /api/v1/move」——不是放宽，是经批准的行为变更。
-    func testRouteRejectsTraversalAndNonGET() {
+    func testRouteRejectsTraversalAndNonGET() throws {
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=..%2F..%2Fetc"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=..%2F..%2Fetc"),
             "dir 含 `..` 段必须整条拒绝"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=a%2F..%2Fb"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items?dir=a%2F..%2Fb"),
             "中途 `..` 同样拒绝"
         )
         // 写路由两例外成路（FR2.2）；其余 POST 一律 nil → 404
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture"),
+            try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture"),
             .capture
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/move"),
+            try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/move"),
             .move
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/tree"),
+            try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/tree"),
             "POST 仅限两写路由——tree 仍 404"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture/extra"),
+            try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/capture/extra"),
             "写路由带多余段同样 404"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/unknown"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/unknown"),
             "未知路径 404"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items/not-hex-id"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/items/not-hex-id"),
             "id 形状（8 位小写 hex）先挡"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/health"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/health"),
             "不在 /api/v1/ 命名空间（与收录面零共享端点）"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/images/a1b2c3d4?kind=other"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/images/a1b2c3d4?kind=other"),
             "图片 kind 只认 cover|preview"
         )
     }
@@ -465,48 +493,48 @@ final class RemoteReadTests: XCTestCase {
 
 extension RemoteReadTests {
     /// 路由：GET /api/v1/sidebar 成路；带多余段 / POST 不成路（404 同构，NFR1）。
-    func testSidebarRouteDispatch() {
+    func testSidebarRouteDispatch() throws {
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar"),
             .sidebar
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar/extra"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar/extra"),
             "带多余段不成路"
         )
         XCTAssertNil(
-            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sidebar"),
+            try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sidebar"),
             "POST 仅限两写路由——sidebar 仍 404"
         )
     }
 
     /// 路由：GET /api/v1/sources 成路；带多余段 / POST 不成路。
-    func testSourcesRouteDispatch() {
+    func testSourcesRouteDispatch() throws {
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources"),
             .sources
         )
-        XCTAssertNil(RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources/bilibili"), "带多余段不成路")
-        XCTAssertNil(RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sources"), "POST 仅限两写路由")
+        XCTAssertNil(try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources/bilibili"), "带多余段不成路")
+        XCTAssertNil(try RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sources"), "POST 仅限两写路由")
     }
 
     /// source-items：source 与 shelf 经查询参数传（清单 id 里有冒号、#、/ 等，不能放进路径段），分页缺省同条目列表。
-    func testSourceItemsRouteIsParsed() {
+    func testSourceItemsRouteIsParsed() throws {
         XCTAssertEqual(
-            RemoteReadRouter.route(
+            try RemoteReadRouter.route(
                 method: "GET",
                 rawTarget: "/api/v1/source-items?source=dia&shelf=dia%3Abookmarks%3AProfile%201%2310&page=2&pageSize=20"
             ),
             .sourceItems(source: .dia, shelf: "dia:bookmarks:Profile 1#10", page: 2, pageSize: 20)
         )
         XCTAssertEqual(
-            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/source-items?source=bilibili&shelf=bilibili:watchlater"),
+            try RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/source-items?source=bilibili&shelf=bilibili:watchlater"),
             .sourceItems(source: .bilibili, shelf: "bilibili:watchlater", page: 1, pageSize: 50)
         )
     }
 
     /// source-items 缺 source / source 非法 / 缺 shelf / shelf 为空：整条不成路。
-    func testSourceItemsRouteNeedsSourceAndShelf() {
+    func testSourceItemsRouteNeedsSourceAndShelf() throws {
         for target in [
             "/api/v1/source-items",
             "/api/v1/source-items?shelf=bilibili:watchlater",
@@ -515,7 +543,7 @@ extension RemoteReadTests {
             "/api/v1/source-items?source=bilibili",
             "/api/v1/source-items?source=bilibili&shelf=",
         ] {
-            XCTAssertNil(RemoteReadRouter.route(method: "GET", rawTarget: target), target)
+            XCTAssertNil(try RemoteReadRouter.route(method: "GET", rawTarget: target), target)
         }
     }
 }

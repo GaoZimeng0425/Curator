@@ -118,7 +118,7 @@ struct SourceBrowserView: View {
 
     /// 一次同步收尾：做成了在底部出一条提示；没做成时原因已经在这个目录的状态里（整栏说明或底部胶囊）
     private func synced() {
-        guard browser.syncFailure == nil, let outcome = browser.lastSyncOutcome else { return }
+        guard browser.syncFailure(in: section) == nil, let outcome = browser.lastSyncOutcome(in: section) else { return }
         if outcome == .syncedOpenTabsUnavailable {
             showNotice("已同步。Dia 没在运行，「打开的网址」这次是空的")
         } else {
@@ -215,7 +215,7 @@ struct SourceBrowserView: View {
     /// 这个目录的底部此刻有没有浮着的胶囊（多选按钮组 / 同步中 / 同步没做成的原因 / 结果提示）
     private var bottomClearance: Bool {
         browser.isSelecting || browser.syncingSection == section
-            || (browser.syncFailure != nil && browser.hasSnapshot(section)) || notice != nil
+            || browser.syncFailure(in: section) != nil || notice != nil
     }
 
     /// 页内说明只在有书签文件读不出时出现（如实报出，不静默）。

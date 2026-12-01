@@ -86,6 +86,20 @@ class DtoTest {
         assertEquals(listOf("默认收藏夹", "稍后再看"), shelves.map { it.title })
         assertEquals(listOf(791, 12), shelves.map { it.count })
         assertTrue("没同步过 shelves 是空数组", decoded.sources[1].shelves.isEmpty())
+        // 旧服务端不给登录 / 失败两个字段：取默认值，不崩
+        assertEquals(listOf(false, false), decoded.sources.map { it.loginRequired })
+        assertEquals(listOf<String?>(null, null), decoded.sources.map { it.syncFailure })
+    }
+
+    @Test
+    fun `parses login required and sync failure like the mac shows`() {
+        val decoded = json.decodeFromString<SourcesResponse>(fixture("sources-login.json"))
+
+        assertTrue("B 站登录过期", decoded.sources[0].loginRequired)
+        assertTrue("登录过期不列清单", decoded.sources[0].shelves.isEmpty())
+        assertEquals("B 站未登录或登录已过期", decoded.sources[0].syncFailure)
+        assertFalse(decoded.sources[1].loginRequired)
+        assertNull("没给 = 没失败", decoded.sources[1].syncFailure)
     }
 
     @Test

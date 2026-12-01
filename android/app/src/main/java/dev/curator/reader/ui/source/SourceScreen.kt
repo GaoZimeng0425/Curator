@@ -189,17 +189,65 @@ private fun SourceContent(
     onPreview: (SourceItemDto) -> Unit,
 ) {
     val source = vm.source
-    if (source == null || !source.synced) {
-        // Mac 上点「同步」把清单保存下来之后这里才有内容；下拉可重新看（刷清单目录）
+    // 整栏说明与 Mac 上这个目录说的一致（2026-12-01）：B 站登录过期 = 登录入口（登录在 Mac 上做），
+    // 没同步过 = 去 Mac 上点同步；上次同步没做成时带上原因
+    val wholePane = when {
+        source == null -> "还没有同步过，在 Mac 上点同步"
+        source.loginRequired -> "还没有登录 B 站，在 Mac 上登录后才能同步"
+        !source.synced -> source.syncFailure?.let { "上次同步没做成：$it" } ?: "还没有同步过，在 Mac 上点同步"
+        else -> null
+    }
+    if (wholePane != null) {
+        // 下拉可重新看（刷清单目录）
         PullToRefreshBox(
             isRefreshing = vm.refreshing,
             onRefresh = vm::refresh,
             modifier = Modifier.fillMaxSize(),
         ) {
-            EmptyState("还没有同步过，在 Mac 上点同步")
+            EmptyState(wholePane)
         }
         return
     }
+    Box(Modifier.fillMaxSize()) {
+        SourceListPane(
+            vm = vm,
+            onChangeConnection = onChangeConnection,
+            onOpenLibraryItem = onOpenLibraryItem,
+            onOpenDetail = onOpenDetail,
+            onPreview = onPreview,
+        )
+        // 有保存的列表、但上一次同步没做成：列表照常看，底部说明原因（同 Mac 底部胶囊）
+        source?.syncFailure?.let { SyncFailureNote("上次同步没做成：$it", Modifier.align(Alignment.BottomCenter)) }
+    }
+}
+
+/** 底部一行说明：上次同步没做成的原因 */
+@Composable
+private fun SyncFailureNote(text: String, modifier: Modifier) {
+    val colors = LocalReaderColors.current
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        color = colors.T2,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.Surf2)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+/** 当前清单的条目（骨架 / 失败 / 列表） */
+@Composable
+private fun SourceListPane(
+    vm: SourceViewModel,
+    onChangeConnection: () -> Unit,
+    onOpenLibraryItem: (String) -> Unit,
+    onOpenDetail: () -> Unit,
+    onPreview: (SourceItemDto) -> Unit,
+) {
     when (val state = vm.listState) {
         SourceListState.Loading -> SkeletonList()
         is SourceListState.Failed -> ErrorPane(

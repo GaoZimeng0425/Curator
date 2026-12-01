@@ -80,6 +80,12 @@ nonisolated enum RemoteReadResponses {
         make(status: 400, reason: "Bad Request", contentType: "application/json", body: badRequestBody)
     }
 
+    /// 400，带一句原因（请求格式不合法：哪个参数重复了）。原因经 JSON 编码——参数名来自请求，不能直接拼进响应体
+    static func badRequest(describing error: RemoteReadRouter.RequestFormatError) -> Data {
+        let body = (try? JSONSerialization.data(withJSONObject: ["error": "bad-request", "detail": error.detail])) ?? badRequestBody
+        return make(status: 400, reason: "Bad Request", contentType: "application/json", body: body)
+    }
+
     static func tooLarge() -> Data {
         make(status: 413, reason: "Payload Too Large", contentType: "application/json", body: tooLargeBody)
     }
@@ -278,7 +284,15 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
             return respondAndClose(RemoteReadResponses.unauthorized(), on: connection)
         }
 
-        let route = RemoteReadRouter.route(method: method, rawTarget: target)
+        let route: RemoteReadRouter.Route?
+        do {
+            route = try RemoteReadRouter.route(method: method, rawTarget: target)
+        } catch let error as RemoteReadRouter.RequestFormatError {
+            // 请求格式不合法：400 并说明原因（此前重复参数会让整个进程崩溃）
+            return respondAndClose(RemoteReadResponses.badRequest(describing: error), on: connection)
+        } catch {
+            return respondAndClose(RemoteReadResponses.badRequest(), on: connection)
+        }
 
         // 写路由（FR2.2）：token 之上再要通道头；缺失与错 token 同一份 401 字节。
         // 收体闸门（Content-Length/Content-Type/限额）在此判定——先回 413 再断连。

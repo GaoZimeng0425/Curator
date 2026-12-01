@@ -1,0 +1,19 @@
+{
+  "sources": [
+    {
+      "id": "bilibili",
+      "title": "B 站",
+      "synced": true,
+      "shelves": [],
+      "loginRequired": true,
+      "syncFailure": "B 站未登录或登录已过期"
+    },
+    {
+      "id": "dia",
+      "title": "Dia",
+      "synced": true,
+      "shelves": [{"id": "dia:tabs:open", "title": "打开的网址", "count": 0}],
+      "loginRequired": false
+    }
+  ]
+}

@@ -3,8 +3,8 @@ import XCTest
 
 // MARK: - 换范围后选中项跟上列表（2026-11-26 用户裁决）
 
-/// 点了别的目录：原选中项还在新列表里就不动；不在就选新列表第一条（详情随之切过去，
-/// 不再出现「侧栏选 A、详情显示 B」）；新范围为空则清空选中。搜索词变化不在此列。
+/// 点了别的目录：原选中项还在新列表里就不动；不在就清空选中（不再出现「侧栏选 A、详情显示 B」）。
+/// 任何情况下都不替用户选（2026-12-01 用户裁决「永远不自动选, 什么情况下都不应该自动选」）。搜索词变化不在此列。
 @MainActor
 final class WikiLibrarySelectionTests: XCTestCase {
     private var base: URL!
@@ -33,16 +33,18 @@ final class WikiLibrarySelectionTests: XCTestCase {
         return created.id
     }
 
-    func testSwitchingScopeSelectsFirstItemOfNewList() throws {
+    func testSwitchingScopeNeverAutoSelects() throws {
         let itemA = try makeItem("00000001", title: "甲之条目", directory: "甲")
-        let itemB = try makeItem("00000002", title: "乙之条目", directory: "乙")
+        _ = try makeItem("00000002", title: "乙之条目", directory: "乙")
 
         library.scope = .directory("甲")
-        XCTAssertEqual(library.selectedID, itemA, "进「甲」：原无选中，选它的第一条")
+        XCTAssertNil(library.selectedID, "进「甲」：原无选中，不替用户选第一条")
 
+        library.selectedID = itemA
         library.scope = .directory("乙")
 
-        XCTAssertEqual(library.selectedID, itemB, "原选中项不在「乙」里：切到「乙」的第一条，详情跟着走")
+        XCTAssertNil(library.selectedID, "原选中项不在「乙」里：清空选中，详情出空选态，不选「乙」的第一条")
+        XCTAssertFalse(library.filtered.isEmpty, "前提：「乙」不是空的")
     }
 
     func testSelectionStaysWhenStillInNewList() throws {
@@ -60,6 +62,7 @@ final class WikiLibrarySelectionTests: XCTestCase {
         _ = try makeItem("00000001", title: "甲之条目", directory: "甲")
 
         library.scope = .directory("甲")
+        library.selectedID = library.filtered.first?.id
         XCTAssertNotNil(library.selectedID)
 
         library.scope = .directory("丙")
@@ -94,6 +97,6 @@ final class WikiLibrarySelectionTests: XCTestCase {
         _ = try makeItem("00000001", title: "甲之条目", directory: "甲")
         _ = try makeItem("00000002", title: "乙之条目", directory: "乙")
 
-        XCTAssertNil(library.selectedID, "启动时的范围是初值、不算换范围：不自动选中（是否要选，另议）")
+        XCTAssertNil(library.selectedID, "启动时不自动选中（任何情况下都不替用户选）")
     }
 }

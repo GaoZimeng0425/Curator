@@ -35,6 +35,8 @@ final class RemoteReadServer {
     /// Mac 上「同步」保存下来的来源列表（SourceBrowser 持有）；nil = 那个来源还没同步过。
     /// 生产由组合根注入；测试注入桩，不传就一律「没同步过」
     private let sourceSnapshots: @MainActor (SourceSection) -> SourceSnapshot?
+    /// 各来源此刻的同步状态（登录过期 / 上次同步没做成），手机据此说的与 Mac 上一致；不传 = 都没事
+    private let sourceStates: @MainActor (SourceSection) -> RemoteReadModels.SourceSyncState
 
     private(set) var runningHost: String?
     private(set) var runningPort: Int?
@@ -61,7 +63,8 @@ final class RemoteReadServer {
         portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort },
         submitter: (any WikiCaptureSubmitting)? = nil,
         logger: any CaptureLogging = PulseCaptureLog(),
-        sourceSnapshots: @escaping @MainActor (SourceSection) -> SourceSnapshot? = { _ in nil }
+        sourceSnapshots: @escaping @MainActor (SourceSection) -> SourceSnapshot? = { _ in nil },
+        sourceStates: @escaping @MainActor (SourceSection) -> RemoteReadModels.SourceSyncState = { _ in .init() }
     ) {
         self.library = library
         self.tokenStore = tokenStore
@@ -70,6 +73,7 @@ final class RemoteReadServer {
         self.submitter = submitter
         self.logger = logger
         self.sourceSnapshots = sourceSnapshots
+        self.sourceStates = sourceStates
     }
 
     // MARK: 生命周期（幂等）
@@ -221,7 +225,7 @@ final class RemoteReadServer {
     /// 来源列表（2026-11-29）：B 站 / Dia 各有没有保存的列表、有哪些清单——读的是 Mac 上「同步」
     /// 保存下来的快照（SourceBrowser 持有），不是库条目
     private func respondSources(_ respond: @Sendable (Int, String, Data) -> Void) {
-        respondJSON(RemoteReadModels.sourcesResponse(snapshots: sourceSnapshots), respond)
+        respondJSON(RemoteReadModels.sourcesResponse(snapshots: sourceSnapshots, states: sourceStates), respond)
     }
 
     /// 某一页清单的条目（2026-11-29）：同样读保存的快照；每条带上这一刻在不在库里（按同一链接找）。

@@ -66,24 +66,31 @@ final class SourceBrowser {
     /// 同步
     /// 正在同步哪个目录；nil = 没在同步
     private(set) var syncingSection: SourceSection?
-    /// 上一次同步没做成的原因；nil = 上一次做成了，或还没同步过
-    private(set) var syncFailure: String?
-    /// 上一次同步做成的样子；没做成时不变
-    private(set) var lastSyncOutcome: SyncOutcome?
+    /// 每个目录上一次同步没做成的原因（nil = 那个目录上一次做成了，或还没同步过）。
+    /// 按目录分开记：两个来源的失败互不相干，一个成功也不该抹掉另一个的失败
+    private(set) var syncFailures: [SourceSection: String] = [:]
+    /// 每个目录上一次同步做成的样子；没做成时不变
+    private(set) var lastSyncOutcomes: [SourceSection: SyncOutcome] = [:]
     /// 每同步完一次 +1：视图据此出提示
     private(set) var syncToken = 0
 
     // 浏览
     /// 每个目录此刻停在哪个清单（tab 条的选中项）
     private(set) var activeShelfIDs: [SourceSection: String] = [:]
-    var isSelecting = false {
-        didSet {
-            if !isSelecting, oldValue {
-                selectedItemIDs = []
-            }
-            // 进多选时收起详情：详情是浮在网格上的浮层，多选时网格要整幅可用
-            if isSelecting, !oldValue {
+    private var selecting = false
+    /// 是否处于多选。收藏进行中退不出：进度与「停止」只在多选条里，退出了后台还在收、却停不了；
+    /// 收完（停下来收尾也算）自动退出
+    var isSelecting: Bool {
+        get { selecting }
+        set {
+            let next = isCollecting || newValue
+            guard next != selecting else { return }
+            selecting = next
+            if next {
+                // 进多选时收起详情：详情是浮在网格上的浮层，多选时网格要整幅可用
                 selectedItem = nil
+            } else {
+                selectedItemIDs = []
             }
         }
     }
@@ -139,6 +146,27 @@ final class SourceBrowser {
             return []
         }
         return snapshots[section]?.shelves.map(\.shelf) ?? []
+    }
+
+    /// 没有清单可列时，tab 条位置上的一行字（整栏说明在内容区）。各来源说各的：
+    /// Dia 不要登录，没有清单只可能是还没同步过——不能拿 B 站的登录态去说 Dia
+    func statusLine(in section: SourceSection) -> String {
+        switch section {
+        case .bilibili:
+            bilibiliStatusLine
+        case .dia:
+            hasSnapshot(.dia) ? "" : "还没有同步过"
+        }
+    }
+
+    /// B 站没有清单可列时的那行字，按登录态
+    private var bilibiliStatusLine: String {
+        switch bilibiliState {
+        case .neverSynced: "还没有同步过"
+        case .loggedOut: "还没有登录 B 站"
+        case .failed: "B 站读不出来"
+        case .loggedIn: ""
+        }
     }
 
     /// 目录此刻停着的清单；没选过 = 第一个
@@ -205,10 +233,10 @@ final class SourceBrowser {
             if section == .bilibili {
                 bilibiliState = .loggedIn
             }
-            syncFailure = nil
-            lastSyncOutcome = fetched.outcome
+            syncFailures[section] = nil
+            lastSyncOutcomes[section] = fetched.outcome
         } catch {
-            syncFailure = SourceMessage.describe(error)
+            syncFailures[section] = SourceMessage.describe(error)
             if section == .bilibili {
                 bilibiliState = SourceMessage.bilibiliState(after: error)
             }
@@ -220,10 +248,30 @@ final class SourceBrowser {
         syncToken &+= 1
     }
 
+    /// 那个目录上一次同步没做成的原因；nil = 上一次做成了，或还没同步过
+    func syncFailure(in section: SourceSection) -> String? {
+        syncFailures[section]
+    }
+
+    /// 给手机的同步状态：与 Mac 上这个目录此刻说的一致——B 站登录过期就是登录入口（不列清单），
+    /// 上次同步没做成就带上原因（2026-12-01 用户：「Mac 显示什么, mobile 显示什么」）
+    func remoteSyncState(for section: SourceSection) -> RemoteReadModels.SourceSyncState {
+        load(section: section)
+        return RemoteReadModels.SourceSyncState(
+            loginRequired: section == .bilibili && bilibiliState == .loggedOut,
+            syncFailure: syncFailures[section]
+        )
+    }
+
+    /// 那个目录上一次同步做成的样子；没做成时不变
+    func lastSyncOutcome(in section: SourceSection) -> SyncOutcome? {
+        lastSyncOutcomes[section]
+    }
+
     /// 登录页关掉后：登录成功了就立刻同步一次 B 站
     func recheckBilibiliLogin() async -> Bool {
         await sync(section: .bilibili)
-        return syncFailure == nil
+        return syncFailures[.bilibili] == nil
     }
 
     private func fetchSnapshot(_ section: SourceSection) async throws -> (snapshot: SourceSnapshot, outcome: SyncOutcome) {

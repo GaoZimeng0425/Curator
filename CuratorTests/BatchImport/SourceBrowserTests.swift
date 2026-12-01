@@ -132,9 +132,38 @@ final class SourceBrowserTests: XCTestCase {
         XCTAssertFalse(browser.hasSnapshot(.dia))
         XCTAssertFalse(browser.hasSnapshot(.bilibili))
         XCTAssertEqual(browser.bilibiliState, .neverSynced)
-        XCTAssertNil(browser.syncFailure)
+        XCTAssertNil(browser.syncFailure(in: .bilibili))
+        XCTAssertNil(browser.syncFailure(in: .dia))
         XCTAssertEqual(browser.items(in: nil), [])
         XCTAssertEqual(transport.requested, [], "进目录不联网")
+    }
+
+    /// 没有清单可列时，tab 条位置上那一行字各来源说各的：B 站的登录态不能写在 Dia 下面
+    /// （此前只看 B 站的状态，B 站登录过期时 Dia 页面顶部写着「还没有登录 B 站」）
+    func testStatusLineIsPerSection() async {
+        XCTAssertEqual(browser.statusLine(in: .bilibili), "还没有同步过")
+        XCTAssertEqual(browser.statusLine(in: .dia), "还没有同步过")
+
+        transport.replies[TransportStub.key(BilibiliClient.navPath, [:])] = #"{"code":0,"data":{"isLogin":false}}"#
+        await browser.sync(section: .bilibili)
+
+        XCTAssertEqual(browser.bilibiliState, .loggedOut)
+        XCTAssertEqual(browser.statusLine(in: .bilibili), "还没有登录 B 站")
+        XCTAssertEqual(browser.statusLine(in: .dia), "还没有同步过", "Dia 不要登录，下面不出 B 站的状态")
+    }
+
+    /// 给手机的同步状态与 Mac 上这个目录说的一致：B 站登录过期 = 登录入口 + 原因；Dia 不受牵连
+    func testRemoteSyncStateMirrorsTheMac() async {
+        XCTAssertEqual(browser.remoteSyncState(for: .bilibili), RemoteReadModels.SourceSyncState())
+
+        transport.replies[TransportStub.key(BilibiliClient.navPath, [:])] = #"{"code":0,"data":{"isLogin":false}}"#
+        await browser.sync(section: .bilibili)
+
+        XCTAssertEqual(
+            browser.remoteSyncState(for: .bilibili),
+            RemoteReadModels.SourceSyncState(loginRequired: true, syncFailure: "B 站未登录或登录已过期")
+        )
+        XCTAssertEqual(browser.remoteSyncState(for: .dia), RemoteReadModels.SourceSyncState(), "B 站的事不算到 Dia 头上")
     }
 
     // MARK: 同步
@@ -147,8 +176,8 @@ final class SourceBrowserTests: XCTestCase {
         await browser.sync(section: .bilibili)
 
         XCTAssertEqual(browser.bilibiliState, .loggedIn)
-        XCTAssertNil(browser.syncFailure)
-        XCTAssertEqual(browser.lastSyncOutcome, .synced)
+        XCTAssertNil(browser.syncFailure(in: .bilibili))
+        XCTAssertEqual(browser.lastSyncOutcome(in: .bilibili), .synced)
         let shelves = browser.shelves(in: .bilibili)
         XCTAssertEqual(shelves.map(\.title), ["前端教程", "默认收藏夹", "稍后再看"])
         XCTAssertEqual(shelves.map(\.count), [1, 0, 2], "条数是实际拉到的")
@@ -190,7 +219,7 @@ final class SourceBrowserTests: XCTestCase {
         await browser.sync(section: .bilibili)
 
         XCTAssertEqual(browser.bilibiliState, .loggedOut)
-        XCTAssertEqual(browser.syncFailure, "B 站未登录或登录已过期")
+        XCTAssertEqual(browser.syncFailure(in: .bilibili), "B 站未登录或登录已过期")
         XCTAssertFalse(browser.hasSnapshot(.bilibili))
         XCTAssertTrue(browser.shelves(in: .bilibili).isEmpty)
         XCTAssertNil(store.load(.bilibili))
@@ -207,10 +236,32 @@ final class SourceBrowserTests: XCTestCase {
         await browser.sync(section: .bilibili)
 
         XCTAssertEqual(browser.bilibiliState, .failed("B 站风控拦截（风控校验失败）——稍等几分钟再试"))
-        XCTAssertTrue(browser.syncFailure?.contains("风控") == true)
+        XCTAssertTrue(browser.syncFailure(in: .bilibili)?.contains("风控") == true)
         XCTAssertEqual(browser.shelves(in: .bilibili).map(\.title), ["前端教程", "默认收藏夹", "稍后再看"])
         XCTAssertEqual(browser.savedSnapshot(for: .bilibili), before, "盘上的快照没被覆盖")
         XCTAssertEqual(browser.syncToken, 2)
+    }
+
+    /// 一个来源没同步做成，只记在那个来源上：不出现在另一个来源的页面下，
+    /// 另一个来源同步成功也不会把它抹掉（此前只记一份，B 站的失败会写进 Dia 的页面、又被 Dia 的成功抹掉）
+    func testSyncFailureIsRecordedPerSection() async {
+        // B 站先成功一次（有保存的列表），再撞风控
+        stubBilibili()
+        await browser.sync(section: .bilibili)
+        transport.replies[TransportStub.key(BilibiliClient.navPath, [:])] =
+            #"{"code":-352,"message":"风控校验失败","data":null}"#
+        await browser.sync(section: .bilibili)
+
+        XCTAssertTrue(browser.syncFailure(in: .bilibili)?.contains("风控") == true)
+        XCTAssertNil(browser.syncFailure(in: .dia), "B 站的失败不出在 Dia 的页面下")
+        XCTAssertEqual(browser.lastSyncOutcome(in: .bilibili), .synced, "没做成时，上一次做成的结果不变")
+        XCTAssertNil(browser.lastSyncOutcome(in: .dia))
+
+        await browser.sync(section: .dia)
+
+        XCTAssertTrue(browser.syncFailure(in: .bilibili)?.contains("风控") == true, "Dia 同步成功，不抹掉 B 站的失败")
+        XCTAssertNil(browser.syncFailure(in: .dia))
+        XCTAssertEqual(browser.lastSyncOutcome(in: .dia), .synced)
     }
 
     /// 同步 Dia：各顶层收藏夹（含子文件夹里的）→ 书签栏直属的 → 打开的网址里不在书签的；
@@ -227,8 +278,8 @@ final class SourceBrowserTests: XCTestCase {
 
         await browser.sync(section: .dia)
 
-        XCTAssertNil(browser.syncFailure)
-        XCTAssertEqual(browser.lastSyncOutcome, .synced)
+        XCTAssertNil(browser.syncFailure(in: .dia))
+        XCTAssertEqual(browser.lastSyncOutcome(in: .dia), .synced)
         let shelves = browser.shelves(in: .dia)
         XCTAssertEqual(shelves.map(\.title), ["Develop", "移动设备书签", "书签栏", "打开的网址"])
         XCTAssertEqual(shelves.map(\.count), [2, 1, 1, 1])
@@ -246,8 +297,8 @@ final class SourceBrowserTests: XCTestCase {
 
         await browser.sync(section: .dia)
 
-        XCTAssertNil(browser.syncFailure)
-        XCTAssertEqual(browser.lastSyncOutcome, .syncedOpenTabsUnavailable)
+        XCTAssertNil(browser.syncFailure(in: .dia))
+        XCTAssertEqual(browser.lastSyncOutcome(in: .dia), .syncedOpenTabsUnavailable)
         XCTAssertEqual(browser.shelves(in: .dia).map(\.title), ["Develop", "移动设备书签", "书签栏", "打开的网址"])
         XCTAssertEqual(browser.items(in: openTabsShelf).count, 0)
         XCTAssertEqual(try XCTUnwrap(store.load(.dia)).itemCount, 4)
@@ -462,6 +513,28 @@ extension SourceBrowserTests {
         await waitUntil { !self.browser.isCollecting }
         XCTAssertEqual(browser.lastReport, SourceBrowser.CollectReport(created: 1))
         XCTAssertEqual(browser.syncToken, 1)
+    }
+
+    /// 收藏进行中退不出多选：进度与「停止」只在多选条里，退出了后台还在收、却停不了。
+    /// 「取消」、切清单、Esc 走的都是同一个开关，所以在这里守住
+    func testSelectingCannotBeLeftWhileCollecting() async {
+        fetcher.delay = .milliseconds(200)
+        replay.tabs = [tab("d1", "Develop", "https://example.com/a", title: "标题 A")]
+        await browser.sync(section: .dia)
+        browser.isSelecting = true
+        browser.pickAll(in: browser.items(in: openTabsShelf))
+        browser.collect(browser.pickedItems(in: browser.items(in: openTabsShelf)))
+        XCTAssertTrue(browser.isCollecting, "抓取慢，收藏还在跑")
+
+        browser.isSelecting = false
+        XCTAssertTrue(browser.isSelecting, "收藏进行中，退不出多选")
+        browser.selectShelf(openTabsShelf)
+        XCTAssertTrue(browser.isSelecting, "切清单也退不出")
+
+        await waitUntil { !self.browser.isCollecting }
+        XCTAssertEqual(browser.lastReport, SourceBrowser.CollectReport(created: 1))
+        XCTAssertFalse(browser.isSelecting, "收完自动退出多选")
+        XCTAssertTrue(browser.selectedItemIDs.isEmpty)
     }
 
     /// 详情里的「在资料库中查看」：回到「全部」并选中那一条

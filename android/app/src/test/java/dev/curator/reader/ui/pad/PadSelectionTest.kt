@@ -3,7 +3,7 @@ package dev.curator.reader.ui.pad
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Pad 双栏换范围后选中项的判定（口径同 Mac 端 D2：在就不动、不在选第一条、空则清空；没选中时不替用户选）。 */
+/** Pad 双栏换范围后选中项的判定（口径同 Mac 端 D2：在就不动、不在或为空就清空；任何情况下都不替用户选）。 */
 class PadSelectionTest {
 
     @Test fun `选中项还在新列表里就不动`() {
@@ -12,9 +12,9 @@ class PadSelectionTest {
         assertEquals(SelectionReconcile.Keep, reconcileSelection("c", listOf("c", "a")))
     }
 
-    @Test fun `选中项不在新列表就选第一条`() {
-        assertEquals(SelectionReconcile.Pick("x"), reconcileSelection("b", listOf("x", "y")))
-        assertEquals(SelectionReconcile.Pick("only"), reconcileSelection("b", listOf("only")))
+    @Test fun `选中项不在新列表就清空、不选第一条`() {
+        assertEquals(SelectionReconcile.Clear, reconcileSelection("b", listOf("x", "y")))
+        assertEquals(SelectionReconcile.Clear, reconcileSelection("b", listOf("only")))
     }
 
     @Test fun `新范围为空就清空选中`() {

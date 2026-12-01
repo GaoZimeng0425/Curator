@@ -208,6 +208,16 @@ nonisolated enum RemoteReadModels {
         /// Mac 上同步过没有（有没有保存的列表）；没同步过时 shelves 是空的
         var synced: Bool
         var shelves: [SourceShelfSummary]
+        /// B 站登录过期 / 没登录（2026-12-01）：Mac 上这个目录换成登录入口、不列清单，手机照样——shelves 给空
+        var loginRequired: Bool
+        /// 这个来源上一次同步没做成的原因；nil = 上一次做成了，或还没同步过。Mac 在底部胶囊里说，手机照样说
+        var syncFailure: String?
+    }
+
+    /// 一个来源此刻的同步状态（SourceBrowser 给；手机看到的与 Mac 上一致）
+    struct SourceSyncState: Equatable, Sendable {
+        var loginRequired = false
+        var syncFailure: String?
     }
 
     struct SourceShelfSummary: Codable, Equatable, Sendable {
@@ -246,20 +256,29 @@ nonisolated enum RemoteReadModels {
     /// 组装 sources 响应：两个来源按 SourceSection.allCases 排；快照为 nil = 没同步过。
     /// 取快照的闭包是主线程的（快照由 SourceBrowser 持有），所以这个函数本身也在主线程上调
     @MainActor
-    static func sourcesResponse(snapshots: @MainActor (SourceSection) -> SourceSnapshot?) -> SourcesResponse {
+    static func sourcesResponse(
+        snapshots: @MainActor (SourceSection) -> SourceSnapshot?,
+        states: @MainActor (SourceSection) -> SourceSyncState = { _ in SourceSyncState() }
+    ) -> SourcesResponse {
         SourcesResponse(sources: SourceSection.allCases.map { section in
-            sourceSummary(section, snapshot: snapshots(section))
+            sourceSummary(section, snapshot: snapshots(section), state: states(section))
         })
     }
 
-    static func sourceSummary(_ section: SourceSection, snapshot: SourceSnapshot?) -> SourceSummary {
+    static func sourceSummary(
+        _ section: SourceSection,
+        snapshot: SourceSnapshot?,
+        state: SourceSyncState = SourceSyncState()
+    ) -> SourceSummary {
         SourceSummary(
             id: section.rawValue,
             title: section.title,
             synced: snapshot != nil,
-            shelves: snapshot?.shelves.map { shelf in
+            shelves: state.loginRequired ? [] : snapshot?.shelves.map { shelf in
                 SourceShelfSummary(id: shelf.shelf.id, title: shelf.shelf.title, count: shelf.items.count)
-            } ?? []
+            } ?? [],
+            loginRequired: state.loginRequired,
+            syncFailure: state.syncFailure
         )
     }
 

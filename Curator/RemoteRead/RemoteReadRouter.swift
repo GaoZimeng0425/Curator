@@ -62,13 +62,30 @@ nonisolated enum RemoteReadRouter {
         case move
     }
 
+    /// 请求格式不合法：回 400 并带原因。
+    /// 与「不成路」分开——路径或方法不存在、参数取值非法一律回同构的 404（NFR1 防探测）；
+    /// 重复参数是请求本身写错了（几乎总是客户端的 bug），说清是哪个参数便于排查，也不暴露路径是否存在
+    enum RequestFormatError: Error, Equatable, Sendable {
+        /// 同一个参数出现了多次，如 `?tag=a&tag=b`
+        case duplicateParameter(String)
+
+        /// 回给客户端的一句原因
+        var detail: String {
+            switch self {
+            case let .duplicateParameter(name):
+                "duplicate parameter: \(name)"
+            }
+        }
+    }
+
     // MARK: 解析
 
     /// GET 九端点（五端点 + tags，FR4.1；sidebar / sources / source-items，2026-11-29）+ POST 两写路由（仅 `/api/v1/capture` 与
     /// `/api/v1/move`）才成路；其余方法/路径一律 nil——由引擎回同构 404，不区分
     /// 「路径存在但方法错」与「路径不存在」（NFR1 防探测；FR2.2 把 GET-only 姿态
     /// 收敛为「POST 仅限两写路由」；过滤是纯新增查询参数，GET 既有形状不变）。
-    static func route(method: String, rawTarget: String) -> Route? {
+    /// 请求格式不合法（同一个参数出现多次）时抛 `RequestFormatError`，由引擎回 400；其余不合法一律 nil。
+    static func route(method: String, rawTarget: String) throws -> Route? {
         // 伪 origin 拼 URLComponents：借系统的 percent-decoding 处理中文目录/搜索词
         guard let components = URLComponents(string: "http://curator.local\(rawTarget)") else {
             return nil
@@ -93,9 +110,7 @@ nonisolated enum RemoteReadRouter {
         }
 
         guard method.uppercased() == "GET" else { return nil }
-        let query = [String: String](
-            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") }
-        )
+        let query = try queryParameters(components)
 
         switch segments.first {
         case "tree" where segments.count == 1:
@@ -163,6 +178,20 @@ nonisolated enum RemoteReadRouter {
         default:
             return nil
         }
+    }
+
+    // MARK: 查询参数
+
+    /// 查询参数 → 字典。同一个参数出现多次是请求写错了：抛错。
+    /// 此前用 Dictionary(uniqueKeysWithValues:)，它遇到重复键不是报错，而是让整个进程崩溃
+    static func queryParameters(_ components: URLComponents) throws -> [String: String] {
+        var query: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            guard query.updateValue(item.value ?? "", forKey: item.name) == nil else {
+                throw RequestFormatError.duplicateParameter(item.name)
+            }
+        }
+        return query
     }
 
     // MARK: 过滤参数解析（FR4.1：非法值忽略该键——宽松读面，不整条拒）

@@ -80,15 +80,9 @@ struct SourceShelfBar: View {
         )
     }
 
-    /// 没有清单可列时 tab 条位置上的一行字（整栏说明在内容区）
+    /// 没有清单可列时 tab 条位置上的一行字（整栏说明在内容区）——各来源说各的
     private var statusText: some View {
-        let text = switch browser.bilibiliState {
-        case .neverSynced: "还没有同步过"
-        case .loggedOut: "还没有登录 B 站"
-        case .failed: "B 站读不出来"
-        case .loggedIn: ""
-        }
-        return Text(text)
+        Text(browser.statusLine(in: section))
             .font(Design.Font.body)
             .foregroundStyle(Design.Palette.inkSecondary)
             .frame(height: Design.Metrics.buttonHeight)
@@ -134,14 +128,14 @@ struct SourceBottomBar: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(Design.Motion.toast, value: notice)
         .animation(Design.Motion.toast, value: browser.syncingSection)
-        .animation(Design.Motion.toast, value: browser.syncFailure)
+        .animation(Design.Motion.toast, value: browser.syncFailure(in: section))
         .accessibilityIdentifier("source-bottom-bar")
     }
 
     /// 有保存的列表、但上一次同步没做成：底部说明原因（网格照常显示旧列表）。
     /// 没保存过时原因由整栏说明给，这里不重复
     private var syncFailureText: String? {
-        guard let failure = browser.syncFailure, browser.hasSnapshot(section) else { return nil }
+        guard let failure = browser.syncFailure(in: section), browser.hasSnapshot(section) else { return nil }
         return "上次同步没做成：\(failure)"
     }
 
@@ -173,9 +167,11 @@ struct SourceBottomBar: View {
                 .accessibilityIdentifier("source-collect")
             }
             divider
+            // 收藏进行中不能退出多选（进度与「停止」只在这一条里）：按钮置灰，Esc 也跟着不响应
             barButton("取消") {
                 browser.isSelecting = false
             }
+            .disabled(browser.isCollecting)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("source-select-cancel")
         }

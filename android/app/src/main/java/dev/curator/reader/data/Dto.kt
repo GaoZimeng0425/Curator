@@ -142,6 +142,10 @@ data class SourceEntry(
     val title: String,
     val synced: Boolean,
     val shelves: List<SourceShelfDto> = emptyList(),
+    /** B 站登录过期 / 没登录：Mac 上换成登录入口、不列清单，这里照样（shelves 是空的）；旧服务端不给 = false */
+    val loginRequired: Boolean = false,
+    /** 上一次同步没做成的原因（与 Mac 底部胶囊同一句）；null = 做成了或还没同步过 */
+    val syncFailure: String? = null,
 )
 
 /** 来源下的一页清单（收藏夹 / 稍后再看 / 书签栏 / 打开的网址…）；id 里带冒号、#、斜杠等字符，查询时原样传 */
