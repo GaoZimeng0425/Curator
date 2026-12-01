@@ -188,6 +188,7 @@ nonisolated enum Design {
             /// 侧栏入口图标：低饱和灰蓝 / 灰绿，和琥珀星标同一明度档，不抢正文
             static let scopeAll = Pair(light: 0x6B7F96, dark: 0x93A6BC)
             static let scopeInbox = Pair(light: 0x6E8C80, dark: 0x96B3A7)
+            static let scopeWiki = Pair(light: 0x7D7096, dark: 0xA598BC)
 
             /// 侧栏一级目录的标识色（2026-11-25 用户裁决：对目录放开「琥珀唯一强调」）。
             /// 按一级目录在树中的次序取色，相邻两色色相拉开；不含橙 / 黄 / 红——黄留给品牌琥珀、红留给错误
@@ -272,6 +273,7 @@ nonisolated enum Design {
         static let statusAbandoned = PairValues.statusAbandoned.color
         static let scopeAll = PairValues.scopeAll.color
         static let scopeInbox = PairValues.scopeInbox.color
+        static let scopeWiki = PairValues.scopeWiki.color
         /// 一级目录的标识色：按次序循环取用（目录数超过色板时回头复用）
         static func directoryTint(_ index: Int) -> Color {
             let tints = PairValues.directoryTints

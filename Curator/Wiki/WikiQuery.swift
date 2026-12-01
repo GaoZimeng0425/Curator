@@ -12,6 +12,8 @@ nonisolated enum WikiQuery {
         case directory(String)
         case tag(String)
         case source(SourceSection)
+        /// Wiki 页（agent 写的综述）——中栏列页、右栏读页，不列条目
+        case wiki
 
         /// 展示名：窗口标题与中栏左缘的范围名共用；目录只取最后一段
         var title: String {
@@ -22,6 +24,7 @@ nonisolated enum WikiQuery {
             case let .directory(path): path.split(separator: "/").last.map(String.init) ?? "根目录"
             case let .tag(tag): "#\(tag)"
             case let .source(section): section.title
+            case .wiki: "Wiki"
             }
         }
     }
@@ -122,7 +125,7 @@ nonisolated enum WikiQuery {
             case .inbox: item.path.hasPrefix("_inbox/") || item.path == "_inbox"
             case let .directory(dir): directoryMatches(item.path, directory: dir)
             case let .tag(tag): item.tags.contains(tag)
-            case .source: false
+            case .source, .wiki: false
             }
         }
         let scoped = items.filter(inScope)

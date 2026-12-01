@@ -63,7 +63,16 @@ struct WikiSceneView: View {
     /// 网格布局下在库范围与来源目录之间切换，窗口骨架与侧栏是同一个 NavigationSplitView、不重建。
     @ViewBuilder
     private var split: some View {
-        if sourceSection != nil || layout == .grid {
+        if library.scope == .wiki {
+            // Wiki（2026-12-01）：不论列表 / 网格，都是三栏——中栏列页、右栏读页
+            NavigationSplitView {
+                WikiSidebarView()
+            } content: {
+                WikiPageListView()
+            } detail: {
+                WikiPageDetailView()
+            }
+        } else if sourceSection != nil || layout == .grid {
             NavigationSplitView {
                 WikiSidebarView()
             } detail: {

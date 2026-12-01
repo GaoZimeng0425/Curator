@@ -98,6 +98,9 @@ nonisolated enum MarkdownHTML {
 
     // MARK: 导航裁决
 
+    /// Wiki 页里条目引用渲染成的链接：`curator-item://<8 位 id>`（WikiPageRender）
+    static let itemLinkScheme = "curator-item"
+
     enum NavigationDecision: Equatable {
         case allow
         case cancel
@@ -116,7 +119,7 @@ nonisolated enum MarkdownHTML {
         guard isLinkActivation else { return isPendingDocumentLoad ? .allow : .cancel }
         guard
             let url,
-            let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme),
+            let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", itemLinkScheme].contains(scheme),
             !isInPageAnchor(url, documentURL: documentURL)
         else { return .cancel }
         return .openExternally(browsableURL(for: url, base: base))

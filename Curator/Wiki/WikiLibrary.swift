@@ -26,6 +26,10 @@ final class WikiLibrary {
     private var fingerprint: [DirectoryFingerprint.Key]?
     /// agent 提交的建议归位（待确认清单）；refresh() 时从磁盘拉齐
     private(set) var pendingProposals: [Proposal] = []
+    /// Wiki 页（agent 写的综述，_wiki/；更新时间倒序）。2026-12-01 用户裁决，见 WikiPage.swift 头注
+    private(set) var pages: [WikiPage] = []
+    /// Wiki 范围里选中的那一页
+    var selectedPageSlug: String?
 
     /// 浏览范围（侧栏 / 标签菜单）。换范围后选中项跟上列表（2026-11-26 用户裁决），
     /// 见 reconcileSelectionWithList
@@ -80,7 +84,14 @@ final class WikiLibrary {
             items = result.items
             version &+= 1
         }
-        failures = result.failures
+        let pageResult = fileStore.scanPages()
+        if pageResult.pages != pages {
+            pages = pageResult.pages
+        }
+        failures = result.failures + pageResult.failures
+        if let selectedPageSlug, page(slug: selectedPageSlug) == nil {
+            self.selectedPageSlug = nil
+        }
         hasLoaded = true
         if let selectedID, items.contains(where: { $0.id == selectedID }) == false {
             self.selectedID = nil
@@ -93,6 +104,7 @@ final class WikiLibrary {
         fileStore = FileStore(root: url)
         try? fileStore.ensureLayout()
         selectedID = nil
+        selectedPageSlug = nil
         refresh()
     }
 
@@ -292,6 +304,80 @@ final class WikiLibrary {
             item.starred = starred
         }
         return try update(item)
+    }
+
+    // MARK: Wiki 页（agent 直接写，每次写记一行日志；不移动、不删除任何条目）
+
+    func page(slug: String) -> WikiPage? {
+        pages.first { $0.slug == slug }
+    }
+
+    /// 引用了这一条的 Wiki 页（条目详情里的反向链接）
+    func pagesReferencing(itemID: String) -> [WikiPage] {
+        pages.filter { $0.itemRefs.contains(itemID) }
+    }
+
+    struct PageWriteResult: Equatable {
+        let page: WikiPage
+        /// true = 新建；false = 覆盖了同名的那一页
+        let created: Bool
+    }
+
+    /// 写一页：页名缺省按标题推导；同名即覆盖（就是更新）。写后就地更新内存，并在 log.md 记一行
+    @discardableResult
+    func writePage(slug requested: String?, title: String, summary: String, body: String, now: Date = .now) throws -> PageWriteResult {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw WikiPageError.missingTitle }
+        let slug: String
+        if let requested = requested?.trimmingCharacters(in: .whitespacesAndNewlines), !requested.isEmpty {
+            guard WikiPageCodec.isValidSlug(requested) else { throw WikiPageError.invalidSlug(requested) }
+            slug = requested
+        } else {
+            slug = WikiPageCodec.slug(for: title)
+        }
+        let created = page(slug: slug) == nil
+        let page = WikiPage(
+            slug: slug,
+            title: title,
+            summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
+            updated: now,
+            body: body.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        try fileStore.writePage(page)
+        pages.removeAll { $0.slug == slug }
+        pages.insert(page, at: 0)
+        try fileStore.appendWikiLog(WikiPageCodec.logLine(action: created ? "新建" : "更新", page: page, at: now))
+        return PageWriteResult(page: page, created: created)
+    }
+
+    /// 删一页：移入废纸篓，记一行日志
+    func deletePage(slug: String, now: Date = .now) throws {
+        guard let page = page(slug: slug) else { throw WikiPageError.notFound(slug) }
+        try fileStore.deletePage(slug: slug)
+        pages.removeAll { $0.slug == slug }
+        if selectedPageSlug == slug {
+            selectedPageSlug = nil
+        }
+        try fileStore.appendWikiLog(WikiPageCodec.logLine(action: "删除", page: page, at: now))
+    }
+
+    /// _wiki/log.md 全文（没有 = nil）
+    var wikiLog: String? {
+        fileStore.readWikiLog()
+    }
+
+    /// 从条目详情跳到一页 Wiki
+    func openPage(slug: String) {
+        selectedPageSlug = slug
+        scope = .wiki
+    }
+
+    /// 从 Wiki 页里点条目：回到「全部」并选中那一条（被搜索词挡住时先清搜索）
+    func revealItem(id: String) {
+        guard item(id: id) != nil else { return }
+        query = ""
+        scope = .all
+        selectedID = id
     }
 
     /// 采纳一条建议：真 move + 从待确认移除

@@ -554,6 +554,12 @@ extension WikiDetailView {
             if !item.note.isEmpty {
                 noteView(item.note)
             }
+
+            // 反向链接（2026-12-01）：这一条被哪几页 Wiki 引用了
+            let referencing = isPreview ? [] : library.pagesReferencing(itemID: item.id)
+            if !referencing.isEmpty {
+                WikiBacklinksRow(pages: referencing)
+            }
         }
     }
 

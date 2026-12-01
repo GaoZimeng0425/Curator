@@ -18,6 +18,11 @@ final nonisolated class FileStore {
         root.appending(path: "images", directoryHint: .isDirectory)
     }
 
+    /// Wiki 页的文件夹（_wiki/）：agent 写的综述，不是条目、也不是分类目录
+    var wikiURL: URL {
+        root.appending(path: WikiPageCodec.directoryName, directoryHint: .isDirectory)
+    }
+
     init(root: URL) {
         self.root = root
     }
@@ -47,8 +52,13 @@ final nonisolated class FileStore {
         )
         guard let enumerator else { return result }
         for case let fileURL as URL in enumerator {
-            guard fileURL.pathExtension.lowercased() == "md" else { continue }
             let rel = relativePath(of: fileURL)
+            // _wiki/ 里是 Wiki 页，不是条目：整个文件夹跳过（页由 scanPages 读）
+            if rel == WikiPageCodec.directoryName {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard fileURL.pathExtension.lowercased() == "md", !rel.hasPrefix(WikiPageCodec.directoryName + "/") else { continue }
             do {
                 let text = try String(contentsOf: fileURL, encoding: .utf8)
                 let item = try FrontmatterCodec.decode(text, path: rel)
@@ -129,6 +139,62 @@ final nonisolated class FileStore {
         _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
+    // MARK: Wiki 页（_wiki/<slug>.md；log.md 只追加）
+
+    /// 读全部 Wiki 页（更新时间倒序）；读不出的计入 failures，不静默
+    func scanPages() -> (pages: [WikiPage], failures: [(path: String, reason: String)]) {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: wikiURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        var pages: [WikiPage] = []
+        var failures: [(path: String, reason: String)] = []
+        for url in urls where url.pathExtension.lowercased() == "md" && url.lastPathComponent != WikiPageCodec.logFileName {
+            let rel = "\(WikiPageCodec.directoryName)/\(url.lastPathComponent)"
+            do {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                try pages.append(WikiPageCodec.decode(text, slug: url.deletingPathExtension().lastPathComponent))
+            } catch {
+                failures.append((rel, String(describing: error)))
+            }
+        }
+        pages.sort { ($0.updated, $0.slug) > ($1.updated, $1.slug) }
+        return (pages, failures)
+    }
+
+    /// 写一页（新建或覆盖）：同卷原子写
+    func writePage(_ page: WikiPage) throws {
+        guard WikiPageCodec.isValidSlug(page.slug) else { throw WikiPageError.invalidSlug(page.slug) }
+        try FileManager.default.createDirectory(at: wikiURL, withIntermediateDirectories: true)
+        try writeAtomically(WikiPageCodec.encode(page), to: pageURL(page.slug))
+    }
+
+    /// 删一页 = 移入废纸篓（可恢复）
+    func deletePage(slug: String) throws {
+        guard WikiPageCodec.isValidSlug(slug) else { throw WikiPageError.invalidSlug(slug) }
+        let url = pageURL(slug)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw WikiPageError.notFound(slug) }
+        _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    }
+
+    /// 日志追加一行（没有日志就先写表头）
+    func appendWikiLog(_ line: String) throws {
+        try FileManager.default.createDirectory(at: wikiURL, withIntermediateDirectories: true)
+        let url = wikiURL.appending(path: WikiPageCodec.logFileName)
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? WikiPageCodec.logHeader
+        let separator = existing.isEmpty || existing.hasSuffix("\n") ? "" : "\n"
+        try writeAtomically(existing + separator + line + "\n", to: url)
+    }
+
+    func readWikiLog() -> String? {
+        try? String(contentsOf: wikiURL.appending(path: WikiPageCodec.logFileName), encoding: .utf8)
+    }
+
+    private func pageURL(_ slug: String) -> URL {
+        wikiURL.appending(path: "\(slug).md")
+    }
+
     // MARK: 图片
 
     /// 复制图片进 images/<id>.<ext>；返回相对路径；扩展名白名单外归一 .bin。
@@ -189,6 +255,10 @@ final nonisolated class FileStore {
 
     private func sanitizedDir(_ dirRel: String) throws -> String {
         guard let dir = WikiSlug.sanitizedDirectory(dirRel) else {
+            throw FileStoreError.unsafePath(dirRel)
+        }
+        // _wiki/ 只放 Wiki 页：条目不能挪进去（扫描会跳过它，挪进去等于从库里消失）
+        guard dir.split(separator: "/").first.map(String.init) != WikiPageCodec.directoryName else {
             throw FileStoreError.unsafePath(dirRel)
         }
         return dir

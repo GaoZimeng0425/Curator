@@ -17,6 +17,8 @@ struct MarkdownBodyView: View {
     let markdown: String
     /// 条目原链接：README 里的相对路径（docs/x.png、README.zh-CN.md）按它解析
     var sourceURL: String?
+    /// Wiki 页里的条目链接（curator-item://<id>）点了交给它；nil = 条目正文，这类链接一律不响应
+    var onOpenItem: ((String) -> Void)?
 
     @Environment(\.linkOpener) private var linkOpener
     @State private var contentHeight: CGFloat = 0
@@ -26,7 +28,16 @@ struct MarkdownBodyView: View {
             markdown: markdown,
             baseURL: MarkdownHTML.baseURL(for: sourceURL),
             onHeightChange: { contentHeight = $0 },
-            onOpenLink: { linkOpener.open($0) }
+            onOpenLink: { url in
+                if url.scheme == MarkdownHTML.itemLinkScheme {
+                    // 只有 Wiki 页渲染出来的条目链接才有处理者；条目正文里冒充的同名链接不响应
+                    if let id = url.host {
+                        onOpenItem?(id)
+                    }
+                } else {
+                    linkOpener.open(url)
+                }
+            }
         )
         // 首帧给 1pt：WebKit 先按列宽排版，量出真实高度再撑开，不出现空白占位
         .frame(height: max(contentHeight, 1))

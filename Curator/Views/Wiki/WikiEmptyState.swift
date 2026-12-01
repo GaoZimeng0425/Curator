@@ -76,7 +76,7 @@ enum WikiEmptyKind: Equatable {
             return .directory(path)
         case let .tag(tag):
             return .tag(tag)
-        case .source:
+        case .source, .wiki:
             // 来源目录不走这两张视图（场景层换成来源浏览器），到不了这里
             return .library
         }

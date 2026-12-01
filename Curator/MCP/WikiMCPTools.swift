@@ -29,6 +29,10 @@ enum WikiMCPTools {
         case "propose_move": proposeMove(arguments, in: library)
         case "about": about(arguments, in: library)
         case "delete": delete(arguments, in: library)
+        case "wiki_list": wikiList(in: library)
+        case "wiki_read": wikiRead(arguments, in: library)
+        case "wiki_write": wikiWrite(arguments, in: library)
+        case "wiki_delete": wikiDelete(arguments, in: library)
         default:
             ("unknown tool: \(name)", true)
         }

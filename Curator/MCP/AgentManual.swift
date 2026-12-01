@@ -72,6 +72,19 @@ nonisolated enum AgentManual {
     `## Product Hunt 介绍` 区块；用 `update(id, body)` 写回（body 是完整正文）。
     微信文章和 B 站视频不要改正文。
 
+    ## Wiki 层（主题页）
+
+    条目是原料；Wiki 页是你读了条目之后写的综述，存在 `_wiki/`，用户在 App 侧栏「Wiki」里读。
+
+    1. **用户问「帮我查一下 X」**（如「agent 记忆库」）：先 `wiki_list`。
+       - 有相关的页 → `wiki_read` 读它，再 `search` 看有没有它之后新收进来的相关条目；有就补进去，`wiki_write` 写回完整新版本。
+       - 没有 → `search` / `get` 读相关条目，写一页：讲清这件事、按做法分类、横向对比、怎么选，
+         标出用户在用的（status 为 using）。答完用 `wiki_write` 存下来。
+    2. **引用条目一律写 `[[8 位 id]]`**（App 里会变成可点的条目）；只引用库里真有的条目。
+    3. **分类只认目录**：Wiki 页不抄目录结构，只写目录表达不了的东西（综述、对比、跨目录的关联）。
+    4. **归位新条目时顺手**：`wiki_list` 里有和它相关的页，就把它补进那一页。
+    5. Wiki 页由你直接写，不用 propose；每次写自动记日志。页不移动、不修改任何条目。
+
     **记住：你的建议，用户来拍板。**看不懂就 propose_move，不动手。
     去 `tree` 就完了，剩下留给 App 里的人。
     """
@@ -80,5 +93,6 @@ nonisolated enum AgentManual {
 // MARK: - 精简版规矩（写进 tools/list 的每个关键工具 description，协议级冗余）
 
 nonisolated enum AgentHints {
+    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id]]。分类只认目录，Wiki 页不抄目录。"
     static let organizeRule = "\n整理约定：先 `list_inbox` 看未分类，再 `get` 读内容；拿不准的条目用 `propose_move(id, dest_dir, reason)`，不要直接 `move`；高置信才直接 `move`。详见 `about` 工具。"
 }

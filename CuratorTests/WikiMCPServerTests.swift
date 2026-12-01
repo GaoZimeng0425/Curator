@@ -104,11 +104,12 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertEqual(error?["code"] as? Int, -32602)
     }
 
-    func testToolsListIsDeterministicElevenTools() async {
+    func testToolsListIsDeterministicFifteenTools() async {
         let legacy = await rpc("tools/list", id: 11)
         let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
             "search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move", "about", "move_many",
+            "wiki_list", "wiki_read", "wiki_write", "wiki_delete",
         ])
         let modern = await rpc("tools/list", params: modernMeta(), id: 12)
         XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
@@ -132,7 +133,7 @@ final class WikiMCPServerTests: XCTestCase {
         let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
         let list = await rpc("tools/list", params: sessionOnly, id: 33)
         XCTAssertNil(list["error"])
-        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 11)
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 15, "11 个整理工具 + 4 个 Wiki 工具（2026-12-01）")
 
         let call = await rpc("tools/call", params: [
             "name": "tree",
@@ -152,7 +153,7 @@ final class WikiMCPServerTests: XCTestCase {
         let modernResult = resultDict(modern)
         XCTAssertEqual(modernResult["cacheScope"] as? String, "public")
         XCTAssertEqual(modernResult["ttlMs"] as? Int, 3_600_000)
-        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 11)
+        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 15, "11 个整理工具 + 4 个 Wiki 工具（2026-12-01）")
 
         let legacy = await rpc("tools/list", id: 15)
         let legacyResult = resultDict(legacy)
@@ -381,6 +382,47 @@ extension WikiMCPServerTests {
     /// list_inbox 清单里的条目行数（每条一行「- `id`」）
     private func inboxEntryCount(_ text: String) -> Int {
         text.components(separatedBy: "\n- `").count - 1
+    }
+}
+
+// MARK: - Wiki 页（2026-12-01）
+
+extension WikiMCPServerTests {
+    func testWikiWriteListReadDeleteRoundTrip() async {
+        let empty = await tool("wiki_list", [:])
+        XCTAssertFalse(toolIsError(empty))
+        XCTAssertTrue(toolText(empty).contains("还没有 Wiki 页"))
+
+        let write = await tool("wiki_write", [
+            "title": "Agent 记忆库",
+            "summary": "六条路线",
+            "body": "## 路线\n\n- [[deadbeef]] 不在库的",
+        ])
+        XCTAssertFalse(toolIsError(write), toolText(write))
+        XCTAssertTrue(toolText(write).contains("已新建 Wiki 页 `agent-记忆库`"))
+        XCTAssertTrue(toolText(write).contains("`deadbeef`"), "不在库的编号要提醒 agent")
+
+        let list = await tool("wiki_list", [:])
+        XCTAssertTrue(toolText(list).contains("**Agent 记忆库** — 六条路线"))
+
+        let read = await tool("wiki_read", ["slug": "agent-记忆库"])
+        XCTAssertTrue(toolText(read).contains("title: \"Agent 记忆库\""))
+        XCTAssertTrue(toolText(read).contains("已不在库"))
+
+        let missing = await tool("wiki_read", ["slug": "nope"])
+        XCTAssertTrue(toolIsError(missing))
+        XCTAssertTrue(toolText(missing).hasPrefix("not_found:"))
+    }
+
+    func testWikiWriteRequiresTitleAndBody() async {
+        let response = await tool("wiki_write", ["title": "只有标题"])
+        XCTAssertTrue(toolIsError(response))
+        XCTAssertTrue(toolText(response).hasPrefix("invalid_params:"))
+    }
+
+    func testAboutExplainsTheWikiLayer() async {
+        let response = await tool("about", [:])
+        XCTAssertTrue(toolText(response).contains("## Wiki 层"))
     }
 }
 

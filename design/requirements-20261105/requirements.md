@@ -67,6 +67,17 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 
 > 形态(独立 sheet / 按「待整理 n」入口进入)属体验轴细节,与 §5 一并裁决。
 
+### 4.4 Wiki 层(2026-12-01 用户裁决,R3 / U4 落地)
+
+- **是什么**:条目是原料;Wiki 页是 agent 读了条目之后写的综述——一个主题一页(如「Agent 记忆库」:相关项目按做法分类、横向对比、怎么选、背景阅读)。对照 Karpathy 的 LLM Wiki:「index.md」= 目录树 + 每条的一句话(已有),缺的是这些具体的页。
+- **分类只认目录树,不同步**:Wiki 页不抄目录结构,只写目录表达不了的东西;页里引用条目写 `[[8 位 id]]`,id 由链接恒定推导,条目挪目录不断链。不另做目录概览页(`_index.md`)——需要时它就是一页普通主题页。
+- **页从提问里长出来**:用户问 agent「帮我查一下 X」→ agent 先 `wiki_list` / `wiki_read`,有就读并补新收进来的条目;没有就读条目后 `wiki_write` 写成一页。归位新条目时顺手更新相关的页。
+- **agent 直接写,不走建议-确认**:页不移动、不修改任何条目;每次新建 / 更新 / 删除在 `_wiki/log.md` 记一行;写得不好删掉即可(移入废纸篓)。
+- **存放**:资料库根 `_wiki/<slug>.md`(frontmatter:title / summary / updated)+ `_wiki/log.md`。`_wiki/` 不是分类目录:扫描跳过、条目不能挪进去。
+- **MCP**:`wiki_list` / `wiki_read` / `wiki_write` / `wiki_delete`;流程写进 `about` 手册「Wiki 层」一节与工具描述。
+- **App**:侧栏「Wiki」入口(在「待整理」下面,计数 = 页数)→ 三栏:中栏列页(标题 / 一句话 / 更新日期 / 引用条数),右栏渲染 markdown,`[[id]]` 显示成可点的条目(点了回到「全部」并选中那一条;库里没有的标「已不在库」);条目详情底部列「出现在 Wiki」的页,点了跳过去。
+- **未做**:巡检(引用的条目没了、页写好后又进了相关新条目、页与页说法矛盾);手机端 Wiki 入口。
+
 ## 5. 体验轴规格(本版复活项)
 
 ### 5.0 版式与层级原则(2026-11-26 草案,待用户过目)
@@ -295,3 +306,4 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 | 2026-12-01 | **Pad 竖屏转横屏:侧栏、来源页、设置留着**(用户:「11 留着」):DESIGN-MOBILE 里「跨断点各回各的初始态」一句与「旋转、跨断点都不丢」矛盾,以「留着」为准,代码本来就是留着(`PadState` 经 `rememberSaveable`) | 用户裁决 2026-12-01;DESIGN-MOBILE「Pad 形态」 |
 | 2026-12-01 | **清理遗留物**(用户:「17 清」):11-29 回滚时移出的 2,075 条(`~/Curator-rollback-20261129-sync`)与旧库文件 `CuratorLibrary.sqlite`(含 -shm / -wal)移入废纸篓(可还原)。「分享时存错的旧条目」没能定位到是哪一条,待用户指认 | 用户裁决 2026-12-01 |
 | 2026-12-01 | **同步时整栏说明换成骨架;全应用空态只有一个组件**(用户:「在点同步的时候, 中心的 Empty 状态应该变为骨架屏, Empty 页现在是统一的吗?」):① 来源目录还没有清单时点「同步」,中间的整栏说明(还没有同步过 / 没登录 / 读不出来)在同步进行中换成网格形骨架,做完换回结果;已有列表时照旧显示旧列表。② 资料库网格加载时也从转圈改成同一个网格形骨架(此前只有中栏列表有骨架)。③ 空态此前有五种写法(资料库列表 / 网格共用 `WikiEmptyState`;来源目录两处用系统 `ContentUnavailableView`;待确认面板、列表读取失败各自手写),现在都走 `EmptyStateView`(图标 / 标题 / 原因 / 提示 / 按钮),各处只给文案 | 用户裁决 2026-12-01;`Views/EmptyStateView.swift`、`Views/SkeletonViews.swift`、`Views/Source/SourceBrowserView.swift`、`Views/Wiki/WikiEmptyState.swift`、`WikiGridView.swift`、`WikiListView.swift`、`PendingConfirmSheet.swift` |
+| 2026-12-01 | **Wiki 层落地**(用户:「9 应该怎么做? 我们聊聊」→ 定下「分类直接复用目录,不同步」「页由提问长出来、归位时顺手更新」「agent 直接写」「入口叫 Wiki」):主题页存 `_wiki/`,MCP 加 `wiki_list` / `wiki_read` / `wiki_write` / `wiki_delete`,App 侧栏「Wiki」三栏读页、条目链接可点、条目详情反向链接。第一页「Agent 记忆库」(引用 38 条)由 agent 经 MCP 写入,作示范与眼验用 | 用户裁决 2026-12-01;本文 §4.4;`Wiki/WikiPage.swift`、`FileStore.swift`、`WikiLibrary.swift`、`MCP/WikiMCPPageTools.swift`、`AgentManual.swift`、`Views/Wiki/WikiPageViews.swift`;单测 `WikiPageTests`、`WikiMCPServerTests` |

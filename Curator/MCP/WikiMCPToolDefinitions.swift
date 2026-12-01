@@ -8,6 +8,7 @@ enum WikiMCPToolDefinitions {
         searchDefinition, treeDefinition, listInboxDefinition, getDefinition,
         createDefinition, updateDefinition, moveDefinition, deleteDefinition,
         proposeMoveDefinition, aboutDefinition, moveManyDefinition,
+        wikiListDefinition, wikiReadDefinition, wikiWriteDefinition, wikiDeleteDefinition,
     ]
 
     private static let searchDefinition: [String: Any] = [

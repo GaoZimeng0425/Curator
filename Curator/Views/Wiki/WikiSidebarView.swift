@@ -48,6 +48,14 @@ struct WikiSidebarView: View {
                     scope: .inbox,
                     count: library.inboxCount
                 )
+                // Wiki（2026-12-01 用户裁决入口名）：agent 写的主题页；计数 = 页数
+                scopeRow(
+                    "Wiki",
+                    symbol: "book.pages",
+                    tint: Design.Palette.scopeWiki,
+                    scope: .wiki,
+                    count: library.pages.count
+                )
                 // 来源目录（2026-11-28 用户改主意）：B 站 / Dia 各一个目录，取代原来的「同步」一行——
                 // 进去是网格 + 详情，可多选收藏（SourceBrowserView）
                 ForEach(SourceSection.allCases, id: \.self) { section in
