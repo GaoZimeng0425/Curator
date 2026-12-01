@@ -33,19 +33,19 @@ import dev.curator.reader.ui.theme.LocalReaderColors
  * 设置屏（DESIGN-MOBILE v1.2 修订 4）：「主题」段三选一（跟随系统/浅色/深色）。
  * 选中即 AppViewModel.setTheme 落 DataStore，ReaderTheme 读取即时全 UI 切换；
  * Grok 风：无分割线留白分组、选中 = Surf2 抬升底（同抽屉行口径）。
- * 手机 = NavHost 路由 "settings"；pad = 全屏 Dialog（同搜索先例，由 AppRoot 分流）。
+ * 手机 = NavHost 路由 "settings"；pad 双栏（修订 15）= 右栏，左栏常显，不放返回箭头。
  */
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, onBack: (() -> Unit)?) {
     val colors = LocalReaderColors.current
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = "设置",
-            leading = {
-                IconButton(onClick = onBack) {
+            leading = onBack?.let { back -> {
+                IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)
                 }
-            },
+            } },
         )
         Column(
             modifier = Modifier

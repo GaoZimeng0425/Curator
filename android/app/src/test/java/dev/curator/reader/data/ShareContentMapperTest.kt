@@ -1,6 +1,8 @@
 package dev.curator.reader.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -13,6 +15,7 @@ import org.junit.Test
  * 分享内容映射契约（FR1.2 · 261122-android-share-capture）：载荷形状对齐服务端契约 C2——
  * 优先级 URL > 图片 > 文本、文本里的 http(s) 链接 → url、其余文本 → name、图片 → imageData；
  * suggestedType 永不预设、destDir 仅显式携带。
+ * 修订 14 增补：来源条目 → 收藏载荷（mapSourceItem），同一个 C2 契约。
  */
 class ShareContentMapperTest {
     private val json = Json { ignoreUnknownKeys = true }
@@ -136,5 +139,58 @@ class ShareContentMapperTest {
 
         val blankDest = ShareContentMapper.map(content, destDir = "  ")!!
         assertFalse("空白目录视为未选", fieldsOf(blankDest).containsKey("destDir"))
+    }
+
+    // —— 来源条目 → 收藏载荷（修订 14：用户在来源详情页亲手点「收藏」才调）——
+
+    /** 契约：与 Mac 端批量收录的 ImportCandidate.payload 同形——source=url、带标题 / 封面 / 来源标签、只收元数据 */
+    @Test
+    fun `source item maps to url capture with title cover tag and skipBodyExtraction`() {
+        val mapped = ShareContentMapper.mapSourceItem(
+            SourceItemDto(
+                id = "bilibili:BV1xx411c7mD",
+                title = "夹内视频",
+                url = "https://www.bilibili.com/video/BV1xx411c7mD",
+                isVideo = true,
+                cover = "https://i0.hdslb.com/bfs/archive/BV1xx411c7mD.jpg",
+                sourceTag = "B站收藏夹/前端教程",
+            ),
+        )
+
+        val fields = fieldsOf(mapped)
+        assertEquals("url", fields["source"]!!.jsonPrimitive.content)
+        assertEquals("value = 条目 url", "https://www.bilibili.com/video/BV1xx411c7mD", fields["value"]!!.jsonPrimitive.content)
+        assertEquals("title = 条目标题（清单里的比抓取的新鲜）", "夹内视频", fields["title"]!!.jsonPrimitive.content)
+        assertEquals("cover = 封面 url", "https://i0.hdslb.com/bfs/archive/BV1xx411c7mD.jpg", fields["cover"]!!.jsonPrimitive.content)
+        assertEquals(listOf("B站收藏夹/前端教程"), (fields["tags"] as JsonArray).map { it.jsonPrimitive.content })
+        assertTrue("skipBodyExtraction = 只收元数据", fields["skipBodyExtraction"]!!.jsonPrimitive.boolean)
+        assertNull("来源页收藏不选目录——服务端落 _inbox", fields["destDir"])
+        assertNull("suggestedType 永不预设", fields["suggestedType"])
+        assertNull("没有图片部件，multipart 只带 payload", mapped.imageData)
+    }
+
+    @Test
+    fun `source item without cover omits the cover key`() {
+        val mapped = ShareContentMapper.mapSourceItem(
+            SourceItemDto(
+                id = "dia:tabs:open",
+                title = "打开的网址",
+                url = "https://example.com/a",
+                sourceTag = "Dia/Profile 1",
+            ),
+        )
+
+        val fields = fieldsOf(mapped)
+        assertEquals("url", fields["source"]!!.jsonPrimitive.content)
+        assertEquals("https://example.com/a", fields["value"]!!.jsonPrimitive.content)
+        assertEquals("打开的网址", fields["title"]!!.jsonPrimitive.content)
+        assertFalse("没有封面不带 cover 键（不是空串）", fields.containsKey("cover"))
+        assertEquals(listOf("Dia/Profile 1"), (fields["tags"] as JsonArray).map { it.jsonPrimitive.content })
+        assertTrue(fields["skipBodyExtraction"]!!.jsonPrimitive.boolean)
+
+        val blankCover = ShareContentMapper.mapSourceItem(
+            SourceItemDto(id = "x", title = "t", url = "https://example.com/b", cover = "  ", sourceTag = "书签"),
+        )
+        assertFalse("空白封面视为没有", fieldsOf(blankCover).containsKey("cover"))
     }
 }

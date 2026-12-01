@@ -46,8 +46,22 @@ class LibraryRepository(private val api: ReadApi) {
         status: String? = null,
     ): Result<ItemsResponse> = catching { api.items(dir, page, pageSize, tag, starred, status) }
 
-    /** 标签全集+计数（FR4.1 · 261122-android-share-capture 增补批）：抽屉「浏览」段数据源 */
+    // —— 来源目录（修订 14）：读 Mac 上「同步」保存下来的列表。只读——这里没有任何收进库的方法 ——
+    // （撤掉了修订 13 的 items?source= 过滤：抽屉的「B 站」「Dia」两行不再是库过滤，而是进来源列表页）
+
+    /** 来源清单：哪些来源、各自有哪些清单（没同步过的来源 shelves 为空） */
+    suspend fun sources(): Result<SourcesResponse> = catching { api.sources() }
+
+    /** 某一页清单的条目；shelf 为清单 id 原样（查询串编码由 Retrofit 做）。404 → NotFound（来源没同步过 / 清单不存在） */
+    suspend fun sourceItems(source: String, shelf: String, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<SourceItemsResponse> =
+        catching { api.sourceItems(source, shelf, page, pageSize) }
+
+    /** 标签全集+计数（FR4.1 · 261122-android-share-capture 增补批）。抽屉标签组自修订 13 起改读
+     *  sidebar，本方法保留为服务端 /api/v1/tags 的只读面对照，App 内暂无调用方 */
     suspend fun tags(): Result<TagsResponse> = catching { api.tags() }
+
+    /** 侧栏结构（修订 13）：抽屉数据源，与 Mac 侧栏同构——顺序/标题/计数由服务端给 */
+    suspend fun sidebar(): Result<SidebarResponse> = catching { api.sidebar() }
 
     suspend fun item(id: String): Result<ItemDetail> = catching { api.item(id) }
 

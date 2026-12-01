@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.alpha
@@ -52,14 +53,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebView
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
 import com.halilibo.richtext.commonmark.Markdown
 import com.halilibo.richtext.ui.material3.RichText
 import dev.curator.reader.data.ConnectionPayload
@@ -68,6 +66,8 @@ import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.DetailState
 import dev.curator.reader.ui.TreeState
 import dev.curator.reader.ui.common.CapsuleSegments
+import dev.curator.reader.ui.common.DetailCoverImage
+import dev.curator.reader.ui.common.DetailMaxWidth
 import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.GhostButton
@@ -120,44 +120,48 @@ fun DetailScreen(
     // 会顶动内容区。内容区由 weight(1f) 定界，进度条是内容区顶缘的**常驻覆层**
     // （alpha 门控显隐，不参与布局）。
     val onMove = remember { { showMoveSheet = true } }
-    Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(vm = vm, onBack = onBack, onMove = onMove)
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            when (state) {
-                is DetailState.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
+    // 修订 15：整个详情（顶栏 + 内容）收在最宽 [DetailMaxWidth] 的列里、水平居中——pad 的宽栏上顶栏与正文
+    // 共用一条左缘，正文行长照 Mac 端的口径；栏比它窄（手机）时铺满，不变
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxHeight()) {
+            DetailTopBar(vm = vm, onBack = onBack, onMove = onMove)
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                when (state) {
+                    is DetailState.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
+                    }
+                    is DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = colors.Tint)
+                    }
+                    is DetailState.Failed -> ErrorPane(
+                        error = state.error,
+                        onRetry = vm::retryDetail,
+                        onChangeConnection = onChangeConnection,
+                    )
+                    is DetailState.Ready -> DetailContent(
+                        vm = vm,
+                        state = state,
+                        bodyScroll = bodyScroll,
+                        originalWebView = originalWebView,
+                        backgroundColorArgb = colors.Bg.toArgb(),
+                        darkContent = colors.isDark,
+                    )
                 }
-                is DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.Tint)
-                }
-                is DetailState.Failed -> ErrorPane(
-                    error = state.error,
-                    onRetry = vm::retryDetail,
-                    onChangeConnection = onChangeConnection,
-                )
-                is DetailState.Ready -> DetailContent(
-                    vm = vm,
-                    state = state,
-                    bodyScroll = bodyScroll,
-                    originalWebView = originalWebView,
-                    backgroundColorArgb = colors.Bg.toArgb(),
-                    darkContent = colors.isDark,
+                // v1.2 修订 5→6：顶栏下 2dp 细进度条（Tint 条 + Surf2 轨），完成即隐——
+                // 常驻覆层贴内容区顶缘（视觉位置不变），只在原文态且 <100 时 alpha 可见
+                LinearProgressIndicator(
+                    progress = { progressState.value / 100f },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .alpha(
+                            if (ready?.viewingOriginal == true && originalWebView != null && progressState.value < 100) 1f else 0f,
+                        ),
+                    color = colors.Tint,
+                    trackColor = colors.Surf2,
                 )
             }
-            // v1.2 修订 5→6：顶栏下 2dp 细进度条（Tint 条 + Surf2 轨），完成即隐——
-            // 常驻覆层贴内容区顶缘（视觉位置不变），只在原文态且 <100 时 alpha 可见
-            LinearProgressIndicator(
-                progress = { progressState.value / 100f },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .alpha(
-                        if (ready?.viewingOriginal == true && originalWebView != null && progressState.value < 100) 1f else 0f,
-                    ),
-                color = colors.Tint,
-                trackColor = colors.Surf2,
-            )
         }
     }
 
@@ -171,6 +175,23 @@ fun DetailScreen(
     }
 }
 
+/**
+ * pad 双栏右栏的空态（修订 15）：还没点过条目。顶栏留空但高度不变（顶栏区结构恒定，总规矩 5），
+ * 中间一句——同 [DetailState.None] 的文案。
+ */
+@Composable
+internal fun DetailPlaceholder() {
+    val colors = LocalReaderColors.current
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxHeight()) {
+            ScreenHeader(title = "")
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?, onMove: () -> Unit) {
     val colors = LocalReaderColors.current
@@ -180,8 +201,10 @@ private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?, onMove: () -> 
     // 切换只换内容区，顶栏（标题、字重、颜色）零变化。
     // v1.2 修订 11（2026-11-24 用户裁决「打开原文为什么要放在 topbar 里」）：顶栏构成
     // 回到原型确认态 [返回][标题][📁][胶囊]——「打开原链接」不放顶栏；放哪待用户裁决。
-    ScreenHeader(
-        title = ready?.detail?.title ?: "条目",
+        // 标题：条目标题（单行截断），详情未就绪时手机上回退「条目」；pad 双栏的空右栏（onBack = null）
+        // 顶栏留空——保持高度，但不写一个并不存在的「条目」（修订 15）
+        ScreenHeader(
+            title = ready?.detail?.title ?: if (onBack != null) "条目" else "",
         leading = if (onBack != null) {
             {
                 // 手机态由 NavHost 进栈，需要返回；pad 双栏（onBack=null）不显示
@@ -377,8 +400,7 @@ private fun openExternal(context: Context, uri: String): Boolean = runCatching {
     true
 }.getOrDefault(false)
 
-/** 详情头图（FR5.1）：图源优先级对齐 Mac 端 PreviewSource（本地 image > cover）；
- *  无封面不占位（model=null 直接不渲染）；加载失败收起不留空白。 */
+/** 详情头图（FR5.1）：图源优先级对齐 Mac 端 PreviewSource（本地 image > cover）；画法是共用的 [DetailCoverImage]（修订 15） */
 @Composable
 private fun DetailCover(detail: ItemDetail, connection: ConnectionPayload?) {
     val model: Any? = when {
@@ -387,21 +409,7 @@ private fun DetailCover(detail: ItemDetail, connection: ConnectionPayload?) {
         detail.cover != null -> detail.cover
         else -> null
     }
-    if (model == null) return
-    var visible by remember(model) { mutableStateOf(true) }
-    if (!visible) return
-    AsyncImage(
-        model = model,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(16.dp)),
-        onState = { state ->
-            if (state is AsyncImagePainter.State.Error) visible = false
-        },
-    )
+    DetailCoverImage(model)
 }
 
 /** 移动目录选择 sheet（FR3.1/FR3.2）：目录树来自 AppViewModel.treeState——

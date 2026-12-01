@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,11 +32,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import dev.curator.reader.ui.theme.LocalReaderColors
 
 // —— 通用 UI 标准件（对齐 herdr-chat-bridge Common.kt 单点规范，2026-11-22 UI 重构）——
@@ -235,12 +243,15 @@ fun CapsuleSegments(
 /**
  * 可点行卡片壳（herdr RowCard 同构）：外距 16/3 + Surf 底 16 圆角 + 内距 12/10；
  * clip 先于 background/clickable（总规矩 7 交互态裁形）。
+ * selected（修订 15，pad 双栏用）= 列表里当前打开的那一条：Surf2 抬升底 + 1dp 描边，与抽屉里选中行同一种抬升；
+ * 手机上没有这个状态。
  */
 @Composable
 fun CardSurface(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    selected: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     val colors = LocalReaderColors.current
@@ -249,8 +260,43 @@ fun CardSurface(
         .padding(horizontal = 16.dp, vertical = 3.dp)
     val shaped = base
         .clip(shape)
-        .background(colors.Surf)
+        .background(if (selected) colors.Surf2 else colors.Surf)
+        // 选中态的边线画在裁形之内
+        .then(if (selected) Modifier.border(1.dp, colors.Border, shape) else Modifier)
     (if (onClick != null) shaped.clickable(onClick = onClick) else shaped)
         .padding(horizontal = 12.dp, vertical = 10.dp)
         .let { Row(verticalAlignment = Alignment.CenterVertically, modifier = it, content = content) }
+}
+
+// MARK: 详情的版式（修订 15）
+
+/** 详情内容列的最大宽：照 Mac 端 Markdown 正文的行长（约 50 个汉字一行）；栏比它窄时铺满（手机上不触发）。 */
+val DetailMaxWidth = 760.dp
+
+/** 详情头图限高：16:9 的头图最高这么高，超了按高度收窄并居中——不在 pad 的宽栏上占掉半屏；更窄的栏里不触发。 */
+val DetailCoverMaxHeight = 280.dp
+
+/**
+ * 详情头图（库详情与来源详情共用这一张）：16:9、16dp 圆角，限高 [DetailCoverMaxHeight]、水平居中；
+ * 无封面不占位，加载失败静默收起（不留空白占位）。
+ */
+@Composable
+fun DetailCoverImage(model: Any?) {
+    if (model == null) return
+    var visible by remember(model) { mutableStateOf(true) }
+    if (!visible) return
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .heightIn(max = DetailCoverMaxHeight)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(16.dp)),
+            onState = { state ->
+                if (state is AsyncImagePainter.State.Error) visible = false
+            },
+        )
+    }
 }

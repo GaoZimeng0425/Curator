@@ -2,10 +2,17 @@ package dev.curator.reader
 
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.data.ItemsResponse
+import dev.curator.reader.data.PageMeta
 import dev.curator.reader.data.SearchResponse
+import dev.curator.reader.data.SidebarResponse
+import dev.curator.reader.data.SourceItemDto
+import dev.curator.reader.data.SourceItemsResponse
+import dev.curator.reader.data.SourcesResponse
+import dev.curator.reader.data.TagCount
 import dev.curator.reader.data.TreeResponse
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,6 +40,96 @@ class DtoTest {
         assertEquals(1, dev.children.size)
         assertEquals("工具", dev.children[0].name)
         assertEquals(1, dev.children[0].count)
+    }
+
+    @Test
+    fun `parses sidebar fixture scopes in server order`() {
+        val decoded = json.decodeFromString<SidebarResponse>(fixture("sidebar.json"))
+
+        assertEquals(5, decoded.scopes.size)
+        // 顺序即服务端给的顺序（抽屉照着画，端侧不排序）；id 取值是端侧分派的契约面
+        assertEquals(listOf("all", "starred", "inbox", "source:bilibili", "source:dia"), decoded.scopes.map { it.id })
+        assertEquals(listOf("全部", "星标", "待整理", "B 站", "Dia"), decoded.scopes.map { it.title })
+        assertEquals(listOf(1295, 0, 46, 6, 0), decoded.scopes.map { it.count })
+    }
+
+    @Test
+    fun `parses sidebar fixture directory and tag sections`() {
+        val decoded = json.decodeFromString<SidebarResponse>(fixture("sidebar.json"))
+
+        assertEquals("目录", decoded.directories.title)
+        assertEquals(1, decoded.directories.items.size)
+        val ai = decoded.directories.items[0]
+        assertEquals("AI", ai.name)
+        assertEquals("AI", ai.path)
+        assertEquals(536, ai.count)
+        assertTrue(ai.children.isEmpty())
+
+        assertEquals("标签", decoded.tags.title)
+        assertEquals(listOf(TagCount("稍后再看", 1)), decoded.tags.items)
+    }
+
+    // —— 来源目录（修订 14：Mac 上「同步」保存下来的列表，只读）——
+
+    @Test
+    fun `parses sources fixture in server order with shelves`() {
+        val decoded = json.decodeFromString<SourcesResponse>(fixture("sources.json"))
+
+        // 顺序即服务端给的顺序（bilibili、dia），端侧照着画、不排序
+        assertEquals(listOf("bilibili", "dia"), decoded.sources.map { it.id })
+        assertEquals(listOf("B 站", "Dia"), decoded.sources.map { it.title })
+        assertTrue("同步过才有清单", decoded.sources[0].synced)
+        assertFalse("没同步过", decoded.sources[1].synced)
+
+        val shelves = decoded.sources[0].shelves
+        assertEquals(listOf("bilibili:folder:791", "bilibili:watchlater"), shelves.map { it.id })
+        assertEquals(listOf("默认收藏夹", "稍后再看"), shelves.map { it.title })
+        assertEquals(listOf(791, 12), shelves.map { it.count })
+        assertTrue("没同步过 shelves 是空数组", decoded.sources[1].shelves.isEmpty())
+    }
+
+    @Test
+    fun `parses source items fixture with page meta`() {
+        val decoded = json.decodeFromString<SourceItemsResponse>(fixture("source-items.json"))
+
+        assertEquals(1, decoded.items.size)
+        val entry = decoded.items[0]
+        assertEquals("清单内稳定键，带来源前缀", "bilibili:BV1xx411c7mD", entry.id)
+        assertEquals("夹内视频", entry.title)
+        assertEquals("https://www.bilibili.com/video/BV1xx411c7mD", entry.url)
+        assertTrue(entry.isVideo)
+        assertEquals("视频简介", entry.summary)
+        assertEquals("https://i0.hdslb.com/bfs/archive/BV1xx411c7mD.jpg", entry.cover)
+        assertEquals("某 UP 主", entry.author)
+        assertEquals(630, entry.duration)
+        assertEquals("B站收藏夹/前端教程", entry.sourceTag)
+        assertNull("origin 可空", entry.origin)
+        assertFalse("还没收藏：不在库里", entry.inLibrary)
+        assertNull(entry.libraryItemID)
+        assertEquals(PageMeta(page = 1, pageSize = 50, total = 791, totalPages = 16), decoded.page)
+    }
+
+    @Test
+    fun `source item tolerates omitted nullable fields and marks in-library id`() {
+        val decoded = json.decodeFromString<SourceItemDto>(
+            """{"id":"dia:tabs:open","title":"打开的网址","url":"https://example.com/a","sourceTag":"Dia/Profile 1"}"""
+        )
+
+        assertFalse(decoded.isVideo)
+        assertNull(decoded.summary)
+        assertNull(decoded.cover)
+        assertNull(decoded.author)
+        assertNull(decoded.duration)
+        assertNull(decoded.origin)
+        assertFalse(decoded.inLibrary)
+        assertNull(decoded.libraryItemID)
+
+        val inLibrary = json.decodeFromString<SourceItemDto>(
+            """{"id":"bilibili:BV1rAxi6TEVM","title":"已在库的视频","url":"https://www.bilibili.com/video/BV1rAxi6TEVM",
+                |"isVideo":true,"sourceTag":"稍后再看","inLibrary":true,"libraryItemID":"0a1b2c3d"}""".trimMargin()
+        )
+        assertTrue(inLibrary.inLibrary)
+        assertEquals("已在库时带库里那条的 id（8 位小写 hex）", "0a1b2c3d", inLibrary.libraryItemID)
     }
 
     @Test

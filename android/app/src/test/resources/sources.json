@@ -1,0 +1,19 @@
+{
+  "sources": [
+    {
+      "id": "bilibili",
+      "title": "B 站",
+      "synced": true,
+      "shelves": [
+        {"id": "bilibili:folder:791", "title": "默认收藏夹", "count": 791},
+        {"id": "bilibili:watchlater", "title": "稍后再看", "count": 12}
+      ]
+    },
+    {
+      "id": "dia",
+      "title": "Dia",
+      "synced": false,
+      "shelves": []
+    }
+  ]
+}

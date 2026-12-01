@@ -1,44 +1,80 @@
 package dev.curator.reader.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.windowsizeclass.WindowSizeClass
-import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.curator.reader.ui.connect.ConnectScreen
+import dev.curator.reader.ui.detail.DetailPlaceholder
 import dev.curator.reader.ui.detail.DetailScreen
 import dev.curator.reader.ui.library.LibraryScreen
+import dev.curator.reader.ui.library.ScopeAction
+import dev.curator.reader.ui.pad.PadLayoutMode
+import dev.curator.reader.ui.pad.PadLibraryPane
+import dev.curator.reader.ui.pad.PadPane
+import dev.curator.reader.ui.pad.PadSidebarPane
+import dev.curator.reader.ui.pad.PadState
+import dev.curator.reader.ui.pad.SelectionReconcile
+import dev.curator.reader.ui.pad.padLayoutMode
+import dev.curator.reader.ui.pad.paneScaffoldDirectiveFor
+import dev.curator.reader.ui.pad.reconcileSelection
 import dev.curator.reader.ui.search.SearchScreen
 import dev.curator.reader.ui.settings.SettingsScreen
+import dev.curator.reader.ui.source.SourceDetailScreen
+import dev.curator.reader.ui.source.SourceScreen
+import dev.curator.reader.ui.source.SourceViewModel
+import dev.curator.reader.ui.source.openSource
+import dev.curator.reader.ui.source.sourceRoutes
 import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
  * 应用根（FR7.1/FR8.1）：无连接 → 连接屏；已连接 → 库浏览。
- * 布局按 WindowSizeClass 分流：手机单栏 NavHost 导航；pad 扩展态 list-detail 双栏。
- * v1.2 修订 4：设置入口——手机抽屉 ⚙ → NavHost "settings"；pad ⚙ → 全屏 Dialog（同搜索先例）。
+ * 布局按窗宽分流（修订 15，DESIGN-MOBILE「Pad 形态」；策略收 ui/pad/PadLayout.kt，只看窗口宽度不看设备型号）：
+ * 不足 840dp 手机单栏 NavHost；840dp 起 pad 双栏（ListDetailPaneScaffold——左栏列表 / 搜索 / 来源 / 侧栏，
+ * 右栏详情 / 设置 / 空态）。两种形态各自的界面状态记在 [PadState] 上，跨断点来回切不丢。
  */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun ReaderApp(windowSize: WindowSizeClass) {
+fun ReaderApp() {
     val vm: AppViewModel = viewModel()
     val colors = LocalReaderColors.current
+    val info = currentWindowAdaptiveInfo()
+    val twoPane = padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane
+    val pad = rememberSaveable(saver = PadState.Saver) { PadState() }
+    // 断开连接 = 离开了资料库：双栏里的选中、侧栏、来源这些都回到初始
+    LaunchedEffect(vm.connection) {
+        if (vm.connection == null) pad.reset()
+    }
+
     // 安全距离单点：Bg 底铺满全屏（系统栏区域同色，视觉无缝），
     // 内容统一 safeDrawingPadding 退避状态栏/导航条/挖孔——修「没有安全距离」。
     Surface(Modifier.fillMaxSize(), color = colors.Bg) {
@@ -46,53 +82,97 @@ fun ReaderApp(windowSize: WindowSizeClass) {
             val connection = vm.connection
             if (connection == null) {
                 ConnectScreen(vm)
-            } else if (windowSize.widthSizeClass == WindowWidthSizeClass.Expanded) {
-                TwoPaneRoot(vm)
+            } else if (twoPane) {
+                PadRoot(vm, info, pad)
             } else {
-                PhoneRoot(vm)
+                PhoneRoot(vm, pad)
             }
         }
     }
 }
 
-// MARK: 手机单栏（FR8.1 首验形态）
+// MARK: 手机单栏（FR8.1 首验形态）——修订 15 起只多了一件事：把「正在看的是哪一条」记到 pad.selectedId 上
 
 @Composable
-private fun PhoneRoot(vm: AppViewModel) {
+private fun PhoneRoot(vm: AppViewModel, pad: PadState) {
     val nav = rememberNavController()
     var confirmReset by remember { mutableStateOf(false) }
     val changeConnection = { confirmReset = true }
+
+    // 点开一条库条目（库列表 / 搜索结果 / 来源里已在库的那条都走这里）：
+    // 记到 pad.selectedId——拉宽成双栏时它就是右栏的选中项
+    val openItem: (String) -> Unit = { id ->
+        pad.open(id)
+        vm.openItem(id)
+        nav.navigate("detail")
+    }
 
     NavHost(navController = nav, startDestination = "library") {
         composable("library") {
             LibraryScreen(
                 vm = vm,
-                onOpenItem = { id ->
-                    vm.openItem(id)
-                    nav.navigate("detail")
-                },
+                onOpenItem = openItem,
                 onOpenSearch = { nav.navigate("search") },
                 onChangeConnection = changeConnection,
                 onOpenSettings = { nav.navigate("settings") },
+                // 修订 14：抽屉的「B 站」「Dia」→ 来源列表页（只读 Mac 上保存下来的清单；收藏在详情页一条条点）
+                onOpenSource = { sourceId -> nav.openSource(sourceId) },
             )
         }
         composable("detail") {
-            DetailScreen(vm = vm, onBack = { nav.popBackStack() }, onChangeConnection = changeConnection)
+            DetailScreen(
+                vm = vm,
+                onBack = { nav.popBackStack() },
+                onChangeConnection = changeConnection,
+            )
         }
         composable("search") {
             SearchScreen(
                 vm = vm,
                 onBack = { nav.popBackStack() },
-                onOpenItem = { id ->
-                    vm.openItem(id)
-                    nav.navigate("detail")
-                },
+                onOpenItem = openItem,
                 onChangeConnection = changeConnection,
             )
         }
         composable("settings") {
             SettingsScreen(vm = vm, onBack = { nav.popBackStack() })
         }
+        // 修订 14：来源列表页 + 来源条目详情页（ui/source）；已在库的条目直接开上面那个库详情
+        sourceRoutes(
+            nav = nav,
+            appVm = vm,
+            onChangeConnection = changeConnection,
+            onOpenLibraryItem = openItem,
+            onCloseList = { nav.popBackStack() },
+        )
+    }
+
+    // 离开详情页 = 这一条不再「正在看」：顶栏的返回箭头、系统返回键都算——所以监听目的地的变化，
+    // 而不是只挂在返回箭头的回调上。之后拉宽成双栏，右栏是空态，不是一条已经关掉的条目。
+    // 写在 NavHost 之后：拉宽时整个手机形态离开组合，这个监听先于 NavHost 注销，不会被误触发。
+    DisposableEffect(nav, pad) {
+        // 注册的那一刻 NavController 会拿当前目的地立刻回调一次——那不是「离开详情页」，不能清
+        var armed = false
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            if (armed && destination.route != "detail") pad.clearSelection()
+        }
+        nav.addOnDestinationChangedListener(listener)
+        armed = true
+        onDispose { nav.removeOnDestinationChangedListener(listener) }
+    }
+
+    // 从 pad 双栏缩窄过来（修订 15）：右栏正打开着的那一条直接进它的详情页，返回回到列表。
+    // 冷启动、以及平时回到手机形态时都是没有选中，不导航——启动不自动打开任何条目。
+    // 写在 NavHost 之后：导航图已经挂上才能 navigate。
+    LaunchedEffect(Unit) {
+        val id = pad.selectedId
+        if (id != null) {
+            vm.openItem(id)
+            nav.navigate("detail") { launchSingleTop = true }
+        } else if (nav.currentDestination?.route == "detail") {
+            // 上次在手机上停在详情页就被拉宽、双栏里又没有了选中（比如换到一个空的范围）：回到列表
+            nav.popBackStack(route = "library", inclusive = false)
+        }
     }
 
     if (confirmReset) {
@@ -103,68 +183,84 @@ private fun PhoneRoot(vm: AppViewModel) {
     }
 }
 
-// MARK: pad 扩展态双栏（FR8.1；FR5.5 左栏窄态适配）
+// MARK: pad 双栏（修订 15；窗宽 ≥840dp）——左栏列表，右栏详情 / 设置 / 空态
 
-/** 双栏展宽下限（FR5.5）：左栏 320dp 保底 + 右栏 360dp 可用——低于此回退单栏 */
-private val twoPaneMinWidth = 680.dp
-
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun TwoPaneRoot(vm: AppViewModel) {
+private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
+    val colors = LocalReaderColors.current
     var confirmReset by remember { mutableStateOf(false) }
-    var showSearch by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    val onChangeConnection = { confirmReset = true }
+    // navigator 只用来拿 directive 与 scaffoldState：双栏常显，选中项不走路由（同 herdr-chat-bridge）
+    val navigator = rememberListDetailPaneScaffoldNavigator(scaffoldDirective = paneScaffoldDirectiveFor(info))
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth < twoPaneMinWidth) {
-            // 窄窗回退单栏（FR5.5）：窗口分屏/缩小场景下右栏详情收纳，回手机形态
-            PhoneRoot(vm)
+    // 右栏的库详情始终对得上选中项：从手机形态带过来、或进程重建后详情已不在内存里时补取；没有选中就不留上一条。
+    // 来源态右栏显示的是来源那边的内容，库的选中项不动。
+    LaunchedEffect(pad.selectedId, pad.pane) {
+        if (pad.pane == PadPane.Source) return@LaunchedEffect
+        val id = pad.selectedId
+        if (id != null) {
+            if (vm.selectedId != id) vm.openItem(id)
         } else {
-            Row(Modifier.fillMaxSize()) {
-                // 左栏：weight 占比 + 320dp 下限保障（FR5.5）——窄态优先保列表可读宽
-                Box(Modifier.widthIn(min = 320.dp).weight(0.42f).fillMaxSize()) {
-                    LibraryScreen(
-                        vm = vm,
-                        onOpenItem = { id -> vm.openItem(id) },
-                        onOpenSearch = { showSearch = true },
-                        onChangeConnection = { confirmReset = true },
-                        onOpenSettings = { showSettings = true },
-                        settingsInHeader = true,
-                    )
-                }
-                // 右栏：weight(1f) 吃剩余宽——左栏吃保底宽时自动收缩
-                Box(Modifier.weight(1f).fillMaxSize()) {
-                    DetailScreen(vm = vm, onBack = null, onChangeConnection = { confirmReset = true })
-                }
+            vm.closeDetail()
+        }
+    }
+
+    // 换范围后选中项跟上列表（口径同 Mac 端 requirements §5.5 D2；判定是纯函数 reconcileSelection）。
+    // 只管换范围：启动时不自动选中，同一范围内的下拉刷新 / 重试 / 翻页都不动。
+    var handledScope by remember { mutableStateOf<BrowseFilter?>(null) }
+    LaunchedEffect(vm.filter, vm.listState) {
+        val ready = vm.listState as? ListState.Ready ?: return@LaunchedEffect
+        if (ready.page != 1) return@LaunchedEffect
+        val scope = vm.filter
+        if (handledScope == null) {
+            handledScope = scope
+            return@LaunchedEffect
+        }
+        if (scope == handledScope) return@LaunchedEffect
+        handledScope = scope
+        when (val decision = reconcileSelection(pad.selectedId, ready.items.map { it.id })) {
+            SelectionReconcile.Keep -> Unit
+            is SelectionReconcile.Pick -> {
+                pad.open(decision.id)
+                vm.openItem(decision.id)
+            }
+            SelectionReconcile.Clear -> {
+                pad.clearSelection()
+                vm.closeDetail()
             }
         }
     }
 
-    if (showSearch) {
-        // pad 态搜索以全屏覆盖呈现（FR3.1 双栏兼容）；点结果即入右栏详情
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showSearch = false }) {
-            Surface(Modifier.fillMaxSize(), color = LocalReaderColors.current.Bg) {
-                SearchScreen(
-                    vm = vm,
-                    onBack = { showSearch = false },
-                    onOpenItem = { id ->
-                        vm.openItem(id)
-                        showSearch = false
-                    },
-                    onChangeConnection = {
-                        showSearch = false
-                        confirmReset = true
-                    },
-                )
-            }
-        }
+    // 来源态必须有来源 id（保存下来的状态不完整时回库列表，不渲染一个没有来源的来源列表）
+    LaunchedEffect(pad.pane, pad.sourceId) {
+        if (pad.pane == PadPane.Source && pad.sourceId == null) pad.showLibrary()
     }
 
-    if (showSettings) {
-        // pad 态设置以全屏 Dialog 呈现（v1.2 修订 4，同搜索先例）
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showSettings = false }) {
-            Surface(Modifier.fillMaxSize(), color = LocalReaderColors.current.Bg) {
-                SettingsScreen(vm = vm, onBack = { showSettings = false })
+    ListDetailPaneScaffold(
+        directive = navigator.scaffoldDirective,
+        scaffoldState = navigator.scaffoldState,
+        listPane = {
+            // AnimatedPane 只当标准 pane 容器用：双栏常显，没有转场可跑
+            AnimatedPane {
+                PadListPane(vm = vm, pad = pad, onChangeConnection = onChangeConnection)
             }
+        },
+        detailPane = {
+            AnimatedPane {
+                Box(Modifier.fillMaxSize().background(colors.Bg)) {
+                    PadDetailPane(vm = vm, pad = pad, onChangeConnection = onChangeConnection)
+                }
+            }
+        },
+    )
+
+    // 系统返回键：右栏是设置就回详情 / 空态；左栏是侧栏 / 搜索 / 来源就回库列表；否则不拦（默认行为）。
+    // 详情不占这层——列表常显，没有「返回列表」这一步。
+    BackHandler(enabled = pad.settingsOpen || pad.pane != PadPane.Library) {
+        when {
+            pad.settingsOpen -> pad.settingsOpen = false
+            else -> pad.showLibrary()
         }
     }
 
@@ -174,6 +270,153 @@ private fun TwoPaneRoot(vm: AppViewModel) {
             vm.resetConnection()
         }, onDismiss = { confirmReset = false })
     }
+}
+
+/** 左栏：按 [PadState.pane] 四选一。侧栏是「盖」在原来那一栏上的——☰ 记下打开前是哪一栏，← 回去 */
+@Composable
+private fun PadListPane(vm: AppViewModel, pad: PadState, onChangeConnection: () -> Unit) {
+    val colors = LocalReaderColors.current
+    when (pad.pane) {
+        PadPane.Library -> PadLibraryPane(
+            vm = vm,
+            selectedId = pad.selectedId,
+            onOpenSidebar = pad::openSidebar,
+            onOpenSearch = pad::showSearch,
+            onOpenItem = { id ->
+                pad.open(id)
+                vm.openItem(id)
+            },
+            onChangeConnection = onChangeConnection,
+        )
+
+        PadPane.Sidebar -> PadSidebarPane(
+            vm = vm,
+            activeSourceId = if (pad.sidebarFrom == PadPane.Source) pad.sourceId else null,
+            settingsOpen = pad.settingsOpen,
+            onBack = pad::closeSidebar,
+            onScope = { action ->
+                when (action) {
+                    ScopeAction.All -> {
+                        vm.selectDirectory(null)
+                        pad.showLibrary()
+                    }
+                    ScopeAction.Inbox -> {
+                        vm.selectDirectory("_inbox")
+                        pad.showLibrary()
+                    }
+                    ScopeAction.Starred -> {
+                        vm.selectStarred()
+                        pad.showLibrary()
+                    }
+                    // 修订 14：来源行进来源的条目列表（读 Mac 上保存下来的清单，只读），不是库过滤
+                    is ScopeAction.Source -> pad.showSource(action.raw)
+                }
+            },
+            onSelectDirectory = { dir ->
+                vm.selectDirectory(dir)
+                pad.showLibrary()
+            },
+            onTag = { tag ->
+                vm.selectTag(tag)
+                pad.showLibrary()
+            },
+            onStatus = { raw ->
+                vm.selectStatus(raw)
+                pad.showLibrary()
+            },
+            onToggleSettings = { pad.settingsOpen = !pad.settingsOpen },
+        )
+
+        PadPane.Search -> SearchScreen(
+            vm = vm,
+            onBack = { pad.showLibrary() },
+            // 结果留在左栏，可以一条条点着在右栏看
+            onOpenItem = { id ->
+                pad.open(id)
+                vm.openItem(id)
+            },
+            onChangeConnection = onChangeConnection,
+        )
+
+        PadPane.Source -> {
+            val sourceId = pad.sourceId ?: return
+            val sourceVm = padSourceViewModel(vm, sourceId)
+            SourceScreen(
+                vm = sourceVm,
+                onBack = null,
+                onChangeConnection = onChangeConnection,
+                // 已在库的那一条：右栏换成库里的那条的详情
+                onOpenLibraryItem = { id ->
+                    pad.sourceLibraryId = id
+                    pad.sourcePreviewId = null
+                    pad.settingsOpen = false
+                    vm.openItem(id)
+                },
+                onOpenDetail = {},
+                onPreview = { item ->
+                    pad.sourcePreviewId = item.id
+                    pad.sourceLibraryId = null
+                    pad.settingsOpen = false
+                },
+                // 顶栏是 ☰（同库列表）：打开侧栏换别的范围 / 别的来源
+                leading = {
+                    IconButton(onClick = pad::openSidebar) {
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录", tint = colors.T2)
+                    }
+                },
+                // 换了清单：右栏里上一条的内容收掉（新的清单旁边不该留着上一条的预览）
+                onShelfSelected = {
+                    pad.sourcePreviewId = null
+                    pad.sourceLibraryId = null
+                },
+            )
+        }
+    }
+}
+
+/** 右栏：设置 > 来源那边的内容 > 库的选中项 > 空态 */
+@Composable
+private fun PadDetailPane(vm: AppViewModel, pad: PadState, onChangeConnection: () -> Unit) {
+    when {
+        // 设置占着右栏：点左栏任一条目让位回去
+        pad.settingsOpen -> SettingsScreen(vm = vm, onBack = null)
+        pad.pane == PadPane.Source -> {
+            val sourceId = pad.sourceId
+            if (sourceId == null) {
+                DetailPlaceholder()
+            } else {
+                val sourceVm = padSourceViewModel(vm, sourceId)
+                val preview = pad.sourcePreviewId?.let { id -> sourceVm.selected?.takeIf { it.id == id } }
+                when {
+                    // 点的是「已在库」的那一条：右栏是库里那条的详情
+                    pad.sourceLibraryId != null -> DetailScreen(vm = vm, onBack = null, onChangeConnection = onChangeConnection)
+                    // 未收藏的条目：来源预览——「收藏」只在它顶栏那一个位置
+                    preview != null -> SourceDetailScreen(vm = sourceVm, onBack = null)
+                    else -> DetailPlaceholder()
+                }
+            }
+        }
+
+        else -> if (pad.selectedId == null) {
+            // 以选中项为准，不读 vm.detailState 的残留：没有选中就是空态
+            DetailPlaceholder()
+        } else {
+            DetailScreen(vm = vm, onBack = null, onChangeConnection = onChangeConnection)
+        }
+    }
+}
+
+/**
+ * pad 双栏里来源的 ViewModel：挂在 Activity 上（双栏没有 NavBackStackEntry 可挂）。
+ * key 带上仓库实例——换过连接就是另一个仓库，不能再用拿着旧仓库的那个实例。
+ */
+@Composable
+private fun padSourceViewModel(vm: AppViewModel, sourceId: String): SourceViewModel {
+    val repo = checkNotNull(vm.repository) { "来源列表只在已连接 Curator 后可达" }
+    return viewModel(
+        key = "pad-source:$sourceId:${System.identityHashCode(repo)}",
+        factory = SourceViewModel.factory(vm, sourceId),
+    )
 }
 
 // MARK: 改配置确认（FR7.1 手动重置）

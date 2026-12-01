@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +33,7 @@ import java.time.format.DateTimeFormatter
  * 内距 12/10；clip 先于 background/clickable（交互态裁形）。
  * 封面图源优先级对齐 Mac 端 PreviewSource：本地 image > cover。
  * v1.2 修订 4：取色经 LocalReaderColors（深/浅主题即时生效）。
+ * 修订 15：selected = pad 双栏的列表里当前打开的那一条（抬升底 + 描边 + 标题加粗）；手机上不传。
  */
 @Composable
 fun ItemRow(
@@ -39,16 +41,18 @@ fun ItemRow(
     connection: ConnectionPayload?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
 ) {
     val colors = LocalReaderColors.current
-    CardSurface(onClick = onClick, modifier = modifier) {
-        ItemCover(item = item, connection = connection)
+    CardSurface(onClick = onClick, modifier = modifier, selected = selected) {
+        // 选中态卡片底是 Surf2，没封面时的占位块换成 Surf，不然融进底里看不见
+        ItemCover(item = item, connection = connection, placeholderBackground = if (selected) colors.Surf else colors.Surf2)
         Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 item.title,
                 fontSize = 14.5.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = colors.T1,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -83,7 +87,7 @@ fun ItemRow(
 }
 
 @Composable
-private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?) {
+private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?, placeholderBackground: Color) {
     val colors = LocalReaderColors.current
     val model: Any? = when {
         item.hasImage && connection != null ->
@@ -94,7 +98,7 @@ private fun ItemCover(item: ItemSummary, connection: ConnectionPayload?) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.Surf2)
+            .background(placeholderBackground)
             .size(48.dp),
         contentAlignment = Alignment.Center,
     ) {

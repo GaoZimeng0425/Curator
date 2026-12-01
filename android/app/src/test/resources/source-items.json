@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "bilibili:BV1xx411c7mD",
+      "title": "夹内视频",
+      "url": "https://www.bilibili.com/video/BV1xx411c7mD",
+      "isVideo": true,
+      "summary": "视频简介",
+      "cover": "https://i0.hdslb.com/bfs/archive/BV1xx411c7mD.jpg",
+      "author": "某 UP 主",
+      "duration": 630,
+      "sourceTag": "B站收藏夹/前端教程",
+      "origin": null,
+      "inLibrary": false,
+      "libraryItemID": null
+    }
+  ],
+  "page": {"page": 1, "pageSize": 50, "total": 791, "totalPages": 16}
+}

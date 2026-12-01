@@ -25,6 +25,9 @@ class RepositoryTest {
 
     private val payload = ConnectionPayload(v = 1, host = "127.0.0.1", port = 0, token = "t0k3n")
 
+    private fun fixture(name: String): String =
+        javaClass.classLoader!!.getResourceAsStream(name)!!.readBytes().decodeToString()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -67,6 +70,82 @@ class RepositoryTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/items?dir=%E5%BC%80%E5%8F%91&page=2&pageSize=50", request.path)
         assertEquals("token 头由拦截器统一注入", "t0k3n", request.getHeader("X-Curator-Token"))
+    }
+
+    // —— 来源目录（修订 14：Mac 上「同步」保存下来的列表，只读）——
+    // 抽屉的「B 站」「Dia」不再走 items?source=（修订 13 的库过滤已撤），改读下面两个端点。
+
+    @Test
+    fun `sources decodes the source list in server order`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(fixture("sources.json")).setHeader("Content-Type", "application/json")
+        )
+
+        val result = repository.sources()
+
+        assertTrue(result.isSuccess)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/sources", request.path)
+        assertEquals("token 头由拦截器统一注入", "t0k3n", request.getHeader("X-Curator-Token"))
+        val sources = result.getOrThrow().sources
+        assertEquals(listOf("bilibili", "dia"), sources.map { it.id })
+        assertEquals(listOf(true, false), sources.map { it.synced })
+        assertEquals("清单 id 逐字解出（带冒号）", listOf("bilibili:folder:791", "bilibili:watchlater"), sources[0].shelves.map { it.id })
+        assertTrue("没同步过 shelves 为空", sources[1].shelves.isEmpty())
+    }
+
+    @Test
+    fun `source items url-encodes the shelf id and passes paging params`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(fixture("source-items.json")).setHeader("Content-Type", "application/json")
+        )
+
+        // 清单 id 原样作为查询参数：冒号 / 斜杠 / 空格 / # 逐个百分号编码后出现在查询串里（Retrofit @Query 默认编码）
+        val result = repository.sourceItems(source = "dia", shelf = "dia:bookmarks/Profile 1#10", page = 1)
+
+        assertTrue(result.isSuccess)
+        val request = server.takeRequest()
+        assertEquals(
+            "/api/v1/source-items?source=dia&shelf=dia%3Abookmarks%2FProfile%201%2310&page=1&pageSize=50",
+            request.path,
+        )
+        assertEquals("夹内视频", result.getOrThrow().items[0].title)
+    }
+
+    @Test
+    fun `items no longer carries a source filter`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"items":[],"page":{"page":1,"pageSize":50,"total":0,"totalPages":0}}"""
+            ).setHeader("Content-Type", "application/json")
+        )
+
+        // 修订 14 撤掉了 items 的 source 参数：既有请求形状与加它之前零差异
+        repository.items(dir = null, page = 1)
+
+        assertEquals("/api/v1/items?page=1&pageSize=50", server.takeRequest().path)
+    }
+
+    @Test
+    fun `sidebar happy path decodes scopes`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"scopes":[{"id":"all","title":"全部","count":3},{"id":"source:dia","title":"Dia","count":0}],
+                    |"directories":{"title":"目录","items":[]},
+                    |"tags":{"title":"标签","items":[{"tag":"稍后再看","count":1}]}}""".trimMargin()
+            ).setHeader("Content-Type", "application/json")
+        )
+
+        val result = repository.sidebar()
+
+        assertTrue(result.isSuccess)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/sidebar", request.path)
+        val sidebar = result.getOrThrow()
+        assertEquals(listOf("all", "source:dia"), sidebar.scopes.map { it.id })
+        assertEquals("Dia", sidebar.scopes[1].title)
+        assertEquals("目录", sidebar.directories.title)
+        assertEquals("标签", sidebar.tags.title)
     }
 
     @Test

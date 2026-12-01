@@ -15,21 +15,28 @@ import dev.curator.reader.data.ItemSummary
 import dev.curator.reader.data.LibraryError
 import dev.curator.reader.data.LibraryRepository
 import dev.curator.reader.data.Pagination
-import dev.curator.reader.data.TagCount
+import dev.curator.reader.data.SidebarResponse
 import dev.curator.reader.data.ThemeMode
 import dev.curator.reader.data.ThemeStore
 import dev.curator.reader.data.TreeNode
 import kotlinx.coroutines.launch
 
 /**
- * 全局状态（FR2/FR4/FR7/FR8）：连接、树、标签、列表分页（含浏览维度过滤）、
- * 详情、搜索的唯一事实源。写路径仅 capture（分享面板）/move（详情页）两入口。
+ * 全局状态（FR2/FR4/FR7/FR8）：连接、树、侧栏、列表分页（含浏览维度过滤）、
+ * 详情、搜索的唯一事实源。写路径仅 capture（分享面板 / 来源详情页的「收藏」）/move（详情页）两入口。
  */
 
 sealed interface TreeState {
     data object Loading : TreeState
     data class Ready(val nodes: List<TreeNode>) : TreeState
     data class Failed(val error: LibraryError) : TreeState
+}
+
+/** 侧栏态（修订 13：抽屉与 Mac 侧栏同构）：GET /api/v1/sidebar 的结构——scopes 行 + 目录组 + 标签组 */
+sealed interface SidebarState {
+    data object Loading : SidebarState
+    data class Ready(val sidebar: SidebarResponse) : SidebarState
+    data class Failed(val error: LibraryError) : SidebarState
 }
 
 sealed interface ListState {
@@ -63,9 +70,12 @@ data class SearchState(
 )
 
 /**
- * 浏览维度（FR4.2/FR4.3 · 261122-android-share-capture 增补批）：目录/标签/星标/
- * 状态四态互斥，切换即重拉第一页——列表态的唯一事实源（替代裸 currentDir）。
- * Directory(null) = 「全部」（既有默认）；Tag/Starred/Status 为全库过滤（dir 不叠加）。
+ * 浏览维度（FR4.2/FR4.3 · 261122-android-share-capture 增补批）：目录/标签/星标/状态互斥，
+ * 切换即重拉第一页——列表态的唯一事实源（替代裸 currentDir）。
+ * Directory(null) = 「全部」（既有默认）、Directory("_inbox") = 「待整理」（侧栏 inbox 行）；
+ * Tag/Starred/Status 为全库过滤（dir 不叠加）。
+ * 修订 14：来源不再是库过滤维度——抽屉的「B 站」「Dia」进来源列表页（ui/source，读 Mac 上保存下来的清单），
+ * 原来的 BrowseFilter.Source / items?source= 已撤。
  */
 sealed interface BrowseFilter {
     data class Directory(val dir: String?) : BrowseFilter
@@ -83,21 +93,18 @@ fun statusTitleOf(raw: String): String = when (raw) {
     else -> raw
 }
 
-/** 过滤态标题（FR4.3）：列表 ScreenHeader 显示——#标签名 / ★ 星标 / 状态名 / 目录名|全部 */
+/** 过滤态标题（FR4.3）：列表 ScreenHeader 显示——#标签名 / ★ 星标 / 状态名 / 目录名|全部|待整理 */
 val BrowseFilter.title: String
     get() = when (this) {
-        is BrowseFilter.Directory -> dir ?: "全部"
+        is BrowseFilter.Directory -> when (dir) {
+            null -> "全部"
+            "_inbox" -> "待整理"
+            else -> dir
+        }
         is BrowseFilter.Tag -> "#$tag"
         BrowseFilter.Starred -> "★ 星标"
         is BrowseFilter.Status -> statusTitleOf(raw)
     }
-
-/** 标签状态（FR4.2）：抽屉「浏览」段的数据源 */
-sealed interface TagsState {
-    data object Loading : TagsState
-    data class Ready(val tags: List<TagCount>) : TagsState
-    data class Failed(val error: LibraryError) : TagsState
-}
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = (app as ReaderApplication).connectionStore
@@ -112,16 +119,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var connectError by mutableStateOf<String?>(null)
         private set
 
-    private var repository: LibraryRepository? = null
+    // 修订 14：来源列表页（ui/source 的 SourceViewModel）共用这一个仓库实例——只读来源清单 + 详情页单条收藏
+    internal var repository: LibraryRepository? = null
+        private set
 
     // ---- 树（FR2.1）----
 
     var treeState by mutableStateOf<TreeState>(TreeState.Loading)
         private set
 
-    // ---- 标签（FR4.2 · 261122-android-share-capture 增补批）----
+    // ---- 侧栏（修订 13：抽屉数据源，与 Mac 侧栏同构）----
 
-    var tagsState by mutableStateOf<TagsState>(TagsState.Loading)
+    var sidebarState by mutableStateOf<SidebarState>(SidebarState.Loading)
         private set
 
     // ---- 列表（FR2.1/FR4.1；FR4.2 浏览维度）----
@@ -209,7 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             connection = null
             connectError = null
             treeState = TreeState.Loading
-            tagsState = TagsState.Loading
+            sidebarState = SidebarState.Loading
             filter = BrowseFilter.Directory(null)
             refreshing = false
             listState = ListState.Loading
@@ -232,8 +241,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 库浏览动作 ----
 
     private fun openLibrary() {
+        loadSidebar()
+        // 目录树仍单独现读：详情页「移动到…」的目录选择（ui/detail）读的是 treeState，与抽屉数据源分开
         loadTree()
-        loadTags()
         reloadList()
     }
 
@@ -248,14 +258,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 标签全集（FR4.2）：现读 tags 端点，失败不阻断浏览（抽屉段就地提示可重试） */
-    fun loadTags() {
+    /**
+     * 侧栏结构（修订 13）：现读 sidebar 端点，失败不阻断浏览（抽屉段就地提示，不静默）。
+     * 修订 14：来源详情页收藏成功后也调一次——抽屉里「待整理」与来源的计数要跟上。
+     */
+    fun loadSidebar() {
         val repo = repository ?: return
-        tagsState = TagsState.Loading
+        sidebarState = SidebarState.Loading
         viewModelScope.launch {
-            repo.tags().fold(
-                onSuccess = { tagsState = TagsState.Ready(it.tags) },
-                onFailure = { tagsState = TagsState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
+            repo.sidebar().fold(
+                onSuccess = { sidebarState = SidebarState.Ready(it) },
+                onFailure = { sidebarState = SidebarState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
             )
         }
     }
@@ -281,6 +294,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         filter = BrowseFilter.Status(raw)
         reloadList()
     }
+
+    // 修订 14：抽屉的「B 站」「Dia」不再走这里——LibraryScreen 的来源行直接导航到来源列表页（ui/source）
 
     /** 一键清除（FR4.3）：回到「全部」 */
     fun clearFilter() {
@@ -463,7 +478,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * 移动条目到指定目录（destDir 相对资料库根；服务端建目录/拒 `..`，语义与 Mac 端
-     * MCP move 一致）。成功后经既有状态流即时更新——详情重取、列表与目录树重载，
+     * MCP move 一致）。成功后经既有状态流即时更新——详情重取、列表、目录树与侧栏重载，
      * 同源内存投影、无轮询（FR3.1）。
      */
     fun moveTo(id: String, destDir: String) {
@@ -477,6 +492,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     openItem(id)
                     reloadList()
                     loadTree()
+                    loadSidebar()
                 },
                 onFailure = { error ->
                     moving = false

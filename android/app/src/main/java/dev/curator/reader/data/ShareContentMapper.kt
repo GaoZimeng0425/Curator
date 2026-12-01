@@ -1,6 +1,7 @@
 package dev.curator.reader.data
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import java.net.URI
 
@@ -14,6 +15,8 @@ import java.net.URI
  * - 图片字节 → source=imageData（value 用 fallbackName）；
  * - 文本里的 http(s) 链接 → url（整段是链接，或「标题 + 链接」文本里的第一个链接），否则 name；
  * - suggestedType 永不预设（类型由服务端识别）。
+ *
+ * 另一个入口 [mapSourceItem]（修订 14）：来源目录里的一条 → 收藏载荷，同一个 CapturePayload 契约。
  */
 object ShareContentMapper {
 
@@ -66,6 +69,26 @@ object ShareContentMapper {
             if (!destDir.isNullOrBlank()) put("destDir", JsonPrimitive(destDir))
         }
         return MappedCapture(payloadJSON = json.toString(), imageData = imageBytes)
+    }
+
+    /**
+     * 来源条目 → 收藏载荷（修订 14）：用户在来源详情页**亲手点「收藏」**才调，与分享收录走同一条
+     * `POST /api/v1/capture`、同一个 [MappedCapture] 形状（multipart 组装仍在仓库层，不另写一套）。
+     * 载荷与 Mac 端批量收录的 `ImportCandidate.payload` 同形：source=url、清单自带的标题 / 封面 /
+     * 来源标签原样带过去（清单里的比抓取的新鲜）、`skipBodyExtraction = true`（只收元数据，正文留给
+     * 「重新收集」）；没有封面就不带 cover 键。不带 destDir——落 `_inbox`（待整理）。
+     */
+    fun mapSourceItem(item: SourceItemDto): MappedCapture {
+        val json = buildJsonObject {
+            put("source", JsonPrimitive("url"))
+            put("value", JsonPrimitive(item.url))
+            put("title", JsonPrimitive(item.title))
+            val cover = item.cover?.trim()?.takeIf { it.isNotEmpty() }
+            if (cover != null) put("cover", JsonPrimitive(cover))
+            put("tags", buildJsonArray { add(JsonPrimitive(item.sourceTag)) })
+            put("skipBodyExtraction", JsonPrimitive(true))
+        }
+        return MappedCapture(payloadJSON = json.toString(), imageData = null)
     }
 
     /**

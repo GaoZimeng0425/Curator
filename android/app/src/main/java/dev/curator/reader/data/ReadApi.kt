@@ -33,9 +33,32 @@ interface ReadApi {
         @Query("status") status: String? = null,
     ): ItemsResponse
 
+    // —— 来源目录（修订 14：Mac 上「同步」保存下来的列表，只读；收藏另走下面的 capture）——
+
+    /** 来源清单：哪些来源、各自有哪些清单（顺序 / 标题 / 计数全由服务端给） */
+    @GET("api/v1/sources")
+    suspend fun sources(): SourcesResponse
+
+    /**
+     * 某一页清单的条目。shelf 传清单 id 原样（如 `dia:bookmarks/Profile 1#10`，带冒号 / # / 斜杠 / 空格），
+     * 查询串编码由 Retrofit `@Query` 做（encoded=false → 逐个百分号编码）。
+     * source 非法 → 400；来源没同步过 / 清单不存在 → 404（body 不解析，仓库层按 LibraryError 折叠）。
+     */
+    @GET("api/v1/source-items")
+    suspend fun sourceItems(
+        @Query("source") source: String,
+        @Query("shelf") shelf: String,
+        @Query("page") page: Int = 1,
+        @Query("pageSize") pageSize: Int = 50,
+    ): SourceItemsResponse
+
     /** 标签全集+计数（FR4.1）：count 降序，服务端定序 */
     @GET("api/v1/tags")
     suspend fun tags(): TagsResponse
+
+    /** 侧栏结构（修订 13：手机抽屉与 Mac 侧栏同构）：scopes 行 + 目录组 + 标签组，顺序/标题/计数由服务端给 */
+    @GET("api/v1/sidebar")
+    suspend fun sidebar(): SidebarResponse
 
     @GET("api/v1/items/{id}")
     suspend fun item(@Path("id") id: String): ItemDetail

@@ -1,0 +1,21 @@
+{
+  "scopes": [
+    {"id": "all", "title": "全部", "count": 1295},
+    {"id": "starred", "title": "星标", "count": 0},
+    {"id": "inbox", "title": "待整理", "count": 46},
+    {"id": "source:bilibili", "title": "B 站", "count": 6},
+    {"id": "source:dia", "title": "Dia", "count": 0}
+  ],
+  "directories": {
+    "title": "目录",
+    "items": [
+      {"name": "AI", "path": "AI", "count": 536, "children": []}
+    ]
+  },
+  "tags": {
+    "title": "标签",
+    "items": [
+      {"tag": "稍后再看", "count": 1}
+    ]
+  }
+}

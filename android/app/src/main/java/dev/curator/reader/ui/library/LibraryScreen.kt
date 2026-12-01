@@ -26,7 +26,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoveToInbox
+import androidx.compose.material.icons.filled.PersonalVideo
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -53,17 +56,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.curator.reader.data.ItemSummary
+import dev.curator.reader.data.ScopeEntry
 import dev.curator.reader.data.TagCount
 import dev.curator.reader.data.TreeNode
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.BrowseFilter
 import dev.curator.reader.ui.ListState
-import dev.curator.reader.ui.TagsState
-import dev.curator.reader.ui.TreeState
+import dev.curator.reader.ui.SidebarState
 import dev.curator.reader.ui.common.CardSurface
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.ErrorPane
@@ -82,11 +86,11 @@ import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
 /**
- * 库浏览（FR2.1/FR4.1/FR4.2/FR4.3/FR5.2-5.4/FR8.1，Grok 风）：目录树抽屉
- * （Sheet 底、无分割线）+「浏览」段（星标/状态四段/标签列表，FR4.2）+ 卡片分页列表
- * （上下缘渐隐、时间分节吸顶 FR5.2、下拉刷新 FR5.3、首屏骨架 FR5.4），
- * 滚动到底自动加载下一页（FR1.3 分页口径）。过滤态在标题可见并可一键清除（FR4.3）。
- * v1.2 修订 4：抽屉底部「⚙ 设置」行；pad 态左栏顶栏 ⚙ 入口（settingsInHeader）。
+ * 库浏览（FR2.1/FR4.1/FR4.2/FR4.3/FR5.2-5.4，Grok 风）——**手机形态**：遮罩抽屉里的侧栏（[SidebarContent]）
+ * + 卡片分页列表（[LibraryList]：上下缘渐隐、时间分节吸顶 FR5.2、下拉刷新 FR5.3、首屏骨架 FR5.4，
+ * 滚动到底自动加载下一页 FR1.3 分页口径）。过滤态在标题可见并可一键清除（FR4.3）。
+ * 修订 14：抽屉的「B 站」「Dia」两行不再是库过滤，点进来源列表页（onOpenSource，ui/source）。
+ * 修订 15：pad 双栏不进这里——左栏是 ui/pad 的 PadLibraryPane（同一个 [LibraryList]，侧栏收在 ☰ 里原地切换）。
  */
 @Composable
 fun LibraryScreen(
@@ -95,7 +99,7 @@ fun LibraryScreen(
     onOpenSearch: () -> Unit,
     onChangeConnection: () -> Unit,
     onOpenSettings: () -> Unit,
-    settingsInHeader: Boolean = false,
+    onOpenSource: (String) -> Unit = {},
 ) {
     val colors = LocalReaderColors.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -105,53 +109,38 @@ fun LibraryScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = colors.Sheet) {
-                // 抽屉单滚动列：目录段 + 浏览段（FR4.2）——目录树下方加浏览维度
-                LazyColumn(Modifier.fadingEdges(top = 12.dp)) {
-                    item(key = "dir-title") {
-                        DrawerSectionTitle("目录")
-                    }
-                    directorySection(
-                        state = vm.treeState,
-                        selectedDir = (vm.filter as? BrowseFilter.Directory)?.dir,
-                        onSelect = { dir ->
-                            vm.selectDirectory(dir)
-                            scope.launch { drawerState.close() }
-                        },
-                    )
-                    item(key = "browse-title") {
-                        DrawerSectionTitle("浏览")
-                    }
-                    browseSection(
-                        tagsState = vm.tagsState,
-                        filter = vm.filter,
-                        onStarred = {
-                            vm.selectStarred()
-                            scope.launch { drawerState.close() }
-                        },
-                        onStatus = { raw ->
-                            vm.selectStatus(raw)
-                            scope.launch { drawerState.close() }
-                        },
-                        onTag = { tag ->
-                            vm.selectTag(tag)
-                            scope.launch { drawerState.close() }
-                        },
-                        onRetryTags = vm::loadTags,
-                    )
-                    // v1.2 修订 4：抽屉底部「⚙ 设置」行（手机=NavHost 路由；pad=全屏 Dialog，由调用方分流）
-                    item(key = "drawer-settings") {
-                        Spacer(Modifier.height(16.dp))
-                        DrawerRow(
-                            label = "设置",
-                            selected = false,
-                            leading = { Icon(Icons.Filled.Settings, contentDescription = null, tint = colors.T2, modifier = Modifier.width(20.dp)) },
-                            onClick = {
-                                onOpenSettings()
-                                scope.launch { drawerState.close() }
-                            },
-                        )
-                    }
-                }
+                // 抽屉单滚动列，与 Mac 侧栏同构（修订 13）：scopes 行 → 目录 → 标签 → 状态（手机特有）→ 设置；
+                // 前三段的结构由 GET /api/v1/sidebar 给，端侧不写死
+                SidebarContent(
+                    state = vm.sidebarState,
+                    filter = vm.filter,
+                    onScope = { action ->
+                        when (action) {
+                            ScopeAction.All -> vm.selectDirectory(null)
+                            ScopeAction.Inbox -> vm.selectDirectory("_inbox")
+                            ScopeAction.Starred -> vm.selectStarred()
+                            // 修订 14：来源行进来源列表页（读 Mac 上保存下来的清单，只读），不再是库过滤
+                            is ScopeAction.Source -> onOpenSource(action.raw)
+                        }
+                        scope.launch { drawerState.close() }
+                    },
+                    onSelectDirectory = { dir ->
+                        vm.selectDirectory(dir)
+                        scope.launch { drawerState.close() }
+                    },
+                    onTag = { tag ->
+                        vm.selectTag(tag)
+                        scope.launch { drawerState.close() }
+                    },
+                    onStatus = { raw ->
+                        vm.selectStatus(raw)
+                        scope.launch { drawerState.close() }
+                    },
+                    onOpenSettings = {
+                        onOpenSettings()
+                        scope.launch { drawerState.close() }
+                    },
+                )
             }
         },
     ) {
@@ -171,12 +160,6 @@ fun LibraryScreen(
                                 Icon(Icons.Filled.Close, contentDescription = "清除过滤", tint = colors.T2)
                             }
                         }
-                        // v1.2 修订 4：pad 双栏无 NavHost——左栏顶栏 ⚙ 直开设置
-                        if (settingsInHeader) {
-                            IconButton(onClick = onOpenSettings) {
-                                Icon(Icons.Filled.Settings, contentDescription = "设置", tint = colors.T2)
-                            }
-                        }
                         IconButton(onClick = onOpenSearch) {
                             Icon(Icons.Filled.Search, contentDescription = "搜索", tint = colors.T2)
                         }
@@ -184,25 +167,90 @@ fun LibraryScreen(
                 },
             )
             Box(modifier = Modifier.weight(1f)) {
-                when (val state = vm.listState) {
-                    is ListState.Loading -> SkeletonList()
-                    is ListState.Failed -> ErrorPane(
-                        error = state.error,
-                        onRetry = vm::retryList,
-                        onChangeConnection = onChangeConnection,
-                    )
-                    is ListState.Ready -> PullToRefreshBox(
-                        isRefreshing = vm.refreshing,
-                        onRefresh = vm::refresh,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        PaginatedList(
-                            state = state,
-                            vm = vm,
-                            onOpenItem = onOpenItem,
-                        )
-                    }
-                }
+                LibraryList(vm = vm, onOpenItem = onOpenItem, onChangeConnection = onChangeConnection)
+            }
+        }
+    }
+}
+
+/**
+ * 侧栏内容（修订 13：与 Mac 侧栏同构；修订 15 抽成共用）：手机抽屉与 pad 侧栏是**同一个组件**——
+ * scopes 行 → 目录组 → 标签组 → 状态组（手机特有，恒在最后一段）→（可选）设置行。
+ * 前三段的结构由 GET /api/v1/sidebar 给，端侧不写死。
+ *
+ * @param settingsRow 「⚙ 设置」行是否作为列表的最后一项：手机抽屉 = 是；pad 侧栏 = 否（钉在侧栏底部，见 PadSidebarPane）
+ * @param settingsSelected 设置行的高亮态（pad 侧栏：右栏正显示设置时）
+ * @param activeSourceId pad 侧栏此刻左栏正列着哪个来源的条目——对应的那一行高亮（手机上进来源页时抽屉已不可见，传 null）
+ */
+@Composable
+internal fun SidebarContent(
+    state: SidebarState,
+    filter: BrowseFilter,
+    onScope: (ScopeAction) -> Unit,
+    onSelectDirectory: (String?) -> Unit,
+    onTag: (String) -> Unit,
+    onStatus: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    settingsRow: Boolean = true,
+    settingsSelected: Boolean = false,
+    activeSourceId: String? = null,
+) {
+    LazyColumn(Modifier.fadingEdges(top = 12.dp)) {
+        item(key = "drawer-top") { Spacer(Modifier.height(12.dp)) }
+        sidebarSections(
+            state = state,
+            filter = filter,
+            onScope = onScope,
+            onSelectDirectory = onSelectDirectory,
+            onTag = onTag,
+            activeSourceId = activeSourceId,
+        )
+        statusSection(filter = filter, onStatus = onStatus)
+        // 「⚙ 设置」行：手机抽屉里是列表的最后一项；pad 侧栏里钉在侧栏底部（不在这里）
+        if (settingsRow) {
+            item(key = "drawer-settings") {
+                Spacer(Modifier.height(16.dp))
+                DrawerRow(
+                    label = "设置",
+                    selected = settingsSelected,
+                    leading = { Icon(Icons.Filled.Settings, contentDescription = null, tint = LocalReaderColors.current.T2, modifier = Modifier.width(20.dp)) },
+                    onClick = onOpenSettings,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 库列表区（修订 15 抽成共用）：骨架 / 失败态 / 下拉刷新 + 分页卡片列表。
+ * selectedId = pad 双栏当前打开的那一条（列表里抬升）；手机上不传。
+ */
+@Composable
+internal fun LibraryList(
+    vm: AppViewModel,
+    onOpenItem: (String) -> Unit,
+    onChangeConnection: () -> Unit,
+    selectedId: String? = null,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (val state = vm.listState) {
+            is ListState.Loading -> SkeletonList()
+            is ListState.Failed -> ErrorPane(
+                error = state.error,
+                onRetry = vm::retryList,
+                onChangeConnection = onChangeConnection,
+            )
+            is ListState.Ready -> PullToRefreshBox(
+                isRefreshing = vm.refreshing,
+                onRefresh = vm::refresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                PaginatedList(
+                    state = state,
+                    vm = vm,
+                    onOpenItem = onOpenItem,
+                    selectedId = selectedId,
+                )
             }
         }
     }
@@ -214,6 +262,7 @@ private fun PaginatedList(
     state: ListState.Ready,
     vm: AppViewModel,
     onOpenItem: (String) -> Unit,
+    selectedId: String? = null,
 ) {
     val colors = LocalReaderColors.current
     val listState = rememberLazyListState()
@@ -253,6 +302,7 @@ private fun PaginatedList(
                         item = item,
                         connection = vm.connection,
                         onClick = { onOpenItem(item.id) },
+                        selected = item.id == selectedId,
                     )
                 }
             }
@@ -307,9 +357,10 @@ private fun TimeSectionHeader(label: String, first: Boolean) {
 
 // MARK: 首屏骨架（FR5.4：4 行 Surf 色卡片占位替代转圈；翻页 loading 保持转圈）
 
-/** 首屏加载骨架：CardSurface 壳 + Surf2 色块，无 shimmer（Grok 静态克制风）。 */
+/** 首屏加载骨架：CardSurface 壳 + Surf2 色块，无 shimmer（Grok 静态克制风）。
+ *  修订 14 起 internal：来源列表页（ui/source）的首屏骨架复用这一个，不另画。 */
 @Composable
-private fun SkeletonList() {
+internal fun SkeletonList() {
     Column(
         modifier = Modifier.fillMaxSize().fadingEdges(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -348,51 +399,138 @@ private fun SkeletonRow() {
     }
 }
 
-// MARK: 抽屉目录段（可折叠；Grok 风：无分割线，选中=Surf2 抬升底）
+// MARK: 抽屉侧栏段（修订 13：与 Mac 侧栏同构——scopes 行 → 目录组 → 标签组；结构由 GET /api/v1/sidebar 给；
+// Grok 风：无分割线，选中=Surf2 抬升底）
 
-private fun LazyListScope.directorySection(
-    state: TreeState,
-    selectedDir: String?,
-    onSelect: (String?) -> Unit,
+/** scopes 行 id → 端侧分派（契约取值：all / starred / inbox / source:<raw>）；不认识的 id 为 null = 不渲染 */
+internal sealed interface ScopeAction {
+    data object All : ScopeAction
+    data object Starred : ScopeAction
+    data object Inbox : ScopeAction
+    /** 来源行：raw = 来源 id（如 bilibili / dia）——修订 14 起是进来源列表页的入参，不再过滤库列表 */
+    data class Source(val raw: String) : ScopeAction
+}
+
+/** 一行 scopes 的渲染输入：接口给的行 + 端侧分派出的点击目标 */
+private data class ScopeItem(val entry: ScopeEntry, val action: ScopeAction)
+
+private fun scopeActionOf(id: String): ScopeAction? = when {
+    id == "all" -> ScopeAction.All
+    id == "starred" -> ScopeAction.Starred
+    id == "inbox" -> ScopeAction.Inbox
+    // source:<raw>：raw 即来源 id；前缀后为空视为不认识
+    id.startsWith("source:") -> id.removePrefix("source:").takeIf { it.isNotEmpty() }?.let { ScopeAction.Source(it) }
+    else -> null
+}
+
+/** scopes 行选中态：当前过滤维度与该行的点击目标相同即高亮。
+ *  来源行：pad 侧栏里左栏正列着那个来源的条目时高亮（activeSourceId，修订 15）；
+ *  手机上进来源列表页时抽屉已不可见，恒不高亮 */
+private fun isScopeSelected(filter: BrowseFilter, action: ScopeAction, activeSourceId: String?): Boolean = when (action) {
+    ScopeAction.All -> filter is BrowseFilter.Directory && filter.dir == null
+    ScopeAction.Inbox -> filter is BrowseFilter.Directory && filter.dir == "_inbox"
+    ScopeAction.Starred -> filter is BrowseFilter.Starred
+    is ScopeAction.Source -> action.raw == activeSourceId
+}
+
+/** scopes 行图标：Dia 与将来新接的来源都用通用站点图标，图标色统一 T2（调用处） */
+private fun scopeIconOf(action: ScopeAction): ImageVector = when (action) {
+    ScopeAction.All -> Icons.Filled.Inventory2
+    ScopeAction.Starred -> Icons.Filled.Star
+    ScopeAction.Inbox -> Icons.Filled.MoveToInbox
+    is ScopeAction.Source -> when (action.raw) {
+        "bilibili" -> Icons.Filled.PersonalVideo
+        else -> Icons.Filled.Public
+    }
+}
+
+/**
+ * 接口驱动的三段：scopes 行（无分组标题）→ 目录组 → 标签组。未就绪（转圈/失败）时三段整体收成一行
+ * 提示（沿用目录树的处理方式）；就绪后组与标题恒在（0 条也不消失），只列内容。
+ */
+private fun LazyListScope.sidebarSections(
+    state: SidebarState,
+    filter: BrowseFilter,
+    onScope: (ScopeAction) -> Unit,
+    onSelectDirectory: (String?) -> Unit,
+    onTag: (String) -> Unit,
+    activeSourceId: String? = null,
 ) {
     when (state) {
-        is TreeState.Loading -> item(key = "dir-loading") {
+        is SidebarState.Loading -> item(key = "sidebar-loading") {
             val colors = LocalReaderColors.current
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = colors.Tint)
             }
         }
-        is TreeState.Failed -> item(key = "dir-failed") {
+        is SidebarState.Failed -> item(key = "sidebar-failed") {
             val colors = LocalReaderColors.current
             Column(Modifier.padding(16.dp)) {
-                Text(state.error.message ?: "目录加载失败", fontSize = 13.sp, color = colors.Err)
+                Text(state.error.message ?: "侧栏加载失败", fontSize = 13.sp, color = colors.Err)
             }
         }
-        is TreeState.Ready -> {
-            item(key = "dir-all") {
-                DrawerRow(
-                    label = "全部",
-                    selected = selectedDir == null,
-                    leading = { Icon(Icons.Filled.Inbox, contentDescription = null, tint = LocalReaderColors.current.T2, modifier = Modifier.width(20.dp)) },
-                    onClick = { onSelect(null) },
+        is SidebarState.Ready -> {
+            val sidebar = state.sidebar
+            // 不认识的 id（Mac 将来新加的行）直接滤掉：不渲染这一行，也不崩
+            val scopes = sidebar.scopes.mapNotNull { entry ->
+                scopeActionOf(entry.id)?.let { ScopeItem(entry, it) }
+            }
+            items(scopes, key = { "scope-${it.entry.id}" }) { scopeItem ->
+                ScopeRow(
+                    scopeItem = scopeItem,
+                    selected = isScopeSelected(filter, scopeItem.action, activeSourceId),
+                    onClick = { onScope(scopeItem.action) },
                 )
             }
-            item(key = "dir-inbox") {
-                DrawerRow(
-                    label = "待整理（_inbox）",
-                    selected = selectedDir == "_inbox",
-                    leading = { Icon(Icons.Filled.Inbox, contentDescription = null, tint = LocalReaderColors.current.T2, modifier = Modifier.width(20.dp)) },
-                    onClick = { onSelect("_inbox") },
-                )
+            item(key = "dir-title") {
+                DrawerSectionTitle(sidebar.directories.title)
             }
-            items(state.nodes, key = { it.path }) { node ->
-                TreeNodeRow(node = node, depth = 0, currentDir = selectedDir, onSelect = onSelect)
+            items(sidebar.directories.items, key = { "dir-${it.path}" }) { node ->
+                TreeNodeRow(node = node, depth = 0, currentDir = (filter as? BrowseFilter.Directory)?.dir, onSelect = onSelectDirectory)
             }
+            item(key = "tags-title") {
+                DrawerSectionTitle(sidebar.tags.title)
+            }
+            tagsSection(tags = sidebar.tags.items, filter = filter, onTag = onTag)
         }
     }
 }
 
-// MARK: 抽屉「浏览」段（FR4.2：星标 + 状态四段 + 标签列表）
+/** scopes 行（全部 / 星标 / 待整理 / 来源）：标题与顺序照接口；计数 > 0 才显示（与 Mac 侧栏徽标 0 自动隐藏一致） */
+@Composable
+private fun ScopeRow(scopeItem: ScopeItem, selected: Boolean, onClick: () -> Unit) {
+    DrawerRow(
+        label = scopeItem.entry.title,
+        selected = selected,
+        leading = { Icon(scopeIconOf(scopeItem.action), contentDescription = null, tint = LocalReaderColors.current.T2, modifier = Modifier.width(20.dp)) },
+        trailing = if (scopeItem.entry.count > 0) {
+            { Text("${scopeItem.entry.count}", fontSize = 11.sp, color = LocalReaderColors.current.T3) }
+        } else {
+            null
+        },
+        onClick = onClick,
+    )
+}
+
+/** 标签组内容（数据来自 sidebar.tags）：直接展开列出、不折叠（没有现成的折叠标准件，不新造）；0 条留一行占位 */
+private fun LazyListScope.tagsSection(tags: List<TagCount>, filter: BrowseFilter, onTag: (String) -> Unit) {
+    if (tags.isEmpty()) {
+        item(key = "tags-empty") {
+            Text(
+                "暂无标签",
+                fontSize = 11.sp,
+                color = LocalReaderColors.current.T3,
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+            )
+        }
+    } else {
+        items(tags, key = { "tag-${it.tag}" }) { tagCount ->
+            TagRow(tagCount = tagCount, selected = filter is BrowseFilter.Tag && filter.tag == tagCount.tag, onClick = { onTag(tagCount.tag) })
+        }
+    }
+}
+
+// MARK: 抽屉状态组（FR4.2 状态四段；手机特有，Mac 侧栏没有——恒在最后一段）
 
 /** 状态四段小点色（总规矩 5：状态色只出现在 ≤7dp 小点上）；LED 四色对齐线稿帧5 */
 private fun statusDotColor(colors: ReaderColors, raw: String): Color = when (raw) {
@@ -402,25 +540,13 @@ private fun statusDotColor(colors: ReaderColors, raw: String): Color = when (raw
     else -> colors.LedAbandoned
 }
 
-private val browseStatuses = listOf("wants", "tried", "using", "abandoned")
+private val drawerStatuses = listOf("wants", "tried", "using", "abandoned")
 
-private fun LazyListScope.browseSection(
-    tagsState: TagsState,
-    filter: BrowseFilter,
-    onStarred: () -> Unit,
-    onStatus: (String) -> Unit,
-    onTag: (String) -> Unit,
-    onRetryTags: () -> Unit,
-) {
-    item(key = "browse-starred") {
-        DrawerRow(
-            label = "★ 星标",
-            selected = filter is BrowseFilter.Starred,
-            leading = { Icon(Icons.Filled.Star, contentDescription = null, tint = LocalReaderColors.current.T2, modifier = Modifier.width(20.dp)) },
-            onClick = onStarred,
-        )
+private fun LazyListScope.statusSection(filter: BrowseFilter, onStatus: (String) -> Unit) {
+    item(key = "status-title") {
+        DrawerSectionTitle("状态")
     }
-    items(browseStatuses, key = { "browse-status-$it" }) { raw ->
+    items(drawerStatuses, key = { "status-$it" }) { raw ->
         val colors = LocalReaderColors.current
         DrawerRow(
             label = statusTitleOf(raw),
@@ -433,51 +559,9 @@ private fun LazyListScope.browseSection(
             onClick = { onStatus(raw) },
         )
     }
-    when (tagsState) {
-        is TagsState.Loading -> item(key = "tags-loading") {
-            val colors = LocalReaderColors.current
-            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = colors.Tint, modifier = Modifier.width(22.dp))
-            }
-        }
-        is TagsState.Failed -> item(key = "tags-failed") {
-            val colors = LocalReaderColors.current
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("标签加载失败", fontSize = 12.sp, color = colors.T2)
-                Text(
-                    "重试",
-                    fontSize = 12.sp,
-                    color = colors.Tint,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onRetryTags)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-        }
-        is TagsState.Ready -> {
-            if (tagsState.tags.isEmpty()) {
-                item(key = "tags-empty") {
-                    Text(
-                        "暂无标签",
-                        fontSize = 11.sp,
-                        color = LocalReaderColors.current.T3,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
-                    )
-                }
-            } else {
-                items(tagsState.tags, key = { "browse-tag-${it.tag}" }) { tagCount ->
-                    TagRow(tagCount = tagCount, selected = filter is BrowseFilter.Tag && filter.tag == tagCount.tag, onClick = { onTag(tagCount.tag) })
-                }
-            }
-        }
-    }
 }
 
-/** 标签行（FR4.2）：#名 + 计数（T3 微标注），现读 tags 端点 */
+/** 标签行（FR4.2）：#名 + 计数（T3 微标注），数据来自 GET /api/v1/sidebar 的 tags 组 */
 @Composable
 private fun TagRow(tagCount: TagCount, selected: Boolean, onClick: () -> Unit) {
     DrawerRow(
@@ -491,18 +575,20 @@ private fun TagRow(tagCount: TagCount, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** 抽屉分组标题（总规矩 2：节标题 11sp T3）；左缘 24dp 与行图标左缘对齐（原型 .browse-head 口径） */
 @Composable
 private fun DrawerSectionTitle(text: String) {
     Text(
         text,
-        fontSize = 19.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        fontSize = 11.sp,
+        color = LocalReaderColors.current.T3,
+        modifier = Modifier.padding(start = 24.dp, top = 20.dp, end = 12.dp, bottom = 8.dp),
     )
 }
 
+/** 侧栏行（抽屉与 pad 侧栏共用）：图标 + 标题 +（可选）计数；选中 = Surf2 抬升底 + SemiBold；depth = 目录层级缩进 */
 @Composable
-private fun DrawerRow(
+internal fun DrawerRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
