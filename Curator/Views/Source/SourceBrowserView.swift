@@ -142,7 +142,12 @@ struct SourceBrowserView: View {
     @ViewBuilder
     private var content: some View {
         if browser.shelves(in: section).isEmpty {
-            sectionState
+            if browser.syncingSection == section {
+                // 同步进行中：整栏说明换成骨架（2026-12-01 用户：「在点同步的时候, 中心的 Empty 状态应该变为骨架屏」）
+                GridSkeletonView(label: "正在同步\(section.title)", accessibilityID: "source-syncing")
+            } else {
+                sectionState
+            }
         } else if let shelf = activeShelf {
             shelfContent(shelf)
         }
@@ -312,27 +317,21 @@ struct SourceBrowserView: View {
         case .diaBookmarks, .diaLooseBookmarks: "这一页没有书签"
         case .diaOpenTabs: "没有开着、又不在收藏里的网址"
         }
-        return ContentUnavailableView(title, systemImage: "tray", description: Text("换个清单看看。"))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        return EmptyStateView(symbol: "tray", title: title, reason: "换个清单看看。")
     }
 
     /// 整栏说明：图标 + 标题 + 原因 + 一个动作（没有动作就不出按钮）
     private func stateView(
-        title: LocalizedStringKey,
+        title: String,
         symbol: String,
         message: String,
-        action: LocalizedStringKey?,
+        action: String?,
         handler: @escaping () -> Void
     ) -> some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            Text(message)
-        } actions: {
+        EmptyStateView(symbol: symbol, title: title, reason: message) {
             if let action {
-                Design.GlassButton(action, prominent: true, action: handler)
+                Design.GlassButton(LocalizedStringKey(action), prominent: true, action: handler)
                     .disabled(browser.syncingSection != nil)
-                    .padding(.top, Design.Spacing.sm)
             }
         }
     }

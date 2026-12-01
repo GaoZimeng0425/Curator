@@ -556,6 +556,8 @@ nonisolated enum Design {
         static let proposalIconSize: CGFloat = 12
 
         static let skeletonRowCount = 6
+        /// 网格形骨架的卡片数（铺满常见窗口的前两行）
+        static let gridSkeletonCardCount = 8
         static let skeletonTitleHeight: CGFloat = 13
         static let skeletonSummaryHeight: CGFloat = 9
         static let skeletonMetaHeight: CGFloat = 7

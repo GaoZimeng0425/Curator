@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 空态（全应用只有一个：图标 / 标题 / 原因 / 提示 / 玻璃按钮）
+// MARK: - 资料库的空态（画法是全应用共用的 EmptyStateView，这里只管各范围说什么）
 
 //
 // 2026-11-29 用户：「星标目录里空白的样式不对」（截图是网格布局下的「星标」）。此前只有中栏列表有自绘空态，网格布局的空态是
@@ -13,7 +13,6 @@ import SwiftUI
 struct WikiEmptyState: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(QuickCaptureCenter.self) private var quickCapture
-    @Environment(\.designDensity) private var density
 
     /// 所在栏的无障碍标识（XCUI 用）；按钮是「标识 + -action」
     var accessibilityID = "wiki-empty"
@@ -21,32 +20,17 @@ struct WikiEmptyState: View {
     var body: some View {
         let kind = WikiEmptyKind.current(scope: library.scope, query: library.query)
         let total = library.totalCount
-        return VStack(spacing: Design.Spacing.lg) {
-            Image(systemName: kind.symbol)
-                .font(.system(size: Design.Metrics.emptyIconSize, weight: .light))
-                .foregroundStyle(Design.Palette.inkTertiary)
-            Text(kind.title)
-                .font(Design.Font.rowTitle)
-                .foregroundStyle(Design.Palette.ink)
-                .multilineTextAlignment(.center)
-            VStack(spacing: Design.Spacing.sm) {
-                Text(kind.reason(total: total))
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkSecondary)
-                Text(kind.hint(total: total))
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+        return EmptyStateView(
+            symbol: kind.symbol,
+            title: kind.title,
+            reason: kind.reason(total: total),
+            hint: kind.hint(total: total)
+        ) {
             Design.GlassButton(LocalizedStringKey(kind.action), prominent: true) {
                 perform(kind)
             }
             .accessibilityIdentifier("\(accessibilityID)-action")
         }
-        .frame(maxWidth: Design.Metrics.emptyMaxWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(density.contentPadding)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(kind.title)。\(kind.reason(total: total))")
         .accessibilityIdentifier(accessibilityID)

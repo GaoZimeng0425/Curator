@@ -129,8 +129,8 @@ struct WikiGridView: View {
     private var content: some View {
         let items = library.filtered
         if !library.hasLoaded {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // 与中栏列表一样出骨架（网格形），不是一个转圈
+            GridSkeletonView()
         } else if items.isEmpty {
             // 空态与中栏列表同一个组件（WikiEmptyState）。别换回系统 ContentUnavailableView：它在 macOS 上
             // 不撑满所在栏（给 2340×1300 只报 400×165），本栏底色会只涂中间一块，叠在上面的详情浮层也被它框住

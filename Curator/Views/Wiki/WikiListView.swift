@@ -446,27 +446,19 @@ extension WikiListView {
     }
 
     private var errorState: some View {
-        VStack(spacing: Design.Spacing.lg) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: Design.Metrics.emptyIconSize, weight: .light))
-                .foregroundStyle(Design.Palette.danger)
-            Text("无法读取资料库")
-                .font(Design.Font.rowTitle)
-                .foregroundStyle(Design.Palette.ink)
-            Text("\(library.failures.count) 个 Markdown 文件解析失败。修正 frontmatter 后重试，文件本身不会丢。")
-                .font(Design.Font.caption)
-                .foregroundStyle(Design.Palette.errorText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        EmptyStateView(
+            symbol: "exclamationmark.triangle.fill",
+            title: "无法读取资料库",
+            reason: "\(library.failures.count) 个 Markdown 文件解析失败。修正 frontmatter 后重试，文件本身不会丢。",
+            symbolColor: Design.Palette.danger,
+            reasonColor: Design.Palette.errorText
+        ) {
             VStack(spacing: Design.Spacing.sm) {
                 Design.GlassButton("重试", prominent: true) { library.refresh() }
                     .accessibilityIdentifier("wiki-list-error-retry")
                 Design.GlassButton("打开资料库目录") { NSWorkspace.shared.open(library.root) }
             }
         }
-        .frame(maxWidth: Design.Metrics.emptyMaxWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(density.contentPadding)
         .accessibilityIdentifier("wiki-list-error")
     }
 
@@ -534,8 +526,6 @@ private struct ListSkeletonView: View {
 
 private struct SkeletonRow: View {
     @Environment(\.designDensity) private var density
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lit = false
 
     var body: some View {
         // 与真索引行同形（方向 3）：时间列 / 标题·摘要·目录 / 缩略图
@@ -551,24 +541,7 @@ private struct SkeletonRow: View {
             SkeletonBar(width: Design.Metrics.indexThumbWidth, height: Design.Metrics.indexThumbHeight)
         }
         .padding(.vertical, Design.Metrics.indexRowPaddingV)
-        .opacity(reduceMotion ? Design.Metrics.skeletonStaticOpacity : (lit ? Design.Metrics.skeletonLitOpacity : Design.Metrics.skeletonDimOpacity))
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(Design.Motion.skeleton) { lit = true }
-        }
-    }
-}
-
-private struct SkeletonBar: View {
-    let width: CGFloat?
-    let height: CGFloat
-
-    var body: some View {
-        // 骨架条压在半透明白的骨架卡上：用三级字的淡影，不用 raised（那比卡面还暗）
-        RoundedRectangle(cornerRadius: Design.Radius.sm, style: .continuous)
-            .fill(Design.Palette.inkTertiary.opacity(Design.Metrics.skeletonBarOpacity))
-            .frame(width: width, height: height)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+        .skeletonBreathing()
     }
 }
 

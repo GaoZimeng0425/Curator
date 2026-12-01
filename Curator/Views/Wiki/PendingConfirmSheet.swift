@@ -69,20 +69,12 @@ struct PendingConfirmSheet: View {
     @ViewBuilder
     private var content: some View {
         if library.pendingProposals.isEmpty {
-            VStack(spacing: Design.Spacing.md) {
-                Image(systemName: "checkmark.circle")
-                    .font(.system(size: Design.Metrics.emptyIconSize, weight: .light))
-                    .foregroundStyle(Design.Palette.statusUsing)
-                Text("没有待确认的建议")
-                    .font(Design.Font.rowTitle)
-                    .foregroundStyle(Design.Palette.ink)
-                Text("agent 高置信的已经归位了；拿不准的会出现在这里。")
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(Design.Spacing.xl)
+            EmptyStateView(
+                symbol: "checkmark.circle",
+                title: "没有待确认的建议",
+                hint: "agent 高置信的已经归位了；拿不准的会出现在这里。",
+                symbolColor: Design.Palette.statusUsing
+            )
             .accessibilityIdentifier("wiki-pending-empty")
         } else {
             ScrollView {
