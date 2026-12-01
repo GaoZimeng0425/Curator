@@ -165,7 +165,8 @@ private fun PhoneRoot(vm: AppViewModel, pad: PadState) {
     // 冷启动、以及平时回到手机形态时都是没有选中，不导航——启动不自动打开任何条目。
     // 写在 NavHost 之后：导航图已经挂上才能 navigate。
     LaunchedEffect(Unit) {
-        val id = pad.selectedId
+        // 右栏开着的是哪一条：来源态下是「已在库」的那一条，否则是库的选中项
+        val id = pad.openedLibraryId
         if (id != null) {
             vm.openItem(id)
             nav.navigate("detail") { launchSingleTop = true }
@@ -196,12 +197,14 @@ private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
 
     // 右栏的库详情始终对得上选中项：从手机形态带过来、或进程重建后详情已不在内存里时补取；没有选中就不留上一条。
     // 来源态右栏显示的是来源那边的内容，库的选中项不动。
-    LaunchedEffect(pad.selectedId, pad.pane) {
-        if (pad.pane == PadPane.Source) return@LaunchedEffect
-        val id = pad.selectedId
+    // 来源态下认「已在库」的那一条（pad.openedLibraryId），同样补取——此前来源态直接跳过，
+    // 手机上又点开别的条目后拉宽，左栏记着 A、右栏画的却是 vm 里残留的 B。
+    LaunchedEffect(pad.openedLibraryId, pad.pane) {
+        val id = pad.openedLibraryId
         if (id != null) {
             if (vm.selectedId != id) vm.openItem(id)
-        } else {
+        } else if (pad.pane != PadPane.Source) {
+            // 来源态右栏没有库条目时显示的是来源预览 / 空态，不动库详情
             vm.closeDetail()
         }
     }

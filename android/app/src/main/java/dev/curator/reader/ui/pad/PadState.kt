@@ -49,14 +49,33 @@ class PadState {
     /** 右栏正显示设置：点左栏任一条目、或点了侧栏的任一范围行，就让位回去 */
     var settingsOpen by mutableStateOf(false)
 
-    /** 打开一条库条目（列表 / 搜索结果里点的） */
+    /**
+     * 右栏此刻该显示的库条目：来源态下是「已在库」的那一条，否则是库的选中项。
+     * 右栏与手机详情页都认它——两种形态来回切时，看的始终是你最后点开的那一条
+     * （2026-12-01：此前来源态下手机上又点开了别的条目，拉宽后左栏记着 A、右栏却画着 B）
+     */
+    val openedLibraryId: String?
+        get() = if (pane == PadPane.Source) sourceLibraryId else selectedId
+
+    /** 打开一条库条目（列表 / 搜索结果 / 手机形态里点的）：来源态下记成来源那边的「已在库」那条 */
     fun open(id: String) {
-        selectedId = id
+        if (pane == PadPane.Source) {
+            sourceLibraryId = id
+            sourcePreviewId = null
+        } else {
+            selectedId = id
+        }
         settingsOpen = false
     }
 
+    /** 不再看这一条（手机上离开详情页 / 换范围后不在新列表里）：来源态下收掉来源那边的内容 */
     fun clearSelection() {
-        selectedId = null
+        if (pane == PadPane.Source) {
+            sourceLibraryId = null
+            sourcePreviewId = null
+        } else {
+            selectedId = null
+        }
     }
 
     fun openSidebar() {
