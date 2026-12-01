@@ -1,6 +1,7 @@
 package dev.curator.reader.ui.source
 
 import dev.curator.reader.data.SourceItemDto
+import dev.curator.reader.ui.detail.isWebLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

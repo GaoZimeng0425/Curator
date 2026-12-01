@@ -51,6 +51,7 @@ import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.detail.formatDurationLabel
 import dev.curator.reader.ui.detail.sourceHost
 import dev.curator.reader.ui.library.SkeletonList
 import dev.curator.reader.ui.theme.LocalReaderColors
@@ -335,20 +336,11 @@ private fun SourceItemList(
 
 // MARK: 条目卡片
 
-/** 类型签文案：清单里只有「视频 / 网址」两种，网址收藏后的类型由 Mac 端识别 */
-internal fun sourceTypeTitle(isVideo: Boolean): String = if (isVideo) "视频" else "网址"
-
 /**
- * 时长签文案：与库里条目同一个格式（DetailScreen 的 formatDuration 同式，h:mm:ss / mm:ss）；
+ * 时长签文案：与库里条目同一个格式（同一个函数 [formatDurationLabel]，h:mm:ss / mm:ss）；
  * 0 / 负 / 缺省不出（Mac 端 durationLabel 口径）。
  */
-internal fun formatSourceDuration(seconds: Int?): String? {
-    if (seconds == null || seconds <= 0) return null
-    val h = seconds / 3600
-    val m = (seconds / 60) % 60
-    val s = seconds % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-}
+internal fun formatSourceDuration(seconds: Int?): String? = formatDurationLabel(seconds)
 
 /**
  * 来源条目行：条目卡片标准件的骨架（CardSurface + 48dp 封面位 + 标题 + 描述 + 描边签，刻度同 ItemRow）。

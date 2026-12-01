@@ -51,8 +51,8 @@ import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.GhostButton
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
-import dev.curator.reader.ui.detail.externalOpenUri
-import dev.curator.reader.ui.detail.sourceHost
+import dev.curator.reader.ui.detail.DetailBody
+import dev.curator.reader.ui.detail.detailFactsOf
 import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
@@ -137,54 +137,14 @@ private fun InLibraryMark() {
 
 // MARK: 内容
 
-/** 内容序（DESIGN-MOBILE「来源详情屏」）：封面 16:9 → 标题 → 来源行 → 收藏反馈 → 描述 → meta 行 → UP 主行（视频）→ 底部 24dp */
+/** 正文与库详情同一段代码（[DetailBody]，2026-12-01）；就地反馈位放收藏结果 */
 @Composable
 private fun SourceDetailContent(vm: SourceViewModel, item: SourceItemDto) {
-    val colors = LocalReaderColors.current
-    val context = LocalContext.current
-    // 「打开原链接」外跳失败的就地提示（来源行下一行，应用内反馈）
-    var openError by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        SourceDetailCover(model = item.cover)
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(item.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
-            if (isWebLink(item.url)) {
-                SourceLink(url = item.url, onOpen = { openError = !openSource(context, item.url) })
-            }
-            if (openError) {
-                Text(
-                    "没有能打开这个链接的应用",
-                    fontSize = 12.sp,
-                    color = colors.Err,
-                    modifier = Modifier.testTag("source-open-error"),
-                )
-            }
-        }
-
-        CaptureFeedback(vm = vm, item = item)
-
-        item.summary?.takeIf { it.isNotBlank() }?.let { summary ->
-            Text(summary, fontSize = 13.sp, lineHeight = 19.sp, color = colors.T2)
-        }
-
-        MetaRow(item = item)
-
-        if (item.isVideo) {
-            item.author?.takeIf { it.isNotBlank() }?.let { author ->
-                Text("UP 主：$author", fontSize = 12.sp, color = colors.T2)
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-    }
+    DetailBody(
+        facts = detailFactsOf(item),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        feedback = { CaptureFeedback(vm = vm, item = item) },
+    )
 }
 
 /** 收藏结果的就地反馈（禁止系统通知）：成功 ✓ 一行（与分享面板同一口径）；失败 = 原因 + 重试，绝不自动重发 */
@@ -214,72 +174,3 @@ private fun CaptureFeedback(vm: SourceViewModel, item: SourceItemDto) {
         SourceCaptureState.Idle, SourceCaptureState.InProgress -> Unit
     }
 }
-
-/** meta 行：`[类型签][时长签] ←weight→ 来源标签 11sp T3 右对齐`（与库详情 meta 行同排法，右端的日期位换成来源标签） */
-@Composable
-private fun MetaRow(item: SourceItemDto) {
-    val colors = LocalReaderColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Tag(sourceTypeTitle(item.isVideo))
-        formatSourceDuration(item.duration)?.let { duration -> Tag(duration) }
-        Text(
-            item.sourceTag,
-            fontSize = 11.sp,
-            color = colors.T3,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-/** 详情头图：清单只带远程封面地址，无封面不占位，加载失败静默收起；画法是共用的 [DetailCoverImage]（修订 15） */
-@Composable
-private fun SourceDetailCover(model: Any?) {
-    DetailCoverImage(model)
-}
-
-/** 来源行（总规矩 1：「打开原链接」= 标题下方一行 `↗ 域名`，点了跳出 App）；视觉与库详情的来源行一致，clip 先于 clickable */
-@Composable
-private fun SourceLink(url: String, onOpen: () -> Unit) {
-    val colors = LocalReaderColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onOpen)
-            .padding(vertical = 2.dp)
-            .testTag("source-detail-link"),
-    ) {
-        Icon(
-            Icons.Outlined.ArrowOutward,
-            contentDescription = null,
-            tint = colors.T2,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(sourceHost(url) ?: "打开原链接", fontSize = 12.sp, color = colors.T2)
-    }
-}
-
-// MARK: 外跳
-
-/** 只有 http(s) 链接才出来源行（浏览器内部页 dia:// 之类跳不出去） */
-internal fun isWebLink(url: String?): Boolean =
-    url != null && (url.startsWith("http://") || url.startsWith("https://"))
-
-/** 「打开原链接」：先试外跳地址（B 站 BV 视频 = App 深链，取 WebViews.kt 现成的 externalOpenUri），无接收方退回网页地址。 */
-private fun openSource(context: Context, url: String): Boolean {
-    val target = externalOpenUri(url)
-    return openExternal(context, target) || (target != url && openExternal(context, url))
-}
-
-/** 外部打开（默认浏览器 / 声明了该链接的 App）；无接收方不抛异常，返回 false 就地提示 */
-private fun openExternal(context: Context, uri: String): Boolean = runCatching {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
-    true
-}.getOrDefault(false)

@@ -262,75 +262,31 @@ private fun DetailContent(
 ) {
     val colors = LocalReaderColors.current
     val detail = state.detail
-    val context = LocalContext.current
-    // 「打开原链接」外跳失败的就地提示（来源行下方一行，应用内反馈）
-    var openError by remember { mutableStateOf(false) }
 
     // 组件切换（2026-11-23 终版）：正文/原文两层**常驻组合**，zIndex+alpha 换层——
     // 不再 if/else 挂载卸载（每次重新 attach WebView 的一帧 Surface 重建就是闪源）；
     // 顶层吃掉触摸，隐藏层 alpha(0) 不参与绘制。无链接条目原文层缺席，正文独占。
     Box(Modifier.fillMaxSize()) {
-        Column(
+        // 正文层：与来源详情同一段代码（[DetailBody]，2026-12-01）；就地反馈位放移动失败
+        DetailBody(
+            facts = detailFactsOf(detail, vm.connection),
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(if (state.viewingOriginal) 0f else 1f)
                 .then(if (state.viewingOriginal) Modifier.alpha(0f) else Modifier)
-                .verticalScroll(bodyScroll)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-        // 顶部 16:9 头图（FR5.1 · 增补批）：本地 image 端点优先 / cover URL 兜底；
-        // 无封面不占位、加载失败静默收起（不留空白占位）。
-        DetailCover(detail = detail, connection = vm.connection)
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(detail.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
-
-            // 来源行（v1.2 修订 12，2026-11-24 用户裁决「标题下方一行来源」）：↗ + 域名，点了跳出 App。
-            // 「打开原链接」不放顶栏也不放正文末尾（两处均被用户否决），全详情页只此一处。
-            detail.url?.let { url ->
-                SourceLink(url = url, onOpen = { openError = !openSource(context, url) })
-            }
-            if (openError) {
-                Text(
-                    "没有能打开这个链接的应用",
-                    fontSize = 12.sp,
-                    color = colors.Err,
-                    modifier = Modifier.testTag("detail-open-error"),
-                )
-            }
-        }
-
-        // B 站内嵌播放（FR5.1）：仅 BV 形态内嵌；av/b23 形态无播放区（外跳走标题下来源行）
-        val bvid = if (detail.type == "videoLink") bvidOf(detail.url) else null
-        if (bvid != null) {
-            BiliPlayer(bvid = bvid, backgroundColor = colors.Bg.toArgb(), darkContent = colors.isDark)
-        }
-
-        // v1.2 修订 3：meta 区三行重排（meta 行 / 描述 / 标签 / UP 主），日期并入 meta 行
-        MetadataBlock(detail = detail)
-
-        // 移动失败就地反馈（入口在顶栏 📁，成功经状态流即时刷新详情/列表/树）
-        vm.moveError?.let { error ->
-            Text(
-                error.message ?: "移动失败",
-                fontSize = 12.sp,
-                color = colors.T2,
-                modifier = Modifier.testTag("detail-move-error"),
-            )
-        }
-
-        if (detail.note.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionLabel("笔记")
-                Text(detail.note, fontSize = 14.5.sp, lineHeight = 21.sp, color = colors.T1)
-            }
-        }
-
-        MarkdownBody(body = detail.body)
-
-        Spacer(Modifier.height(24.dp))
-        }
+                .verticalScroll(bodyScroll),
+            feedback = {
+                // 移动失败就地反馈（入口在顶栏 📁，成功经状态流即时刷新详情/列表/树）
+                vm.moveError?.let { error ->
+                    Text(
+                        error.message ?: "移动失败",
+                        fontSize = 12.sp,
+                        color = colors.T2,
+                        modifier = Modifier.testTag("detail-move-error"),
+                    )
+                }
+            },
+        )
 
         // 原文层（常驻，FR6.1）：保活实例 + 主题底色 + 算法暗化；zIndex 顶层吃触摸。
         // 无链接条目且处于原文态时给文字提示（正文层 zIndex 之下不可见）。
@@ -363,53 +319,6 @@ private fun DetailContent(
             }
         }
     }
-}
-
-/** 来源行：↗ + 站点域名，点了跳出 App 打开原链接（视频走 B 站 App 深链）。clip 先于 clickable。 */
-@Composable
-private fun SourceLink(url: String, onOpen: () -> Unit) {
-    val colors = LocalReaderColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onOpen)
-            .padding(vertical = 2.dp)
-            .testTag("detail-source-link"),
-    ) {
-        Icon(
-            Icons.Outlined.ArrowOutward,
-            contentDescription = null,
-            tint = colors.T2,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(sourceHost(url) ?: "打开原链接", fontSize = 12.sp, color = colors.T2)
-    }
-}
-
-/** 「打开原链接」：先试外跳地址（B 站 BV 视频 = App 深链），无接收方退回网页地址。 */
-private fun openSource(context: Context, url: String): Boolean {
-    val target = externalOpenUri(url)
-    return openExternal(context, target) || (target != url && openExternal(context, url))
-}
-
-/** 外部打开链接（默认浏览器 / 声明了该域名的 App）；无接收方不抛异常，返回 false 就地提示。 */
-private fun openExternal(context: Context, uri: String): Boolean = runCatching {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
-    true
-}.getOrDefault(false)
-
-/** 详情头图（FR5.1）：图源优先级对齐 Mac 端 PreviewSource（本地 image > cover）；画法是共用的 [DetailCoverImage]（修订 15） */
-@Composable
-private fun DetailCover(detail: ItemDetail, connection: ConnectionPayload?) {
-    val model: Any? = when {
-        detail.hasImage && connection != null ->
-            "http://${connection.host}:${connection.port}/api/v1/images/${detail.id}?kind=cover"
-        detail.cover != null -> detail.cover
-        else -> null
-    }
-    DetailCoverImage(model)
 }
 
 /** 移动目录选择 sheet（FR3.1/FR3.2）：目录树来自 AppViewModel.treeState——
@@ -465,114 +374,4 @@ private fun MoveSheet(
             }
         }
     }
-}
-
-/**
- * 元数据区（FR2.2 · v1.2 修订 3，按线稿帧1 重排）：
- * meta 行 = [类型签][状态签·LED][时长签] ←weight→ 日期（11sp T3 右对齐）；
- * 次行 = 描述（13sp T2）；三行 = 标签（描边签可换行）；UP 主行仅视频条目。
- * 不做星标/状态操作（范围外）。
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MetadataBlock(detail: ItemDetail) {
-    val colors = LocalReaderColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Tag(typeTitle(detail.type))
-            detail.status?.let { status -> StatusTag(statusTitle(status), ledColorOf(colors, status)) }
-            detail.duration?.let { duration -> Tag(formatDuration(duration)) }
-            Spacer(Modifier.weight(1f))
-            Text(formatDate(detail.created), fontSize = 11.sp, color = colors.T3)
-        }
-        detail.description?.let { description ->
-            Text(description, fontSize = 13.sp, lineHeight = 19.sp, color = colors.T2)
-        }
-        if (detail.tags.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                detail.tags.forEach { Tag(it) }
-            }
-        }
-        if (detail.type == "videoLink") {
-            detail.author?.let { author ->
-                Text("UP 主：$author", fontSize = 12.sp, color = colors.T2)
-            }
-        }
-    }
-}
-
-/** 状态签 = 描边小签 + 6dp LED 点（v1.2 修订 3：状态色只做小点级点缀）。 */
-@Composable
-private fun StatusTag(text: String, led: Color) {
-    val colors = LocalReaderColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .border(1.dp, colors.Border, RoundedCornerShape(7.dp))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
-    ) {
-        Box(Modifier.size(6.dp).background(led, RoundedCornerShape(50)))
-        Spacer(Modifier.width(4.dp))
-        Text(text, fontSize = 10.5.sp, color = colors.T2)
-    }
-}
-
-/** 状态 → LED 色（纯函数，v1.2 修订 3 令牌：想试/已装/在用/放弃） */
-private fun ledColorOf(colors: ReaderColors, raw: String): Color = when (raw) {
-    "wants" -> colors.LedWants
-    "tried" -> colors.LedTried
-    "using" -> colors.LedUsing
-    "abandoned" -> colors.LedAbandoned
-    else -> colors.T3
-}
-
-@Composable
-private fun SectionLabel(title: String) {
-    Text(title, fontSize = 11.sp, color = LocalReaderColors.current.T3)
-}
-
-@Composable
-private fun MarkdownBody(body: String) {
-    if (body.isBlank()) return
-    RichText {
-        Markdown(body)
-    }
-}
-
-// MARK: 展示格式化（对齐 Mac 端文案口径）
-
-private fun typeTitle(raw: String): String = when (raw) {
-    "product" -> "产品"
-    "techStack" -> "技术栈"
-    "designImage" -> "设计图"
-    "article" -> "文章"
-    "videoLink" -> "视频"
-    else -> raw
-}
-
-private fun statusTitle(raw: String): String = when (raw) {
-    "wants" -> "想试"
-    "tried" -> "已装"
-    "using" -> "在用"
-    "abandoned" -> "放弃"
-    else -> raw
-}
-
-// v1.2 修订 3：日期并入 meta 行右对齐（yyyy-MM-dd，去掉「收藏于 HH:mm」前缀口径）
-private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-
-private fun formatDate(epochSeconds: Long): String =
-    Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(dateFormatter)
-
-private fun formatDuration(seconds: Int): String {
-    val h = seconds / 3600
-    val m = (seconds / 60) % 60
-    val s = seconds % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }
