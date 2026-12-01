@@ -199,19 +199,20 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 状态四段的 **triage 快捷键流**(状态四段本身保留为详情可选分段,见 §7-R2)、收件箱独立分区、SwiftData/ItemStore(迁移后即退役,§7-R4)、AI 日报导入通道、460pt 旧面板(已被浮层取代)、云同步/内置 AI/批量操作/公证分发、排序/筛选菜单(⌘F 足够)、调试菜单。
 **本版新增砍项:无**——凡 v1 砍掉但 v6/11-03/11-04 拍板过的(token 层、密度、Design.swift),§5 已复活;拿不准的全部进 §7 裁决,不做无声删除。
 
-## 7. 裁决记录(2026-11-05 全部拍板;R4 待定)
+## 7. 裁决记录(2026-11-05 全部拍板;R4 于 2026-11-30 拍板)
 
 - **R1 视图形态**:✅ 仅三栏 Wiki(不做卡片/瀑布)。
 - **R2 状态四段(想试/已装/在用/放弃)**:✅ 保留·详情分段(不进筛选轴/列表)。
 - **R3 wiki 层与治理工具面节奏**:✅ P1(U1/U2 之后;_index.md + 概念页 + AGENTS.md + 巡检工具)。
 - **R4 存量退役时机**:未拍板(建议:UI 好用后一次性删,删前再核对迁移完整性)。
+  **2026-11-30 拍板**(用户看过全应用结构体检后答「删」):旧一代模型、迁移代码、一次性导出路径已删(提交 `04d7136`),工程不再依赖 SwiftData。删前复核:旧库 766 条里 761 条真实内容全部在文件树(按标题逐条核,只按链接比会误报),另 5 条是开发期验证样本,用户 2026-12-01 裁决不补。旧库文件 `CuratorLibrary.sqlite` 保留未动。
 - **R5 v1 砍掉项复核**:✅ 底部状态栏拿回(§5.3);仪表读出行维持砍掉;卡片视图随 R1 出局。
 
 ## 8. 验收标准(签收)
 
 1. 扩展/热键/分享/拖拽 一键收下,全程无字段;重复 URL→「已在库」。
 2. 收录 toast 轻提示;`_inbox` 计数 +1。
-3. ~/Curator 762 条全部可读;迁移完整性复核通过(数量/随机抽查 10 条)。2026-11-07 复核为 918 条。
+3. ~/Curator 762 条全部可读;迁移完整性复核通过(数量/随机抽查 10 条)。2026-11-07 复核为 918 条。2026-12-01 再复核(存量退役前):旧库 761 条真实内容全部在文件树,另 5 条开发期验证样本不补(见 §7 R4)。
 4. 三栏 Wiki:树选中过滤正确;搜索实时;↩ 打开;⌫ 入废纸篓;就地编辑失焦写回;**面包屑显示归属**。
 5. Design token 层落地:视图零魔法数;密度切换 compact/regular 一处生效。
 5a. ~~底部状态栏常显~~(2026-11-08 作废:状态栏退役,计数改窗口副标题、快捷键改菜单栏——见决策记录)。
@@ -222,7 +223,7 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 
 1. **U1 体验轴 P0**:Design token 层 + 密度 + 三栏打磨(侧栏树/待整理入口/面包屑/toast/就地编辑观感)。
 2. **U2 确认制 UI**:待确认归位流(§4.3),agent 建议→你确认→move 闭环。
-3. **U3 收尾**:FSEvents 增强(若需要)/沿 v1: MCP 无新增 / X5 存量退役(R4)。〔DESIGN.md v6 原定「归档指向本文」,2026-11-28 按用户指令直接删除〕
+3. **U3 收尾**:FSEvents 增强(若需要)/沿 v1: MCP 无新增 / X5 存量退役(R4)〔2026-11-30 完成,见 §7 R4〕。〔DESIGN.md v6 原定「归档指向本文」,2026-11-28 按用户指令直接删除〕
 4. **U4 wiki 层**(R3 裁决后):`_index.md` + AGENTS.md 约定 + 巡检工具。
 
 ## 11. 明确不做(带日期)
@@ -288,3 +289,4 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 | 2026-11-29 | **手机抽屉与 Mac 侧栏同构**:Mac 用一个接口把侧栏结构交给手机,安卓端抽屉照单渲染,不自己另拼——新增 `GET /api/v1/sidebar`,回 `scopes` / `directories` / `tags` 三段。`scopes` 顺序固定:`all`(全部)/ `starred`(星标)/ `inbox`(待整理)/ `source:bilibili`(B 站)/ `source:dia`(Dia),来源段的 id = `source:` + `SourceSection.rawValue`,标题与 Mac 侧栏逐字相同;每项带 `count`,为 0 也照样下发,显示与否端侧自定。计数规则:`all` = 全库条数,`starred` = 星标数,`inbox` = 待整理(_inbox)数;来源目录那两行不带计数(count 恒 0,同 Mac 侧栏——它们是保存下来的列表,不是库条目)。`directories` = {title「目录」, items = 库目录树,与 tree 端点同口径:_inbox 不入树、count 含子目录};`tags` = {title「标签」, items = 侧栏同一批 topTags(最多 12 个,tag / count)}。手机上点「B 站」「Dia」进的是来源列表页(读下文「同步只保存列表,不进收藏」一行里的 `sources` / `source-items` 两个端点),不是按来源筛库条目——当晚我先做成了 `items?source=` 按标签筛「库里属于该来源的条目」,那是把「落库」理解成「收进库」带出来的,已撤掉 | 用户裁决 2026-11-29(「我希望手机上能看到和电脑上一样的内容啊, 布局和序列都应该是一样的啊」);`Curator/RemoteRead/RemoteReadModels.swift`、`Curator/RemoteRead/RemoteReadRouter.swift`、`Curator/RemoteRead/RemoteReadServer.swift`;单测 `CuratorTests/RemoteReadTests.swift`、`CuratorTests/RemoteReadBrowseFaceTests.swift`;安卓端 `android/app/src/main/java/dev/curator/reader/ui/library/LibraryScreen.kt`、`ui/AppViewModel.kt`、`design/DESIGN-MOBILE.md` |
 | 2026-11-29 | **全局 tint 撤回:它把全应用的玻璃按钮染成了琥珀实心**(用户发来来源目录右上角的截图:「为什么这个按钮又被改成黄色了, 我都说了多少次了, 主题色不是黄色」):当天下午为了去掉系统控件自带的蓝色,在四个入口(主窗口 / 设置 / 快捷收录面板 / 结果提示条)各设一句全局 `.tint(Design.Palette.accent)`(见同日「系统控件自带的蓝色去掉」一行)——tint 对 `.glass` 按钮就是着色,于是「刷新 / 同步 / 选择」等所有玻璃胶囊按钮都成了琥珀实心、灰字。撤回四处全局 tint(原处留注释);现行 = 侧栏「待整理」计数与图标显式 `Palette.accent`(不变),工具栏「列表 / 网格」分段(`LayoutModePicker`,里面没有玻璃按钮)自己带 tint;别处碍眼的系统蓝色点名一处、单独处理一处。**推翻**同日「系统控件自带的蓝色去掉」一行里「四个入口都设、新开窗口要带上」的做法;§5.7 强调色条与 §5.1 补丁注已同步改写。往任何容器 / 根视图上加 tint 之前,先看这棵子树里有没有 `.glass` 按钮 | 用户裁决 2026-11-29;本文 §5.1 补丁、§5.7;`App/CuratorApp.swift`、`Views/Wiki/WikiGridView.swift` |
 | 2026-11-29 | **同步只保存列表,不进收藏**(用户原话:「你有病吧, 我不是这个意思啊! 我的意思是把列表保存下来, 不是要进收藏! 我说了多少次了, 收藏需要我自己一个一个点击! 不然我要选择干嘛啊!」「我点同步, 是把列表同步成最新的, 不是进收藏, 同步和现在的刷新是同一个功能. 应该删除一个. 同步以后, 把最新列表落库, 不是进收藏, 这样我在手机上也能看, 我落库的意义在于我在手机上也能看, 有列表就够了!」):① 「同步」= 原来的「刷新」+ 把拉到的清单与条目(标题 / 链接 / 封面等)存成一份快照(`SourceSnapshot`,落 App Support/Curator/sources/<来源>.json,一个来源一份;不进资料库目录——它不是条目)。进来源目录读的就是这份快照,不联网;点「同步」才重拉并覆盖。**它不收任何东西**:收藏永远是用户自己点(详情里的「收藏」或多选后「收藏」),照旧进「待整理」。原「刷新」按钮删除,右上角只剩「同步」「选择」。② 同步做不成时(B 站风控等)旧快照原样留着——网格照常可看,原因在底部胶囊里;B 站登录过期 = 整栏换成登录入口,登录后自动同步一次;没同步过 = 整栏「还没有同步过」+「同步」;Dia 没在运行时书签照样同步、「打开的网址」这次为空并在结果里说明。③ 手机端读同一份快照:新增 `GET /api/v1/sources`(两个来源各有没有保存的列表、有哪些清单)与 `GET /api/v1/source-items?source=&shelf=&page=&pageSize=`(某一页清单的条目,每条带 `inLibrary` / `libraryItemID`;没同步过或清单不存在 → 404;清单 id 经查询参数传,因为里面有冒号、#、/)。手机端只读浏览,收藏是详情页里用户亲手点的按钮(走既有 `POST /api/v1/capture`)。④ 手机侧栏的来源行不带计数(同 Mac 侧栏)。**推翻**同日「来源里的东西全部落库;点「同步」才更新」一行 | 用户裁决 2026-11-29;本文 §5.7;`Capture/BatchImport/SourceBrowser.swift`、`SourceSnapshot.swift`、`SourceModels.swift`、`Views/Source/SourceBrowserView.swift`、`Views/Source/SourceShelfBar.swift`、`RemoteRead/RemoteReadModels.swift`、`RemoteReadRouter.swift`、`RemoteReadServer.swift`、`App/CuratorApp.swift`;单测 `CuratorTests/BatchImport/SourceBrowserTests.swift`、`CuratorTests/RemoteReadTests.swift`、`CuratorTests/RemoteReadBrowseFaceTests.swift` |
+| 2026-11-30 | **存量退役(R4 拍板)**(用户看过全应用结构体检后答「删」):旧一代 SwiftData 模型、迁移运行器、日报解析器、端口协议与 `--curator-export-wiki` 一次性导出路径整体删除——它们自文件树方案上线后已没有任何入口能到达,只剩测试在引用;工程不再依赖 SwiftData;仍在用的 `ItemType` 搬到 `Models/ItemType.swift`。删前复核旧库:766 条里 761 条真实内容全部在文件树(按标题逐条核,只按链接比会误报),另 5 条是开发期验证样本,用户 2026-12-01 裁决不补。主应用 115 → 92 个文件 | 本文 §7 R4、§8.3、§9 |
