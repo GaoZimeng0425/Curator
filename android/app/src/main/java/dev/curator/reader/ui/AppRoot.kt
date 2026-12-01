@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
@@ -88,6 +89,11 @@ fun ReaderApp() {
     val info = currentWindowAdaptiveInfo()
     val twoPane = padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane
     val pad = rememberSaveable(saver = PadState.Saver) { PadState() }
+    // 回到前台：把失败的部分重取一次（2026-12-01：此前「再打开 App」仍停在「无法连接」）
+    LifecycleResumeEffect(vm) {
+        vm.retryFailed()
+        onPauseOrDispose { }
+    }
     // 断开连接 = 离开了资料库：双栏里的选中、侧栏、来源这些都回到初始
     LaunchedEffect(vm.connection) {
         if (vm.connection == null) pad.reset()

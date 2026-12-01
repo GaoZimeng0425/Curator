@@ -73,6 +73,7 @@ import dev.curator.reader.ui.SidebarState
 import dev.curator.reader.ui.common.CardSurface
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.ErrorPane
+import dev.curator.reader.ui.common.GhostButton
 import dev.curator.reader.ui.common.HeaderIconButton
 import dev.curator.reader.ui.common.ItemRow
 import dev.curator.reader.ui.common.ScreenHeader
@@ -146,6 +147,7 @@ fun LibraryScreen(
                         onOpenSettings()
                         scope.launch { drawerState.close() }
                     },
+                    onRetrySidebar = vm::loadSidebar,
                 )
             }
         },
@@ -196,6 +198,7 @@ internal fun SidebarContent(
     settingsSelected: Boolean = false,
     activeSourceId: String? = null,
     activeWiki: Boolean = false,
+    onRetrySidebar: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fadingEdges(top = 12.dp)) {
         item(key = "drawer-top") { Spacer(Modifier.height(12.dp)) }
@@ -207,8 +210,10 @@ internal fun SidebarContent(
             onTag = onTag,
             activeSourceId = activeSourceId,
             activeWiki = activeWiki,
+            onRetry = onRetrySidebar,
         )
-        statusSection(filter = filter, onStatus = onStatus)
+        // 正在看来源 / Wiki 时，库的那些行（目录 / 标签 / 状态）一行都不亮——同一时刻只亮正在看的那一个（2026-12-01）
+        statusSection(filter = filter.takeIf { activeSourceId == null && !activeWiki }, onStatus = onStatus)
         // 「⚙ 设置」行：手机抽屉里是列表的最后一项；pad 侧栏里钉在侧栏底部（不在这里）
         if (settingsRow) {
             item(key = "drawer-settings") {
@@ -398,7 +403,7 @@ private fun scopeActionOf(id: String): ScopeAction? = when {
 /** scopes 行选中态：当前过滤维度与该行的点击目标相同即高亮。
  *  来源行：pad 侧栏里左栏正列着那个来源的条目时高亮（activeSourceId，修订 15）；
  *  手机上进来源列表页时抽屉已不可见，恒不高亮 */
-private fun isScopeSelected(filter: BrowseFilter, action: ScopeAction, activeSourceId: String?, activeWiki: Boolean): Boolean = when (action) {
+private fun isScopeSelected(filter: BrowseFilter?, action: ScopeAction, activeSourceId: String?, activeWiki: Boolean): Boolean = when (action) {
     ScopeAction.All -> filter is BrowseFilter.Directory && filter.dir == null
     ScopeAction.Inbox -> filter is BrowseFilter.Directory && filter.dir == "_inbox"
     ScopeAction.Starred -> filter is BrowseFilter.Starred
@@ -430,6 +435,7 @@ private fun LazyListScope.sidebarSections(
     onTag: (String) -> Unit,
     activeSourceId: String? = null,
     activeWiki: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     when (state) {
         is SidebarState.Loading -> item(key = "sidebar-loading") {
@@ -440,12 +446,17 @@ private fun LazyListScope.sidebarSections(
         }
         is SidebarState.Failed -> item(key = "sidebar-failed") {
             val colors = LocalReaderColors.current
-            Column(Modifier.padding(16.dp)) {
+            // 断连的地方都要能点重试（2026-12-01 用户）：原因 + 「重试」
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(state.error.message ?: "侧栏加载失败", fontSize = 13.sp, color = colors.Err)
+                GhostButton(text = "重试", onClick = onRetry)
             }
         }
         is SidebarState.Ready -> {
             val sidebar = state.sidebar
+            // 同一时刻只亮正在看的那一个（2026-12-01 用户：「"全部"和"B 站"不共享 active 状态吗?」）：
+            // 正在看来源 / Wiki 时，库的筛选（全部 / 目录 / 标签）虽然还记着，但侧栏上不亮
+            val libraryFilter = filter.takeIf { activeSourceId == null && !activeWiki }
             // 不认识的 id（Mac 将来新加的行）直接滤掉：不渲染这一行，也不崩
             val scopes = sidebar.scopes.mapNotNull { entry ->
                 scopeActionOf(entry.id)?.let { ScopeItem(entry, it) }
@@ -453,7 +464,7 @@ private fun LazyListScope.sidebarSections(
             items(scopes, key = { "scope-${it.entry.id}" }) { scopeItem ->
                 ScopeRow(
                     scopeItem = scopeItem,
-                    selected = isScopeSelected(filter, scopeItem.action, activeSourceId, activeWiki),
+                    selected = isScopeSelected(libraryFilter, scopeItem.action, activeSourceId, activeWiki),
                     onClick = { onScope(scopeItem.action) },
                 )
             }
@@ -461,12 +472,12 @@ private fun LazyListScope.sidebarSections(
                 DrawerSectionTitle(sidebar.directories.title)
             }
             items(sidebar.directories.items, key = { "dir-${it.path}" }) { node ->
-                TreeNodeRow(node = node, depth = 0, currentDir = (filter as? BrowseFilter.Directory)?.dir, onSelect = onSelectDirectory)
+                TreeNodeRow(node = node, depth = 0, currentDir = (libraryFilter as? BrowseFilter.Directory)?.dir, onSelect = onSelectDirectory)
             }
             item(key = "tags-title") {
                 DrawerSectionTitle(sidebar.tags.title)
             }
-            tagsSection(tags = sidebar.tags.items, filter = filter, onTag = onTag)
+            tagsSection(tags = sidebar.tags.items, filter = libraryFilter, onTag = onTag)
         }
     }
 }
@@ -488,7 +499,7 @@ private fun ScopeRow(scopeItem: ScopeItem, selected: Boolean, onClick: () -> Uni
 }
 
 /** 标签组内容（数据来自 sidebar.tags）：直接展开列出、不折叠（没有现成的折叠标准件，不新造）；0 条留一行占位 */
-private fun LazyListScope.tagsSection(tags: List<TagCount>, filter: BrowseFilter, onTag: (String) -> Unit) {
+private fun LazyListScope.tagsSection(tags: List<TagCount>, filter: BrowseFilter?, onTag: (String) -> Unit) {
     if (tags.isEmpty()) {
         item(key = "tags-empty") {
             Text(
@@ -517,7 +528,7 @@ private fun statusDotColor(colors: ReaderColors, raw: String): Color = when (raw
 
 private val drawerStatuses = listOf("wants", "tried", "using", "abandoned")
 
-private fun LazyListScope.statusSection(filter: BrowseFilter, onStatus: (String) -> Unit) {
+private fun LazyListScope.statusSection(filter: BrowseFilter?, onStatus: (String) -> Unit) {
     item(key = "status-title") {
         DrawerSectionTitle("状态")
     }

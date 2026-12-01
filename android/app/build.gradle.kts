@@ -45,6 +45,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     // Pad 形态（修订 15）：ListDetailPaneScaffold 双栏，窗宽 ≥840dp 才出（策略收 ui/pad/PadLayout.kt）。
     // adaptive 锁 1.2 线——1.3+ 要 compileSdk 37 + AGP 9.1（同 herdr-chat-bridge 的取舍）；1.2 的 API 与公开文档差很多，别按 1.3 文档改
     implementation("androidx.compose.material3.adaptive:adaptive:1.2.0")

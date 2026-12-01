@@ -52,6 +52,20 @@ class WikiViewModel(private val repo: LibraryRepository) : ViewModel() {
         openedSlug?.let(::loadPage)
     }
 
+    /** 断连恢复后：失败的列表 / 页重取一次 */
+    fun retryIfFailed() {
+        if (listState is WikiListState.Failed) reload()
+        if (pageState is WikiPageState.Failed) retryPage()
+    }
+
+    /** 从 AppViewModel 注销自己（工厂里登记时设好） */
+    internal var detach: (() -> Unit)? = null
+
+    override fun onCleared() {
+        detach?.invoke()
+        super.onCleared()
+    }
+
     fun close() {
         openedSlug = null
         pageState = WikiPageState.None
@@ -74,7 +88,11 @@ class WikiViewModel(private val repo: LibraryRepository) : ViewModel() {
         /** 仓库与库侧共用 AppViewModel 那一个；Wiki 只在已连接时可达 */
         fun factory(appVm: AppViewModel): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                WikiViewModel(repo = checkNotNull(appVm.repository) { "Wiki 只在已连接 Curator 后可达" })
+                WikiViewModel(repo = checkNotNull(appVm.repository) { "Wiki 只在已连接 Curator 后可达" }).also { vm ->
+                    val listener: () -> Unit = vm::retryIfFailed
+                    appVm.addReconnectListener(listener)
+                    vm.detach = { appVm.removeReconnectListener(listener) }
+                }
             }
         }
     }

@@ -109,7 +109,8 @@ fun WikiPageScreen(
     val ready = vm.pageState as? WikiPageState.Ready
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
-            title = ready?.page?.title ?: "",
+            // 标题只在正文开头出一次（同条目详情、同 Mac）
+            title = "",
             leading = onBack?.let { back -> {
                 IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)

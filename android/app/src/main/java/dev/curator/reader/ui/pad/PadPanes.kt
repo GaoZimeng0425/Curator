@@ -112,6 +112,7 @@ internal fun PadSidebarPane(
                 settingsSelected = settingsOpen,
                 activeSourceId = activeSourceId,
                 activeWiki = activeWiki,
+                onRetrySidebar = vm::loadSidebar,
             )
         }
         DrawerRow(

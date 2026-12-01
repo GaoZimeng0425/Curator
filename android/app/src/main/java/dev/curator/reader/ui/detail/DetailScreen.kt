@@ -206,7 +206,8 @@ private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?, onMove: () -> 
         // 标题：条目标题（单行截断），详情未就绪时手机上回退「条目」；pad 双栏的空右栏（onBack = null）
         // 顶栏留空——保持高度，但不写一个并不存在的「条目」（修订 15）
         ScreenHeader(
-            title = ready?.detail?.title ?: if (onBack != null) "条目" else "",
+            // 标题只在正文开头出一次（2026-12-01 用户：「pad 上详情里有两个标题」；同 Mac）——顶栏只放返回与动作
+            title = "",
         leading = if (onBack != null) {
             {
                 // 手机态由 NavHost 进栈，需要返回；pad 双栏（onBack=null）不显示

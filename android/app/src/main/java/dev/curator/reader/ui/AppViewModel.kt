@@ -1,5 +1,11 @@
 package dev.curator.reader.ui
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +112,9 @@ val BrowseFilter.title: String
         is BrowseFilter.Status -> statusTitleOf(raw)
     }
 
+/** 网络恢复后的重取间隔（累计约 2、5、10、20、40、60 秒）：等 Tailscale 重新连通 */
+private val RECONNECT_BACKOFF_MS = listOf(2_000L, 3_000L, 5_000L, 10_000L, 20_000L, 20_000L)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = (app as ReaderApplication).connectionStore
     private val themeStore = (app as ReaderApplication).themeStore
@@ -164,7 +173,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var themeMode by mutableStateOf(ThemeMode.System)
         private set
 
+    // ---- 断连后自动重试（2026-12-01 用户：「断网, 显示无法连接, 关闭打开网络, 再打开app,依然显示无法连接」）----
+    // 失败一次后此前只能手点「重试」：「再打开 App」只是把原进程切回前台、界面停在失败态；网络刚恢复时 Tailscale
+    // 还要几秒才通，这时点开也会失败。现在：网络恢复（系统默认网络变为可用）或 App 回到前台，都把失败的部分重取一次。
+
+    /** 来源页 / Wiki 等各自持有加载态的 ViewModel 在这里登记自己的「失败就重取」 */
+    private val reconnectListeners = mutableSetOf<() -> Unit>()
+
+    internal fun addReconnectListener(listener: () -> Unit) {
+        reconnectListeners += listener
+    }
+
+    internal fun removeReconnectListener(listener: () -> Unit) {
+        reconnectListeners -= listener
+    }
+
+    /** 把失败的部分重取一次；没失败的不动（不打断正在看的内容） */
+    fun retryFailed() {
+        if (repository == null) return
+        if (treeState is TreeState.Failed) loadTree()
+        if (sidebarState is SidebarState.Failed) loadSidebar()
+        if (listState is ListState.Failed) reloadList()
+        if (detailState is DetailState.Failed) retryDetail()
+        reconnectListeners.toList().forEach { it() }
+    }
+
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+
+    // 监听物理网络（Wi‑Fi / 移动数据，默认请求即 NOT_VPN）：Tailscale 常开时「默认网络」一直是那个 VPN，
+    // 断开 Wi‑Fi 再连上它也不变，只听默认网络收不到「恢复了」（2026-12-01 真机实测）
+    private var reconnectJob: Job? = null
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            // Wi‑Fi 回来后 Tailscale 要半分钟到一分钟才重新连通（2026-12-01 Pad 真机实测）：按退避间隔反复重取，
+            // 直到不再有失败的部分；retryFailed 只动失败的部分，已经好了的不会被重拉
+            reconnectJob?.cancel()
+            reconnectJob = viewModelScope.launch {
+                for (wait in RECONNECT_BACKOFF_MS) {
+                    delay(wait)
+                    if (!hasFailure()) break
+                    retryFailed()
+                }
+            }
+        }
+    }
+
+    /** 此刻有没有失败的部分（库这边；来源 / Wiki 的失败由它们自己的重取处理） */
+    private fun hasFailure(): Boolean =
+        treeState is TreeState.Failed || sidebarState is SidebarState.Failed ||
+            listState is ListState.Failed || detailState is DetailState.Failed
+
+    override fun onCleared() {
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
+        super.onCleared()
+    }
+
     init {
+        runCatching {
+            connectivity?.registerNetworkCallback(
+                NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                networkCallback,
+            )
+        }
         viewModelScope.launch {
             themeMode = themeStore.current()
         }

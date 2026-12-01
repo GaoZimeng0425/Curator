@@ -10,6 +10,8 @@
          保留：配对准入已把明文 http 锁死在 tailnet host；若改全局禁明文会误伤其它 http
          直访（原文页多为 https，但存量 http 站点仍在 FR6 契约内）。取舍见 code-summary。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 网络恢复时自动重取失败的内容（2026-12-01） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
 
     <application

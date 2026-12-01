@@ -227,6 +227,19 @@ class SourceViewModel(
         }
     }
 
+    /** 断连恢复后（2026-12-01）：清单目录或当前清单失败了就重取一次 */
+    fun retryIfFailed() {
+        if (catalog is SourceCatalogState.Failed || listState is SourceListState.Failed) reload()
+    }
+
+    /** 从 AppViewModel 注销自己（工厂里登记时设好） */
+    internal var detach: (() -> Unit)? = null
+
+    override fun onCleared() {
+        detach?.invoke()
+        super.onCleared()
+    }
+
     companion object {
         /**
          * 路由内创建：仓库与库侧共用 AppViewModel 那一个；收藏成功后回调库侧刷新侧栏计数。
@@ -238,7 +251,11 @@ class SourceViewModel(
                     repo = checkNotNull(appVm.repository) { "来源页只在已连接 Curator 后可达" },
                     sourceId = sourceId,
                     onCaptured = appVm::loadSidebar,
-                )
+                ).also { vm ->
+                    val listener: () -> Unit = vm::retryIfFailed
+                    appVm.addReconnectListener(listener)
+                    vm.detach = { appVm.removeReconnectListener(listener) }
+                }
             }
         }
     }
