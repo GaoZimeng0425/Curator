@@ -296,7 +296,13 @@ final class WikiLibrary {
 
     /// 采纳一条建议：真 move + 从待确认移除
     func adoptProposal(_ proposal: Proposal) throws -> WikiItem {
-        let moved = try move(id: proposal.id, toDirectory: proposal.destDir)
+        try adoptProposal(proposal, toDirectory: proposal.destDir)
+    }
+
+    /// 改目录（requirements §4.3「e 改目录」）：建议放得不对、又不想否决——直接放进你选的目录，
+    /// 并从待确认移除。与采纳同一条路径，只是目的地换成你选的
+    func adoptProposal(_ proposal: Proposal, toDirectory dir: String) throws -> WikiItem {
+        let moved = try move(id: proposal.id, toDirectory: dir)
         try? proposalStore.remove(id: proposal.id)
         pendingProposals.removeAll { $0.id == proposal.id }
         return moved

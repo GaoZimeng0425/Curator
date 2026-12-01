@@ -62,7 +62,7 @@ search(全文+标签,≤100) / tree(含 _inbox 计数) / list_inbox / get / crea
 
 ### 4.3 待确认(建议-确认制)的三种呈现入口(体验轴 §5 之一)
 - agent 建议归位后,app 侧以**待确认列表**呈现(从 _inbox/你标记的条目进入);
-- 逐条:标题 + 建议目录 + 一行理由 → ↩ 采纳 / x 否决 / e 改目录;
+- 逐条:标题 + 建议目录 + 一行理由 → ↩ 采纳 / x 否决 / e 改目录;〔2026-12-01 补上「改目录」:每行在否决与采纳之间多一个 📁 按钮,点开是目录菜单(逐级展开,有子目录的那一级先给「放在这里」),选哪个就放进哪个、这条建议随之移出;实现 `WikiLibrary.adoptProposal(_:toDirectory:)`、`Views/Wiki/PendingConfirmSheet.swift`,契约见 `WikiLibraryWritePathTests`。快捷键 ↩ / x / e 仍未做〕
 - 全部操作都可撤销(move 反向即可回 _inbox)。
 
 > 形态(独立 sheet / 按「待整理 n」入口进入)属体验轴细节,与 §5 一并裁决。

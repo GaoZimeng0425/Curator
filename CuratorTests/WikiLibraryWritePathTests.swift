@@ -52,4 +52,28 @@ final class WikiLibraryWritePathTests: XCTestCase {
         XCTAssertEqual(library.pendingProposals.map(\.id), [created.id], "不等下次读盘，侧栏「待确认」即刻出现")
         XCTAssertEqual(library.pendingProposals.first?.destDir, "开发")
     }
+
+    /// 改目录：放进你选的目录（不是建议的那个），建议随之移出待确认
+    func testAdoptProposalToAnotherDirectory() throws {
+        let created = try makeItem()
+        try library.proposeMove(id: created.id, destDir: "开发", reason: "是开发工具")
+        let proposal = try XCTUnwrap(library.pendingProposals.first)
+
+        let moved = try library.adoptProposal(proposal, toDirectory: "应用/效率")
+
+        XCTAssertTrue(moved.path.hasPrefix("应用/效率/"), "放进选的目录，不是建议的「开发」")
+        XCTAssertTrue(library.pendingProposals.isEmpty, "改目录后这条建议移出待确认")
+        XCTAssertEqual(library.inboxCount, 0)
+    }
+
+    /// 改目录失败（条目已不在）：抛错、建议留着，不静默吞掉
+    func testAdoptProposalToAnotherDirectoryKeepsProposalOnFailure() throws {
+        let created = try makeItem()
+        try library.proposeMove(id: created.id, destDir: "开发", reason: "是开发工具")
+        let proposal = try XCTUnwrap(library.pendingProposals.first)
+        try library.delete(id: created.id)
+
+        XCTAssertThrowsError(try library.adoptProposal(proposal, toDirectory: "应用"))
+        XCTAssertEqual(library.pendingProposals.map(\.id), [created.id], "没做成就不移出")
+    }
 }

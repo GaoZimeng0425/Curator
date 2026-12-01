@@ -4,7 +4,7 @@ import SwiftUI
 
 //
 // 「高置信 agent 自己 move，拿不准的 propose」——这里是拍板的地方。
-// 采纳 = 真 move；否决 = 不动文件，仅移除建议。全部采纳 = 一键清空。
+// 采纳 = 真 move；否决 = 不动文件，仅移除建议；改目录 = 放进你选的目录（建议放得不对、又不想否决）。全部采纳 = 一键清空。
 // 视觉与列表同构：满宽平铺行、hover 只改整行 tint，不再做卡片套卡片。
 // 2026-11-28：系统 sheet（不铺底色、不画色带），按钮是系统玻璃（requirements §5.7）。
 
@@ -170,6 +170,27 @@ private struct ProposalRow: View {
             .accessibilityLabel("否决 \(whatItem?.title ?? proposal.id)")
             .accessibilityIdentifier("wiki-proposal-reject-\(proposal.id)")
 
+            // 改目录（requirements §4.3）：目录菜单逐级展开，选哪个就放进哪个
+            Menu {
+                // 目录树本来就不含 _inbox——留在待整理等于否决，不用另给
+                DirectoryMenuItems(nodes: library.tree) { dir in
+                    redirect(to: dir)
+                }
+            } label: {
+                Image(systemName: "folder")
+                    .font(.system(size: Design.Metrics.proposalIconSize, weight: .semibold))
+                    .foregroundStyle(Design.Palette.inkSecondary)
+                    .frame(width: Design.Metrics.proposalActionSize, height: Design.Metrics.proposalActionSize)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(whatItem == nil)
+            .help("改目录（放进别的目录）")
+            .accessibilityLabel("改目录 \(whatItem?.title ?? proposal.id)")
+            .accessibilityIdentifier("wiki-proposal-redirect-\(proposal.id)")
+
             Button(action: adopt) {
                 Image(systemName: "checkmark")
                     .font(.system(size: Design.Metrics.proposalIconSize, weight: .bold))
@@ -211,5 +232,36 @@ private struct ProposalRow: View {
 
     private func reject() {
         library.rejectProposal(proposal)
+    }
+
+    /// 改目录：成功静默（行消失即反馈），失败上抛给浮层弹 alert
+    private func redirect(to dir: String) {
+        do {
+            _ = try library.adoptProposal(proposal, toDirectory: dir)
+        } catch {
+            onFailure("改目录失败：\(error.localizedDescription)")
+        }
+    }
+}
+
+// MARK: - 目录菜单（逐级展开；有子目录的那一级先给「放在这里」）
+
+private struct DirectoryMenuItems: View {
+    let nodes: [WikiTree.Node]
+    let onPick: (String) -> Void
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if node.children.isEmpty {
+                Button(node.name) { onPick(node.path) }
+            } else {
+                Menu(node.name) {
+                    Button("放在「\(node.name)」") { onPick(node.path) }
+                    Divider()
+                    // 递归要擦除类型，否则不透明返回类型会以自身定义自身
+                    AnyView(DirectoryMenuItems(nodes: node.children, onPick: onPick))
+                }
+            }
+        }
     }
 }
