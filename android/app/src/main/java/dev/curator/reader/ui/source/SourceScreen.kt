@@ -308,6 +308,7 @@ private fun SourceItemList(
             items(state.items, key = { it.id }) { entry ->
                 SourceItemRow(
                     entry = entry,
+                    captureTag = CaptureLedger.rowTagOf(vm.captureStateOf(entry)),
                     onClick = {
                         // 已在库（且知道库里那条的 id）→ 开库里那条；否则看来源条目自己的详情
                         val libraryId = entry.libraryItemID
@@ -351,10 +352,10 @@ internal fun formatSourceDuration(seconds: Int?): String? {
 
 /**
  * 来源条目行：条目卡片标准件的骨架（CardSurface + 48dp 封面位 + 标题 + 描述 + 描边签，刻度同 ItemRow）。
- * 封面 → 标题（2 行）→ 描述 summary（2 行）→ 签行 `[时长签][已在库签]` → 脚注（视频 = UP 主，网址 = 域名或所在子文件夹）。
+ * 封面 → 标题（2 行）→ 描述 summary（2 行）→ 签行 `[时长签][已在库签 / 收藏中 / 收藏失败签]` → 脚注（视频 = UP 主，网址 = 域名或所在子文件夹）。
  */
 @Composable
-private fun SourceItemRow(entry: SourceItemDto, onClick: () -> Unit) {
+private fun SourceItemRow(entry: SourceItemDto, captureTag: String?, onClick: () -> Unit) {
     val colors = LocalReaderColors.current
     CardSurface(onClick = onClick) {
         SourceCover(model = entry.cover, placeholder = if (entry.isVideo) "视" else "网")
@@ -379,14 +380,19 @@ private fun SourceItemRow(entry: SourceItemDto, onClick: () -> Unit) {
                 )
             }
             val duration = formatSourceDuration(entry.duration)
-            if (duration != null || entry.inLibrary) {
+            if (duration != null || entry.inLibrary || captureTag != null) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (duration != null) {
                         Tag(duration)
                         Spacer(Modifier.width(6.dp))
                     }
-                    if (entry.inLibrary) Tag("已在库")
+                    if (entry.inLibrary) {
+                        Tag("已在库")
+                    } else if (captureTag != null) {
+                        // 收藏中 / 收藏失败：离开了详情页也看得到这一条没收上
+                        Tag(captureTag)
+                    }
                 }
             }
             sourceFootnoteOf(entry)?.let { footnote ->

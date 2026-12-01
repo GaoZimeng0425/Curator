@@ -1,5 +1,6 @@
 package dev.curator.reader.data
 
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -26,6 +27,13 @@ sealed class LibraryError(message: String) : Exception(message) {
 
     /** 其它服务端错误 */
     class Server(val code: Int) : LibraryError("服务异常（HTTP $code）——请重试")
+
+    /**
+     * Mac 回的数据格式不认识（2026-12-01）：多半是 Mac 更新了、手机 App 还是旧版。
+     * 此前解析失败的异常没人接，整个 App 闪退且反复闪退；现在报错、留在错误屏
+     */
+    class Incompatible(cause: Throwable? = null) :
+        LibraryError("数据格式不认识——Mac 端的 Curator 比手机 App 新，请更新手机 App")
 }
 
 /**
@@ -105,6 +113,9 @@ class LibraryRepository(private val api: ReadApi) {
             Result.failure(mapHttp(e))
         } catch (e: IOException) {
             Result.failure(LibraryError.Unreachable(e))
+        } catch (e: SerializationException) {
+            // 缺字段、类型不对、枚举值不认识：报错，不让异常一路抛到界面把 App 带崩
+            Result.failure(LibraryError.Incompatible(e))
         }
 
         private fun mapHttp(e: HttpException): LibraryError = when (e.code()) {

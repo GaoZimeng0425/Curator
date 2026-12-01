@@ -47,8 +47,11 @@ class SourceViewModel(
     /** 来源详情页正在看的那一条 */
     var selected by mutableStateOf<SourceItemDto?>(null)
         private set
-    /** 最近一次收藏：条目 id → 状态（详情页只认自己那一条的） */
-    var lastCapture by mutableStateOf<Pair<String, SourceCaptureState>?>(null)
+    /**
+     * 每条各记各的收藏状态：条目 id → 状态（2026-12-01：此前只记最近一条，A 还没收完就去收 B，
+     * A 之后失败了也没有任何提示、列表里也不标——你会以为收上了）
+     */
+    var captures by mutableStateOf<Map<String, SourceCaptureState>>(emptyMap())
         private set
 
     /** 接口给的当前来源（标题 / 是否同步过 / 清单）；清单目录未就绪为 null */
@@ -175,15 +178,14 @@ class SourceViewModel(
 
     // ---- 详情与单条收藏 ----
 
-    /** 点开一条看详情；上一次的收藏结果不带到这一次（进行中的那次除外） */
+    /** 点开一条看详情；做成了的结果不带到这一次（列表行已标已在库），失败的留着——看得到、能重试 */
     fun open(item: SourceItemDto) {
         selected = item
-        if (lastCapture?.first == item.id && lastCapture?.second !is SourceCaptureState.InProgress) lastCapture = null
+        captures = CaptureLedger.reopened(captures, item.id)
     }
 
-    /** 这一条的收藏状态：不是最近收藏的那一条就是 Idle */
-    fun captureStateOf(item: SourceItemDto): SourceCaptureState =
-        lastCapture?.takeIf { it.first == item.id }?.second ?: SourceCaptureState.Idle
+    /** 这一条的收藏状态；没收过就是 Idle */
+    fun captureStateOf(item: SourceItemDto): SourceCaptureState = CaptureLedger.stateOf(captures, item.id)
 
     /**
      * 收藏这一条——**用户在详情页亲手点「收藏」才调**（绝不批量、绝不自动）。
@@ -194,17 +196,17 @@ class SourceViewModel(
     fun capture(item: SourceItemDto) {
         if (item.inLibrary || captureStateOf(item) is SourceCaptureState.InProgress) return
         val id = item.id
-        lastCapture = id to SourceCaptureState.InProgress
+        captures = CaptureLedger.record(captures, id, SourceCaptureState.InProgress)
         viewModelScope.launch {
+            // 结果记在这一条自己名下：用户已经去看别的条目了也不丢，列表行与再点开时都看得到
             repo.submitCapture(ShareContentMapper.mapSourceItem(item)).fold(
                 onSuccess = { outcome ->
                     markInLibrary(id, outcome.item.id)
-                    // 详情页还停在这一条（或后来又点开它）才就地反馈；已切到别的条目则只改列表里那一行
-                    if (lastCapture?.first == id) lastCapture = id to SourceCaptureState.Done(existing = outcome.isExisting)
+                    captures = CaptureLedger.record(captures, id, SourceCaptureState.Done(existing = outcome.isExisting))
                     onCaptured()
                 },
                 onFailure = { error ->
-                    if (lastCapture?.first == id) lastCapture = id to SourceCaptureState.Failed(error.toLibraryError())
+                    captures = CaptureLedger.record(captures, id, SourceCaptureState.Failed(error.toLibraryError()))
                 },
             )
         }
@@ -269,6 +271,26 @@ sealed interface SourceCaptureState {
     /** 收好了：existing = 判重命中（本来就在库里，没有重复收录） */
     data class Done(val existing: Boolean) : SourceCaptureState
     data class Failed(val error: LibraryError) : SourceCaptureState
+}
+
+/** 每条各记各的收藏状态（纯函数，不改入参、返回新表） */
+internal object CaptureLedger {
+    fun stateOf(captures: Map<String, SourceCaptureState>, id: String): SourceCaptureState =
+        captures[id] ?: SourceCaptureState.Idle
+
+    fun record(captures: Map<String, SourceCaptureState>, id: String, state: SourceCaptureState) =
+        captures + (id to state)
+
+    /** 重新点开：做成了的不再带着（已在库签说明了），进行中与失败的留着 */
+    fun reopened(captures: Map<String, SourceCaptureState>, id: String) =
+        if (captures[id] is SourceCaptureState.Done) captures - id else captures
+
+    /** 列表行上的签：收藏中 / 收藏失败；其余不出签（做成了的由「已在库」签说明） */
+    fun rowTagOf(state: SourceCaptureState): String? = when (state) {
+        SourceCaptureState.InProgress -> "收藏中…"
+        is SourceCaptureState.Failed -> "收藏失败"
+        else -> null
+    }
 }
 
 /** 仓库层的 Result 失败一律已是 LibraryError；这里兜底折叠（与 AppViewModel 同式） */

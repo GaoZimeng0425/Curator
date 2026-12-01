@@ -194,4 +194,23 @@ class RepositoryTest {
             result.exceptionOrNull() is LibraryError.Unreachable,
         )
     }
+
+    /** Mac 回的数据格式不认识（缺必填字段 / 类型不对）：报 Incompatible，不抛异常把 App 带崩 */
+    @Test
+    fun `unreadable payload is an Incompatible error not a crash`() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"nodes":[{"name":"开发","count":"不是数字"}]}""")
+                .setHeader("Content-Type", "application/json")
+        )
+        server.enqueue(
+            MockResponse().setBody("""{"sources":[{"id":"bilibili"}]}""")
+                .setHeader("Content-Type", "application/json")
+        )
+
+        val tree = repository.tree()
+        val sources = repository.sources()
+
+        assertTrue(tree.exceptionOrNull() is LibraryError.Incompatible)
+        assertTrue("缺必填字段同样算格式不认识", sources.exceptionOrNull() is LibraryError.Incompatible)
+    }
 }
