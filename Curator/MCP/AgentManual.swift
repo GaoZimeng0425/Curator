@@ -80,7 +80,9 @@ nonisolated enum AgentManual {
        - 有相关的页 → `wiki_read` 读它，再 `search` 看有没有它之后新收进来的相关条目；有就补进去，`wiki_write` 写回完整新版本。
        - 没有 → `search` / `get` 读相关条目，写一页：讲清这件事、按做法分类、横向对比、怎么选，
          标出用户在用的（status 为 using）。答完用 `wiki_write` 存下来。
-    2. **引用条目一律写 `[[8 位 id]]`**（App 里会变成可点的条目）；只引用库里真有的条目。
+    2. **引用条目写 `[[8 位 id|短名]]`**，如 `[[e273e10f|mem0]]`（App 里显示成可点的「mem0」）；
+       不写短名就显示条目标题（GitHub 条目缩成 owner/repo）。只引用库里真有的条目。
+       表格的一格里只放短的东西；一组项目多时用列表，别把一串条目塞进一格。
     3. **分类只认目录**：Wiki 页不抄目录结构，只写目录表达不了的东西（综述、对比、跨目录的关联）。
     4. **归位新条目时顺手**：`wiki_list` 里有和它相关的页，就把它补进那一页。
     5. Wiki 页由你直接写，不用 propose；每次写自动记日志。页不移动、不修改任何条目。
@@ -93,6 +95,6 @@ nonisolated enum AgentManual {
 // MARK: - 精简版规矩（写进 tools/list 的每个关键工具 description，协议级冗余）
 
 nonisolated enum AgentHints {
-    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id]]。分类只认目录，Wiki 页不抄目录。"
+    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id|短名]]。分类只认目录，Wiki 页不抄目录。"
     static let organizeRule = "\n整理约定：先 `list_inbox` 看未分类，再 `get` 读内容；拿不准的条目用 `propose_move(id, dest_dir, reason)`，不要直接 `move`；高置信才直接 `move`。详见 `about` 工具。"
 }

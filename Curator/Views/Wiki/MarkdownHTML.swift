@@ -248,7 +248,13 @@ nonisolated enum MarkdownHTML {
         li:has(> input[type="checkbox"]) { list-style: none; }
         li > input[type="checkbox"] { margin: 0 .4em 0 -1.4em; vertical-align: middle; accent-color: var(--accent); }
         table { border-collapse: collapse; border-spacing: 0; max-width: 100%; }
-        th, td { padding: 6px 12px 6px 0; text-align: left; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
+        /* 单元格不许「任意处断行」：overflow-wrap:anywhere 会把每列的最小宽度压到一个字，
+           长内容的列吃掉全部宽度、短列只剩一个字宽（2026-12-01 用户：「做法」列只能显示 1 个字）。
+           正常断行 + 每列至少 5em，长的那列自己换行 */
+        th, td {
+          padding: 6px 12px 6px 0; text-align: left; vertical-align: top;
+          border-bottom: 1px solid var(--hairline); overflow-wrap: break-word; min-width: 5em;
+        }
         th { color: var(--ink); font-weight: 600; border-bottom-color: var(--hairline-strong); }
         kbd {
           display: inline-block; padding: 2px 5px; font-size: 11px; line-height: 1; color: var(--ink);

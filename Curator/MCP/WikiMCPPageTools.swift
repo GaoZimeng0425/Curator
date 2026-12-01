@@ -121,12 +121,12 @@ extension WikiMCPToolDefinitions {
     static let wikiWriteDefinition: [String: Any] = [
         "name": "wiki_write",
         "title": "写 Wiki 页（新建或更新）",
-        "description": "把一个主题的答案写成一页存进资料库（_wiki/<slug>.md），下次直接读。同名即覆盖（更新时先 wiki_read，再写完整的新版本）。正文是 markdown：综述、对比、怎么选，引用条目一律写 [[8 位 id]]（app 里会变成可点的条目）。不移动、不修改任何条目；每次写自动记日志。" + AgentHints.wikiRule,
+        "description": "把一个主题的答案写成一页存进资料库（_wiki/<slug>.md），下次直接读。同名即覆盖（更新时先 wiki_read，再写完整的新版本）。正文是 markdown：综述、对比、怎么选，引用条目写 [[8 位 id|短名]]（如 [[e273e10f|mem0]]，app 里显示成可点的「mem0」）；表格一格只放短内容，一组项目多时用列表。不移动、不修改任何条目；每次写自动记日志。" + AgentHints.wikiRule,
         "inputSchema": objectSchema(
             properties: [
                 "title": ["type": "string", "description": "页标题，如「Agent 记忆库」"],
                 "summary": ["type": "string", "description": "一句话说这页讲什么（列表里显示）"],
-                "body": ["type": "string", "description": "markdown 正文；条目写 [[a1b2c3d4]]"],
+                "body": ["type": "string", "description": "markdown 正文；条目写 [[a1b2c3d4|短名]]"],
                 "slug": ["type": "string", "description": "页名（可选）：缺省按标题生成；更新已有页时传它的页名"],
             ],
             required: ["title", "summary", "body"]

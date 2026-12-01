@@ -104,7 +104,7 @@ nonisolated enum WikiPageCodec {
         )
     }
 
-    /// 正文里 `[[8 位小写 hex]]` 的条目引用，按出现顺序去重
+    /// 正文里 `[[8 位小写 hex]]`（可带 `|显示名`）的条目引用，按出现顺序去重
     static func itemRefs(in body: String) -> [String] {
         var seen = Set<String>()
         var refs: [String] = []
@@ -152,8 +152,9 @@ nonisolated enum WikiPageCodec {
 
     // MARK: 内部
 
-    private static var itemRefPattern: Regex<(Substring, Substring)> {
-        /\[\[([0-9a-f]{8})\]\]/
+    /// `[[a1b2c3d4]]` 或带显示名的 `[[a1b2c3d4|mem0]]`
+    private static var itemRefPattern: Regex<(Substring, Substring, Substring?)> {
+        /\[\[([0-9a-f]{8})(?:\|([^\]\n]+))?\]\]/
     }
 
     /// 值写成 JSON 字符串（YAML 认双引号字符串）：标题里有冒号、引号也不会把头部写坏
@@ -175,15 +176,23 @@ nonisolated enum WikiPageCodec {
 // MARK: - 渲染（纯函数）：条目引用 → 可点的链接
 
 nonisolated enum WikiPageRender {
-    /// `[[id]]` 换成 `[标题](curator-item://id)`；库里没有的换成删除线编号加「已不在库」
+    /// `[[id|显示名]]` 换成 `[显示名](curator-item://id)`；没写显示名用条目标题（GitHub 的长标题缩成 owner/repo）；
+    /// 库里没有的换成删除线（有显示名时带上）加「已不在库」
     static func markdown(_ body: String, title: (String) -> String?) -> String {
-        body.replacing(/\[\[([0-9a-f]{8})\]\]/) { match in
+        body.replacing(/\[\[([0-9a-f]{8})(?:\|([^\]\n]+))?\]\]/) { match in
             let id = String(match.output.1)
+            let alias = match.output.2.map { String($0).trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
             guard let title = title(id) else {
-                return "~~\(id)~~（已不在库）"
+                return "~~\(alias ?? id)~~（已不在库）"
             }
-            return "[\(escapedLinkText(title))](\(MarkdownHTML.itemLinkScheme)://\(id))"
+            return "[\(escapedLinkText(alias ?? shortTitle(title)))](\(MarkdownHTML.itemLinkScheme)://\(id))"
         }
+    }
+
+    /// GitHub 条目的标题是「GitHub - owner/repo: 一长串简介」，放进正文太长：只留 owner/repo
+    static func shortTitle(_ title: String) -> String {
+        guard let match = title.firstMatch(of: /^GitHub - ([^\s:]+\/[^\s:]+)/) else { return title }
+        return String(match.output.1)
     }
 
     /// 链接文字里的方括号要转义，不然「[EMNLP 2025] MemoryOS」会把链接写断

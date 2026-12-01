@@ -26,8 +26,19 @@ final class WikiPageCodecTests: XCTestCase {
     }
 
     func testItemRefsAreDedupedInOrderAndIgnoreMalformedIds() {
-        let body = "[[a1b2c3d4]] 与 [[00000001]]，再提 [[a1b2c3d4]]；[[ABCDEF12]] 与 [[123]] 不算"
+        let body = "[[a1b2c3d4]] 与 [[00000001|带显示名]]，再提 [[a1b2c3d4|mem0]]；[[ABCDEF12]] 与 [[123]] 不算"
         XCTAssertEqual(WikiPageCodec.itemRefs(in: body), ["a1b2c3d4", "00000001"])
+    }
+
+    /// 显示名（[[id|mem0]]）优先；没写就用标题，GitHub 的长标题缩成 owner/repo（2026-12-01：表格一格塞满长标题）
+    func testRenderUsesAliasThenShortTitle() {
+        let titles = ["e273e10f": "GitHub - mem0ai/mem0: The Memory Layer for AI Agents - Drop-in memory"]
+
+        XCTAssertEqual(
+            WikiPageRender.markdown("[[e273e10f|mem0]]、[[e273e10f]]、[[deadbeef|旧项目]]") { titles[$0] },
+            "[mem0](curator-item://e273e10f)、[mem0ai/mem0](curator-item://e273e10f)、~~旧项目~~（已不在库）"
+        )
+        XCTAssertEqual(WikiPageRender.shortTitle("Koed"), "Koed", "不是 GitHub 标题原样")
     }
 
     func testSlugDerivationAndValidation() {
