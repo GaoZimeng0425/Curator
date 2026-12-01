@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 来源目录的顶部 tab 条（清单切换 + 刷新 + 「选择」）与底部的玻璃胶囊按钮组（多选 / 结果提示）
+// MARK: - 来源目录的顶部 tab 条（清单切换 + 同步 + 「选择」）与底部的玻璃胶囊（多选 / 同步状态 / 结果提示）
 
 //
 // 2026-11-28 用户：「顶部有切换 tab …… 右上角有选择收藏, 开启形态, 可以多选, 多选状态底部出现一个胶囊,
@@ -8,6 +8,9 @@ import SwiftUI
 // tab = 标准 tab（胶囊分段 CapsuleSegmentPicker，与详情页同一个组件；2026-11-29 用户：「我们的 tab 有标准 tab」——
 // 此前这里拿系统分段控件另拼了一套，已换）；段多到一行放不下时整条横向滚动。
 // 按钮 = 胶囊形、与 tab 同一种玻璃（Design.GlassButton）。
+// 「同步」（2026-11-29 用户：「我点同步, 是把列表同步成最新的, 不是进收藏, 同步和现在的刷新是同一个功能. 应该删除一个.
+// 同步以后, 把最新列表落库, 不是进收藏, 这样我在手机上也能看」）：就是原来的「刷新」+ 把拉到的列表保存到本地；
+// 不收任何东西——收藏永远由用户自己点。原来的「刷新」按钮已删。
 // 多选时的操作区 = 一条浮起的玻璃胶囊，里面「全选 / 收藏 / 取消」是纯文字按钮、发丝线隔开，字一律墨色。
 // 2026-11-29 用户对它的三轮口径：①「这个太小了, size 放大, 不是按钮组, 而是一个单独的浮动 dock, 而且不应该有蓝色」
 // ——我把「浮动 dock」做成了「玻璃底座 + 各自独立的玻璃按钮」，他又说 ②「这个 dock 不好看, 改为按钮组吧, 比之前大就行」。
@@ -39,20 +42,16 @@ struct SourceShelfBar: View {
                     tabs
                 }
             }
-            Button {
-                Task { await browser.refresh(section: section) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+            Design.GlassButton(browser.syncingSection == section ? "同步中…" : "同步") {
+                Task { await browser.sync(section: section) }
             }
-            .glassButtonStyle()
-            .help("刷新")
-            .disabled(browser.isCollecting)
-            .accessibilityLabel("刷新")
-            .accessibilityIdentifier("source-refresh")
+            .disabled(browser.isBusy)
+            .help("把这个目录的列表更新到最新并保存到本地")
+            .accessibilityIdentifier("source-sync")
             Design.GlassButton(browser.isSelecting ? "完成" : "选择", prominent: browser.isSelecting) {
                 browser.isSelecting.toggle()
             }
-            .disabled(browser.items(in: activeShelf).isEmpty)
+            .disabled(browser.isBusy || browser.items(in: activeShelf).isEmpty)
             .help(browser.isSelecting ? "退出多选" : "多选，一次收多条")
             .accessibilityIdentifier(browser.isSelecting ? "source-select-done" : "source-select")
         }
@@ -81,9 +80,10 @@ struct SourceShelfBar: View {
         )
     }
 
+    /// 没有清单可列时 tab 条位置上的一行字（整栏说明在内容区）
     private var statusText: some View {
         let text = switch browser.bilibiliState {
-        case .idle, .loading: "正在查 B 站登录态…"
+        case .neverSynced: "还没有同步过"
         case .loggedOut: "还没有登录 B 站"
         case .failed: "B 站读不出来"
         case .loggedIn: ""
@@ -95,11 +95,13 @@ struct SourceShelfBar: View {
     }
 }
 
-// MARK: - 底部的玻璃胶囊按钮组（多选时的全选 / 收藏 / 取消；收完出一行结果提示）
+// MARK: - 底部的玻璃胶囊（多选时的全选 / 收藏 / 取消；同步中；上次同步没做成的原因；收完出一行结果提示）
 
 struct SourceBottomBar: View {
     @Environment(SourceBrowser.self) private var browser
 
+    /// 这个底部胶囊属于哪个目录：同步状态与同步的原因只在对应的那个目录里出
+    let section: SourceSection
     /// 当前清单的条目（全选的范围）
     let items: [SourceItem]
     /// 收藏完成后的结果提示；nil = 不显示
@@ -113,19 +115,34 @@ struct SourceBottomBar: View {
         Group {
             if browser.isSelecting {
                 selectionBar
-            } else if let notice {
-                Text(notice)
+            } else if browser.syncingSection == section {
+                Text("正在同步…")
                     .font(Design.Font.sourceBarButton)
                     .foregroundStyle(Design.Palette.ink)
                     .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
                     .padding(.vertical, Design.Metrics.sourceBarPaddingV)
                     .modifier(SourceGlassCapsule())
+                    .accessibilityIdentifier("source-syncing")
+            } else if let failure = syncFailureText {
+                noticeBar(failure)
+                    .accessibilityIdentifier("source-sync-failure")
+            } else if let notice {
+                noticeBar(notice)
             }
         }
         .padding(.bottom, Design.Metrics.sourceBarBottomPadding)
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(Design.Motion.toast, value: notice)
+        .animation(Design.Motion.toast, value: browser.syncingSection)
+        .animation(Design.Motion.toast, value: browser.syncFailure)
         .accessibilityIdentifier("source-bottom-bar")
+    }
+
+    /// 有保存的列表、但上一次同步没做成：底部说明原因（网格照常显示旧列表）。
+    /// 没保存过时原因由整栏说明给，这里不重复
+    private var syncFailureText: String? {
+        guard let failure = browser.syncFailure, browser.hasSnapshot(section) else { return nil }
+        return "上次同步没做成：\(failure)"
     }
 
     /// 多选按钮组：[全选] │ [收藏 n] │ [取消]；收藏进行中换成 [进度] │ [停止]
@@ -197,6 +214,15 @@ struct SourceBottomBar: View {
         .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
         .padding(.vertical, Design.Metrics.sourceBarPaddingV)
         .contentShape(Rectangle())
+    }
+
+    private func noticeBar(_ text: String) -> some View {
+        Text(text)
+            .font(Design.Font.sourceBarButton)
+            .foregroundStyle(Design.Palette.ink)
+            .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
+            .padding(.vertical, Design.Metrics.sourceBarPaddingV)
+            .modifier(SourceGlassCapsule())
     }
 
     private var divider: some View {

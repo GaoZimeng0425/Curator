@@ -9,7 +9,10 @@ import SwiftUI
 // 这里是两栏里的网格区（「grid 样式」，与库里的网格布局同一个骨架，见 WikiSceneView）：tab 条固定在工具栏下，
 // 网格占满侧栏以外的全部宽度并在其下滚动；详情是浮在网格右侧、可收起的浮层（2026-11-29 用户：
 // 「新的两个目录, 应该是 gird 样式, 不是单独的两列加固定详情的三栏布局」——此前做成了中栏网格 + 固定详情栏，已改）。
-// 状态口径：B 站没登录 / 读不出来 = 整栏说明；某一页读不出来 = 这一页说明 + 重试；其余各页互不影响。
+// 2026-11-29 用户（原话见 SourceBrowser 文件头）：网格里显示的是上次「同步」保存下来的列表——进目录不联网；
+// 点「同步」才重拉并覆盖。同步只保存列表，不收任何东西。
+// 状态口径：没保存过列表（没同步过 / B 站没登录 / 第一次同步就失败）= 整栏说明；
+// 有保存的列表而后来同步失败 = 网格照常显示旧列表，原因在底部胶囊里。
 
 struct SourceBrowserView: View {
     @Environment(SourceBrowser.self) private var browser
@@ -17,7 +20,7 @@ struct SourceBrowserView: View {
     @Environment(\.linkOpener) private var linkOpener
 
     let section: SourceSection
-    /// 收藏完成后的结果提示（胶囊位置上出一条，几秒后消失）
+    /// 收藏完成 / 同步完成后的一条结果提示（胶囊位置上出，几秒后消失）
     @State private var notice: String?
     @State private var noticeTask: Task<Void, Never>?
     /// 有条目没收进来：走系统弹窗（与其它收录失败同一口径）
@@ -37,7 +40,7 @@ struct SourceBrowserView: View {
         })
         .background(Design.Palette.surfaceList)
         .overlay(alignment: .bottom) {
-            SourceBottomBar(items: browser.items(in: activeShelf), notice: notice)
+            SourceBottomBar(section: section, items: browser.items(in: activeShelf), notice: notice)
         }
         .animation(Design.Motion.detailPanel, value: browser.isSelecting)
         // 工具栏左缘：范围名（「B 站」/「Dia」）＋ 第二行是当前清单与条数（配方见 TagScopeMenu.swift）
@@ -54,13 +57,7 @@ struct SourceBrowserView: View {
             }
         }
         .task(id: section) {
-            await enter()
-        }
-        .task(id: activeShelf?.id) {
-            // 切到哪一页就拉哪一页（Dia 的书签即时可读，这里实际只对 B 站的清单出网）
-            if let shelf = activeShelf {
-                browser.loadItemsIfNeeded(shelf)
-            }
+            enter()
         }
         // 库里的条目变了（别处收录 / agent 删改）：卡片上的「已在库」跟着重算
         .onChange(of: library.totalCount) {
@@ -68,6 +65,9 @@ struct SourceBrowserView: View {
         }
         .onChange(of: browser.reportToken) {
             report()
+        }
+        .onChange(of: browser.syncToken) {
+            synced()
         }
         .sheet(isPresented: Binding(
             get: { browser.showsBilibiliLogin },
@@ -93,23 +93,17 @@ struct SourceBrowserView: View {
         .accessibilityIdentifier("source-browser")
     }
 
-    /// 工具栏左缘标题的第二行：「Develop · 248 条」；还没拉到的清单不带条数
+    /// 工具栏左缘标题的第二行：「Develop · 248 条」
     private var subtitle: String? {
         guard let shelf = activeShelf else { return nil }
-        if let count = browser.load(of: shelf).items?.count ?? shelf.count {
-            return "\(shelf.title) · \(count.formatted()) 条"
-        }
-        return shelf.title
+        return "\(shelf.title) · \(browser.items(in: shelf).count.formatted()) 条"
     }
 
-    /// 进目录：详情与多选都不带过来，然后读这个目录
-    private func enter() async {
+    /// 进目录：详情与多选都不带过来，然后读保存下来的列表（不联网）
+    private func enter() {
         browser.select(nil)
         browser.isSelecting = false
-        await browser.load(section: section)
-        if let shelf = browser.activeShelf(in: section) {
-            browser.loadItemsIfNeeded(shelf)
-        }
+        browser.load(section: section)
     }
 
     /// 一批收藏收尾：有失败走系统弹窗，否则在底部出一条结果提示
@@ -119,7 +113,21 @@ struct SourceBrowserView: View {
             failureText = Self.failureMessage(report)
             return
         }
-        notice = Self.summary(report)
+        showNotice(Self.summary(report))
+    }
+
+    /// 一次同步收尾：做成了在底部出一条提示；没做成时原因已经在这个目录的状态里（整栏说明或底部胶囊）
+    private func synced() {
+        guard browser.syncFailure == nil, let outcome = browser.lastSyncOutcome else { return }
+        if outcome == .syncedOpenTabsUnavailable {
+            showNotice("已同步。Dia 没在运行，「打开的网址」这次是空的")
+        } else {
+            showNotice("已同步，列表已保存到本地")
+        }
+    }
+
+    private func showNotice(_ text: String) {
+        notice = text
         noticeTask?.cancel()
         noticeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(Design.Metrics.sourceNoticeSeconds))
@@ -133,41 +141,23 @@ struct SourceBrowserView: View {
 
     @ViewBuilder
     private var content: some View {
-        let shelves = browser.shelves(in: section)
-        if shelves.isEmpty {
+        if browser.shelves(in: section).isEmpty {
             sectionState
-        } else if let shelf = browser.activeShelf(in: section) {
+        } else if let shelf = activeShelf {
             shelfContent(shelf)
         }
     }
 
     private func shelfContent(_ shelf: SourceShelf) -> some View {
         VStack(spacing: 0) {
-            if let note = shelfNote(shelf) {
+            if let note = shelfNote {
                 noteRow(note)
             }
             let items = browser.items(in: shelf)
-            switch browser.load(of: shelf) {
-            case .idle, .loading:
-                ProgressView()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityLabel("正在读取")
-            case let .failed(message):
-                stateView(
-                    title: "这一页读不出来",
-                    symbol: "exclamationmark.triangle",
-                    message: message,
-                    action: "重试"
-                ) {
-                    browser.retry(shelf)
-                }
-            case .loaded:
-                if items.isEmpty {
-                    emptyState(shelf)
-                } else {
-                    grid(items)
-                }
+            if items.isEmpty {
+                emptyState(shelf)
+            } else {
+                grid(items)
             }
         }
     }
@@ -199,10 +189,10 @@ struct SourceBrowserView: View {
                 }
             }
             // 左右等宽边距；右侧同时满足「滚动条永远留位」（gridPadding ≥ scrollerGutter）。
-            // 多选时底部给胶囊让出位置，最后一行卡片不被它压住
+            // 多选、同步中、底部有胶囊时，给胶囊让出位置，最后一行卡片不被它压住
             .padding(.horizontal, Design.Metrics.gridPadding)
             .padding(.top, Design.Spacing.sm)
-            .padding(.bottom, browser.isSelecting ? Design.Metrics.sourceBarClearance : Design.Metrics.gridPadding)
+            .padding(.bottom, bottomClearance ? Design.Metrics.sourceBarClearance : Design.Metrics.gridPadding)
         }
         // 点卡片以外的空白（卡缝、底部留白）收起详情浮层；卡片自己的点按手势优先，点卡片不会触发这里
         .contentShape(Rectangle())
@@ -222,12 +212,18 @@ struct SourceBrowserView: View {
         )]
     }
 
+    /// 这个目录的底部此刻有没有浮着的胶囊（多选按钮组 / 同步中 / 同步没做成的原因 / 结果提示）
+    private var bottomClearance: Bool {
+        browser.isSelecting || browser.syncingSection == section
+            || (browser.syncFailure != nil && browser.hasSnapshot(section)) || notice != nil
+    }
+
     /// 页内说明只在有书签文件读不出时出现（如实报出，不静默）。
     /// 「打开的网址」原先有一行「Dia 里共开着 N 个标签页，其中 M 个就是收藏里的页」——
     /// 2026-11-29 用户：「打开的网址下面有一行备注, 删除掉」
-    private func shelfNote(_ shelf: SourceShelf) -> String? {
-        guard shelf.section == .dia, !browser.unreadableBookmarks.isEmpty else { return nil }
-        return Self.unreadableMessage(browser.unreadableBookmarks)
+    private var shelfNote: String? {
+        let unreadable = browser.unreadableBookmarkFiles(in: section)
+        return unreadable.isEmpty ? nil : Self.unreadableMessage(unreadable)
     }
 
     private func noteRow(_ text: String) -> some View {
@@ -243,36 +239,30 @@ struct SourceBrowserView: View {
             .accessibilityIdentifier("source-shelf-note")
     }
 
-    // MARK: 整栏说明（B 站没登录 / 读不出来 / 没有清单）
+    // MARK: 整栏说明（没保存过列表：没同步过 / B 站没登录 / 第一次同步就失败 / 来源里没有清单）
 
     @ViewBuilder
     private var sectionState: some View {
         switch section {
         case .dia:
-            stateView(
-                title: "Dia 里没有书签",
-                symbol: "book",
-                message: Self.unreadableMessage(browser.unreadableBookmarks),
-                action: "重试"
-            ) {
-                Task { await browser.refresh(section: .dia) }
+            if browser.hasSnapshot(.dia) {
+                stateView(
+                    title: "Dia 里没有可看的清单",
+                    symbol: "book",
+                    message: "书签是空的，也没有开着、又不在书签里的网址。",
+                    action: "同步",
+                    handler: sync
+                )
+            } else {
+                neverSyncedView
             }
         case .bilibili:
             switch browser.bilibiliState {
-            case .idle, .loading:
-                VStack(spacing: Design.Spacing.lg) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text("正在查 B 站登录态…")
-                        .font(Design.Font.caption)
-                        .foregroundStyle(Design.Palette.inkSecondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .loggedOut:
                 stateView(
                     title: "还没有登录 B 站",
                     symbol: "person.crop.circle",
-                    message: "登录后才能读你的稍后再看和收藏夹。",
+                    message: "登录后才能同步你的稍后再看和收藏夹。",
                     action: "登录 B 站…"
                 ) {
                     browser.showsBilibiliLogin = true
@@ -282,20 +272,37 @@ struct SourceBrowserView: View {
                     title: "B 站读不出来",
                     symbol: "exclamationmark.triangle",
                     message: message,
-                    action: "重试"
-                ) {
-                    Task { await browser.refresh(section: .bilibili) }
-                }
+                    action: "重试",
+                    handler: sync
+                )
+            case .neverSynced:
+                neverSyncedView
             case .loggedIn:
+                // 同步过、收藏夹和稍后再看都是空的
                 stateView(
                     title: "B 站里没有可看的清单",
                     symbol: "tv",
                     message: "收藏夹和稍后再看都是空的。",
-                    action: nil,
-                    handler: {}
+                    action: "同步",
+                    handler: sync
                 )
             }
         }
+    }
+
+    /// 还没同步过：说明同步做什么（只保存列表，手机上也能看），给一个「同步」
+    private var neverSyncedView: some View {
+        stateView(
+            title: "还没有同步过",
+            symbol: "arrow.triangle.2.circlepath",
+            message: "点「同步」把\(section.title)的列表拉下来并保存到本地，手机上也能看。",
+            action: "同步",
+            handler: sync
+        )
+    }
+
+    private func sync() {
+        Task { await browser.sync(section: section) }
     }
 
     private func emptyState(_ shelf: SourceShelf) -> some View {
@@ -324,6 +331,7 @@ struct SourceBrowserView: View {
         } actions: {
             if let action {
                 Design.GlassButton(action, prominent: true, action: handler)
+                    .disabled(browser.syncingSection != nil)
                     .padding(.top, Design.Spacing.sm)
             }
         }

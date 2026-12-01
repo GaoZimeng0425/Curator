@@ -19,7 +19,7 @@ enum SourceMessage {
 
     static func describeDia(_ error: DiaTabReaderError) -> String {
         switch error {
-        case .notRunning: "Dia 没在运行——打开 Dia 后再刷新"
+        case .notRunning: "Dia 没在运行——打开 Dia 后再同步"
         case .denied: "系统没有允许 Curator 控制 Dia：到「系统设置 › 隐私与安全性 › 自动化」里打开"
         case let .failed(message): "读取 Dia 失败：\(message)"
         }

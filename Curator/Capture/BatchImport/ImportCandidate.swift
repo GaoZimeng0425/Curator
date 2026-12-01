@@ -15,8 +15,11 @@ nonisolated enum ImportSourceTag {
         "Dia/\(name)"
     }
 
+    /// 书签标签的第一段；书签栏直属的书签（不在任何文件夹里）就是这个不带斜杠的「书签」
+    static let bookmarkTag = "书签"
+
     static func bookmark(path: [String]) -> String {
-        (["书签"] + path).joined(separator: "/")
+        ([bookmarkTag] + path).joined(separator: "/")
     }
 
     static func bilibiliFolder(_ name: String) -> String {

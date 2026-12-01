@@ -84,11 +84,13 @@ struct WikiSceneView: View {
         }
     }
 
-    /// 库的网格布局：详情浮在网格右侧（不用系统检查器：检查器展开会挤窄网格、卡片整体重排）
+    /// 库的网格布局：详情浮在网格右侧（不用系统检查器：检查器展开会挤窄网格、卡片整体重排）。
+    /// 浮层是「选中那一条」的详情：没有选中项（空范围、删掉了选中的那条）就不出。此前这时浮层照出，里面显示的是
+    /// 三栏列表布局的那句「选择一条藏品 / 从中间列表选一条」（2026-11-29 用户：「星标目录里空白的样式不对」）
     private var libraryGrid: some View {
         WikiGridView(columns: $gridColumns, detailPanelShown: $detailPanelShown, isEditing: $detailEditing)
             .overlay(alignment: .trailing) {
-                if detailPanelShown {
+                if detailPanelVisible {
                     WikiDetailView()
                         .environment(\.showsCaptureButton, false)
                         .environment(\.detailEditing, $detailEditing)
@@ -97,8 +99,13 @@ struct WikiSceneView: View {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .animation(Design.Motion.detailPanel, value: detailPanelShown)
+            .animation(Design.Motion.detailPanel, value: detailPanelVisible)
             .onAppear { detailPanelShown = library.selectedID != nil }
+    }
+
+    /// 浮层此刻是否在屏上：开关打开，且确有选中项。开关本身不清——换回有内容的范围时浮层原样回来
+    private var detailPanelVisible: Bool {
+        detailPanelShown && library.selectedID != nil
     }
 
     /// 来源目录的网格区：详情浮层跟着 SourceBrowser.selectedItem 走（点卡片即展开、点空白或 Esc 收起）

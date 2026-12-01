@@ -49,15 +49,22 @@ nonisolated enum RemoteReadRouter {
         case search(query: String, page: Int, pageSize: Int)
         case image(id: String, kind: ImageKind)
         case tags
+        /// 侧栏结构（2026-11-29，手机抽屉与 Mac 侧栏同构）：scopes + 目录组 + 标签组一次给齐，
+        /// 与其它读端点一样只读内存投影
+        case sidebar
+        /// 来源列表（2026-11-29）：Mac 上「同步」保存下来的 B 站 / Dia 列表——各有哪些清单、某一页清单里有哪些条目。
+        /// 只读这份保存的列表，不是库条目
+        case sources
+        case sourceItems(source: SourceSection, shelf: String, page: Int, pageSize: Int)
         // 手机写面（FR2.2 · 261122-android-share-capture）：POST 仅限两写路由——
-        // 命中后由引擎接管收体（Content-Length 读体），不进 GET 处理链
+        // 命中后由引擎收体接管（Content-Length 读体），不进 GET 处理链
         case capture
         case move
     }
 
     // MARK: 解析
 
-    /// GET 六端点（五端点 + tags，FR4.1）+ POST 两写路由（仅 `/api/v1/capture` 与
+    /// GET 九端点（五端点 + tags，FR4.1；sidebar / sources / source-items，2026-11-29）+ POST 两写路由（仅 `/api/v1/capture` 与
     /// `/api/v1/move`）才成路；其余方法/路径一律 nil——由引擎回同构 404，不区分
     /// 「路径存在但方法错」与「路径不存在」（NFR1 防探测；FR2.2 把 GET-only 姿态
     /// 收敛为「POST 仅限两写路由」；过滤是纯新增查询参数，GET 既有形状不变）。
@@ -125,6 +132,34 @@ nonisolated enum RemoteReadRouter {
         case "tags" where segments.count == 1:
             // 标签全集+计数（FR4.1）：GET 第六端点，与 items 同级只读资源
             return .tags
+        default:
+            // 2026-11-29 新增的三个只读端点单独放一个函数：免得这里的分支复杂度过 lint 红线
+            return sidebarAndSourcesRoute(segments.first, segmentCount: segments.count, query: query)
+        }
+    }
+
+    /// 2026-11-29 新增的三个只读端点：sidebar / sources / source-items
+    private static func sidebarAndSourcesRoute(_ first: String?, segmentCount: Int, query: [String: String]) -> Route? {
+        switch first {
+        case "sidebar" where segmentCount == 1:
+            // 侧栏结构：与 Mac 侧栏同一投影——scopes / 目录组 / 标签组
+            return .sidebar
+        case "sources" where segmentCount == 1:
+            // 来源列表：B 站 / Dia 各有哪些清单
+            return .sources
+        case "source-items" where segmentCount == 1:
+            // 某一页清单的条目。source 只认两个来源、shelf 是清单 id（经 query 传：id 里有冒号、#、/ 等，
+            // 不能放进路径段）；缺了或非法 → 整条不成路。没同步过 / 清单不存在由业务层回 404
+            guard let sourceRaw = query["source"],
+                  let source = SourceSection(rawValue: sourceRaw),
+                  let shelf = query["shelf"], !shelf.isEmpty
+            else { return nil }
+            return .sourceItems(
+                source: source,
+                shelf: shelf,
+                page: clampPage(query["page"]),
+                pageSize: clampPageSize(query["pageSize"])
+            )
         default:
             return nil
         }

@@ -96,6 +96,7 @@ enum CaptureRequestPipeline {
 
     /// 200 wire 体：{outcome, item}（C4 冻结形状；item 为消费面所需的最小字段集）。
     /// 两个写面共用同一份字节——手机写面响应与回环 `/capture` 同形（FR1.3/NFR4）。
+    /// `item.id` = 库里那条的编号（8 位小写 hex）：手机端收藏完要用它直接打开那条的详情（2026-11-29 加，纯新增键）。
     static func outcomeBody(_ outcome: WikiCaptureOutcome) -> Data {
         let outcomeName: String
         let item: WikiItem
@@ -108,6 +109,7 @@ enum CaptureRequestPipeline {
             item = existing
         }
         let itemObject: [String: Any] = [
+            "id": item.id,
             "canonicalKey": item.canonicalKey,
             "type": item.type.rawValue,
             "title": item.title,

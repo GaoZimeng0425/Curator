@@ -275,9 +275,14 @@ private nonisolated struct CapturePayloadWire: Decodable {
     let body: String?
     let title: String?
     let favicon: String?
+    /// 封面图地址（2026-11-29，手机端收藏来源列表里的条目时带上清单自带的封面）：
+    /// 旧客户端不携带 → nil；旧服务端遇新键按未知键忽略——双向前向兼容（同 destDir）。
+    let cover: String?
     /// 可选目的地目录（FR1.6 · 2026-11-23 编排裁定）：旧客户端不携带 → nil
     /// （落 `_inbox/`）；旧服务端遇新客户端的该键按未知键忽略——双向前向兼容。
     let destDir: String?
+    /// 只收元数据、不派后台正文提取（2026-11-29，同 cover）：旧客户端不携带 → false
+    let skipBodyExtraction: Bool?
 
     var payload: CapturePayload {
         CapturePayload(
@@ -288,7 +293,9 @@ private nonisolated struct CapturePayloadWire: Decodable {
             tags: tags ?? [],
             comboItems: comboItems,
             purpose: purpose,
-            destDir: destDir
+            cover: cover,
+            destDir: destDir,
+            skipBodyExtraction: skipBodyExtraction ?? false
         )
     }
 }

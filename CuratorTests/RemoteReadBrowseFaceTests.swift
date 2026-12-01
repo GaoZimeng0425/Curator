@@ -224,3 +224,175 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
         )
     }
 }
+
+// MARK: - 侧栏与来源列表（2026-11-29：手机抽屉与 Mac 侧栏同构；来源目录 = Mac「同步」保存下来的列表）
+
+extension RemoteReadBrowseFaceTests {
+    /// 换一个带保存列表的服务端再起（来源列表两个端点的用例用）；不传 = 两个来源都没同步过
+    private func startServer(saving snapshots: [SourceSection: SourceSnapshot]) throws -> String {
+        server = RemoteReadServer(
+            library: library,
+            tokenStore: tokenStore,
+            hostProvider: { "127.0.0.1" },
+            portProvider: { 0 },
+            sourceSnapshots: { snapshots[$0] }
+        )
+        return try startServer()
+    }
+
+    /// 一份 Dia 快照：「Develop」两页条目 + 空的「打开的网址」
+    private func diaSnapshot() -> SourceSnapshot {
+        SourceSnapshot(
+            syncedAt: Date(timeIntervalSince1970: 1_760_000_000),
+            shelves: [
+                SourceSnapshot.Shelf(
+                    shelf: SourceShelf(kind: .diaBookmarks(folderID: "Profile 1#10"), title: "Develop", count: 2),
+                    items: [
+                        SourceItem(tab: DiaTab(id: "t1", profile: "Develop", title: "在库里的", url: "https://example.com/in-lib", isPinned: false)),
+                        SourceItem(tab: DiaTab(id: "t2", profile: "Develop", title: "不在库的", url: "https://example.com/not-in-lib", isPinned: false)),
+                    ]
+                ),
+                SourceSnapshot.Shelf(shelf: SourceShelf(kind: .diaOpenTabs, count: 0), items: []),
+            ]
+        )
+    }
+
+    /// sidebar 响应与 Mac 侧栏自上而下同序：scopes 五项的 id / title / 次序与各项计数；
+    /// 「目录」组 = tree 同口径（_inbox 不入树，count 含子目录）；「标签」组 = topTags。
+    func testSidebarResponseMirrorsMacSidebar() async throws {
+        try makeItem(id: "a1b2c3d4", title: "收藏夹视频", dir: "AI", tags: ["B站收藏夹/默认收藏夹"])
+        try makeItem(id: "b2c3d4e5", title: "稍后再看视频", dir: "AI", tags: ["稍后再看"])
+        try makeItem(id: "c3d4e5f6", title: "Dia 书签", dir: "AI/子目录", tags: ["书签/Develop"])
+        try makeItem(id: "d4e5f6a7", title: "星标笔记", dir: "AI", tags: ["rust"], starred: true)
+        try makeItem(id: "e5f6a7b8", title: "待整理笔记", tags: ["rust"])
+        let token = try startServer()
+
+        let (body, response) = try await send("/api/v1/sidebar", token: token)
+
+        XCTAssertEqual(response.statusCode, 200)
+        let sidebar = try JSONDecoder().decode(RemoteReadModels.SidebarResponse.self, from: body)
+
+        XCTAssertEqual(
+            sidebar.scopes.map(\.id),
+            ["all", "starred", "inbox", "source:bilibili", "source:dia"],
+            "顺序固定：all / starred / inbox，其后来源按 SourceSection.allCases"
+        )
+        XCTAssertEqual(sidebar.scopes.map(\.title), ["全部", "星标", "待整理", "B 站", "Dia"])
+        XCTAssertEqual(sidebar.scopes.map(\.count), [5, 1, 1, 0, 0], "全部 / 星标 / 待整理；来源目录那两行不带计数（同 Mac 侧栏）")
+
+        XCTAssertEqual(sidebar.directories.title, "目录")
+        XCTAssertEqual(
+            sidebar.directories.items,
+            [
+                RemoteReadModels.TreeNode(
+                    name: "AI",
+                    path: "AI",
+                    count: 4,
+                    children: [
+                        RemoteReadModels.TreeNode(name: "子目录", path: "AI/子目录", count: 1, children: []),
+                    ]
+                ),
+            ],
+            "与 tree 端点同一形状：_inbox 不入树，count 含子目录"
+        )
+
+        XCTAssertEqual(sidebar.tags.title, "标签")
+        XCTAssertEqual(
+            sidebar.tags.items,
+            [
+                RemoteReadModels.TagCount(tag: "rust", count: 2),
+                RemoteReadModels.TagCount(tag: "B站收藏夹/默认收藏夹", count: 1),
+                RemoteReadModels.TagCount(tag: "书签/Develop", count: 1),
+                RemoteReadModels.TagCount(tag: "稍后再看", count: 1),
+            ],
+            "与 Mac 侧栏同一批 topTags：count 降序，同数字典序"
+        )
+    }
+
+    /// sources：两个来源都列；没同步过的那个 synced=false、没有清单，同步过的列出各页与条数
+    func testSourcesResponseListsBothSources() async throws {
+        let token = try startServer(saving: [.dia: diaSnapshot()])
+
+        let (body, response) = try await send("/api/v1/sources", token: token)
+
+        XCTAssertEqual(response.statusCode, 200)
+        let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
+        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia"])
+        XCTAssertEqual(sources.sources.map(\.title), ["B 站", "Dia"])
+        XCTAssertEqual(sources.sources.map(\.synced), [false, true])
+        XCTAssertEqual(sources.sources[0].shelves, [])
+        XCTAssertEqual(
+            sources.sources[1].shelves,
+            [
+                RemoteReadModels.SourceShelfSummary(id: "dia:bookmarks:Profile 1#10", title: "Develop", count: 2),
+                RemoteReadModels.SourceShelfSummary(id: "dia:tabs:open", title: "打开的网址", count: 0),
+            ]
+        )
+    }
+
+    /// source-items：条目来自保存的列表（不是库）；每条带在不在库里、在的话给库里的编号；分页口径同条目列表
+    func testSourceItemsComeFromTheSavedList() async throws {
+        let url = "https://example.com/in-lib"
+        let inLibrary = try library.create(WikiItem(
+            id: WikiID.derive(from: URLNormalizer.key(url)), title: "库里的那一条", url: url, type: .article
+        ))
+        let token = try startServer(saving: [.dia: diaSnapshot()])
+        let shelf = "source=dia&shelf=dia%3Abookmarks%3AProfile%201%2310"
+
+        let (secondBody, secondResponse) = try await send("/api/v1/source-items?\(shelf)&pageSize=1&page=2", token: token)
+
+        XCTAssertEqual(secondResponse.statusCode, 200)
+        let second = try JSONDecoder().decode(RemoteReadModels.SourceItemsResponse.self, from: secondBody)
+        XCTAssertEqual(second.items.map(\.title), ["不在库的"])
+        XCTAssertEqual(second.items[0].sourceTag, "Dia/Develop")
+        XCTAssertEqual(second.items[0].inLibrary, false)
+        XCTAssertNil(second.items[0].libraryItemID)
+        XCTAssertEqual(second.page.total, 2)
+        XCTAssertEqual(second.page.totalPages, 2)
+        XCTAssertEqual(second.page.page, 2)
+
+        let (firstBody, _) = try await send("/api/v1/source-items?\(shelf)&pageSize=1", token: token)
+        let first = try JSONDecoder().decode(RemoteReadModels.SourceItemsResponse.self, from: firstBody)
+        XCTAssertEqual(first.items.first?.inLibrary, true, "库里按同一链接找得到 = 已在库")
+        XCTAssertEqual(first.items.first?.libraryItemID, inLibrary.id)
+        XCTAssertEqual(library.items.count, 1, "读保存的列表不给库里添任何条目")
+    }
+
+    /// 没同步过的来源、或清单不存在：404
+    func testSourceItemsAreNotFoundWithoutSavedListOrShelf() async throws {
+        let token = try startServer(saving: [.dia: diaSnapshot()])
+
+        let (_, neverResponse) = try await send("/api/v1/source-items?source=bilibili&shelf=bilibili:watchlater", token: token)
+        XCTAssertEqual(neverResponse.statusCode, 404, "B 站没同步过")
+
+        let (_, missingResponse) = try await send("/api/v1/source-items?source=dia&shelf=dia:bookmarks:nope", token: token)
+        XCTAssertEqual(missingResponse.statusCode, 404, "清单不存在")
+    }
+
+    /// 谁都没同步过：sources 照常 200，两个来源都是 synced=false、没有清单
+    func testSourcesAreListedEvenWhenNothingWasEverSynced() async throws {
+        let token = try startServer()
+
+        let (body, response) = try await send("/api/v1/sources", token: token)
+
+        XCTAssertEqual(response.statusCode, 200)
+        let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
+        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia"], "目录在，哪怕一条都没有")
+        XCTAssertEqual(sources.sources.map(\.synced), [false, false])
+        XCTAssertEqual(sources.sources.map(\.shelves.count), [0, 0])
+    }
+
+    /// 纯函数直测：scopes 顺序固定、0 照给、来源目录那两行不带计数
+    func testScopeEntriesOrderAndCounts() {
+        XCTAssertEqual(
+            RemoteReadModels.sidebarScopeEntries(totalCount: 1295, starredCount: 0, inboxCount: 46),
+            [
+                RemoteReadModels.SidebarScopeEntry(id: "all", title: "全部", count: 1295),
+                RemoteReadModels.SidebarScopeEntry(id: "starred", title: "星标", count: 0),
+                RemoteReadModels.SidebarScopeEntry(id: "inbox", title: "待整理", count: 46),
+                RemoteReadModels.SidebarScopeEntry(id: "source:bilibili", title: "B 站", count: 0),
+                RemoteReadModels.SidebarScopeEntry(id: "source:dia", title: "Dia", count: 0),
+            ]
+        )
+    }
+}

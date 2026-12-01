@@ -204,7 +204,8 @@ struct WikiSidebarView: View {
     private func badgeText(_ count: Int, highlighted: Bool) -> Text? {
         guard count > 0 else { return nil }
         let text = Text("\(count)")
-        return highlighted ? text.foregroundStyle(.tint) : text
+        // 显式用项目的强调色，不写 `.tint`（那会跟系统强调色走，本机是蓝——2026-11-29 用户：「去掉」）
+        return highlighted ? text.foregroundStyle(Design.Palette.accent) : text
     }
 
     // MARK: 目录树平铺
@@ -339,7 +340,7 @@ struct SidebarRowLabel: View {
         if let tint {
             Image(systemName: symbol).foregroundStyle(tint)
         } else {
-            Image(systemName: symbol).foregroundStyle(.tint)
+            Image(systemName: symbol).foregroundStyle(Design.Palette.accent)
         }
     }
 }

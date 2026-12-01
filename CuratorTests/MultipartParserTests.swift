@@ -95,6 +95,30 @@ import XCTest
         XCTAssertNil(parsed.imageBytes)
     }
 
+    /// 手机端收藏来源列表里的条目（2026-11-29）：payload 带清单自带的封面、并声明只收元数据——两个键都要解出来；
+    /// 旧客户端不带这两个键时是 nil / false（既有路径零变化）。
+    func testPayloadCarriesCoverAndSkipBodyExtraction() throws {
+        let collected = try parseStreamed(multipartBody(parts: [
+            Part(
+                "payload", nil, nil,
+                payloadJSON(
+                    #"{"source":"url","value":"https://www.bilibili.com/video/BV1GJ411x7h7","title":"视频标题","cover":"https://i0.hdslb.com/a.jpg","tags":["稍后再看"],"skipBodyExtraction":true}"#
+                )
+            ),
+        ]))
+
+        XCTAssertEqual(collected.payload.cover, "https://i0.hdslb.com/a.jpg")
+        XCTAssertEqual(collected.payload.skipBodyExtraction, true)
+        XCTAssertEqual(collected.title, "视频标题", "标题照旧留在解析结果的暂存字段上（BR3.10），不进载荷")
+        XCTAssertEqual(collected.payload.tags, ["稍后再看"])
+
+        let legacy = try parseStreamed(multipartBody(parts: [
+            Part("payload", nil, nil, payloadJSON(#"{"source":"name","value":"旧客户端"}"#)),
+        ]))
+        XCTAssertNil(legacy.payload.cover, "不带这个键 = nil")
+        XCTAssertFalse(legacy.payload.skipBodyExtraction, "不带这个键 = false")
+    }
+
     /// 图片字节内含 boundary 形态的子串：只有完整定界行才算分隔——二进制载荷不被腰斩。
     func testBinaryPayloadContainingBoundaryLookalikeStaysIntact() throws {
         let imageBytes = Data("--\(boundary)".utf8) + Data([0x0D, 0x0A]) + Data("--\(boundary.prefix(4))".utf8)

@@ -32,6 +32,9 @@ final class RemoteReadServer {
     /// nil = 只读语义（现役只读用例与测试不触达写路由，行为零变化）
     private let submitter: (any WikiCaptureSubmitting)?
     private let logger: any CaptureLogging
+    /// Mac 上「同步」保存下来的来源列表（SourceBrowser 持有）；nil = 那个来源还没同步过。
+    /// 生产由组合根注入；测试注入桩，不传就一律「没同步过」
+    private let sourceSnapshots: @MainActor (SourceSection) -> SourceSnapshot?
 
     private(set) var runningHost: String?
     private(set) var runningPort: Int?
@@ -57,7 +60,8 @@ final class RemoteReadServer {
         hostProvider: @escaping () -> String? = { TailnetInterface.tailnetIPv4Addresses().first },
         portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort },
         submitter: (any WikiCaptureSubmitting)? = nil,
-        logger: any CaptureLogging = PulseCaptureLog()
+        logger: any CaptureLogging = PulseCaptureLog(),
+        sourceSnapshots: @escaping @MainActor (SourceSection) -> SourceSnapshot? = { _ in nil }
     ) {
         self.library = library
         self.tokenStore = tokenStore
@@ -65,6 +69,7 @@ final class RemoteReadServer {
         self.portProvider = portProvider
         self.submitter = submitter
         self.logger = logger
+        self.sourceSnapshots = sourceSnapshots
     }
 
     // MARK: 生命周期（幂等）
@@ -142,6 +147,12 @@ final class RemoteReadServer {
             respondImage(id: id, respond: respond)
         case .tags:
             respondTags(respond)
+        case .sidebar:
+            respondSidebar(respond)
+        case .sources:
+            respondSources(respond)
+        case let .sourceItems(source, shelf, page, pageSize):
+            respondSourceItems(source: source, shelf: shelf, page: page, pageSize: pageSize, respond: respond)
         case .capture, .move:
             // 写路由由引擎收体接管（onCapture/onMove），不经此分发——不可达防御位：
             // 如若抵达，回 404 收线，绝不让连接悬挂
@@ -190,6 +201,49 @@ final class RemoteReadServer {
             tags: RemoteReadModels.tagCounts(of: library.items)
         )
         respondJSON(response, respond)
+    }
+
+    /// 侧栏结构（2026-11-29，手机抽屉与 Mac 侧栏同构）：scopes 五项按 Mac 侧栏自上而下的次序
+    /// （全部 / 星标 / 待整理 / B 站 / Dia），计数取同一投影（来源目录那两行不带计数，同 Mac 侧栏）；
+    /// 「目录」组 = tree 同口径（_inbox 不入树，count 含子目录）；「标签」组 = topTags（最多 12 个）。
+    /// 全部来自内存投影，纯函数组装。
+    private func respondSidebar(_ respond: @Sendable (Int, String, Data) -> Void) {
+        let response = RemoteReadModels.sidebarResponse(
+            items: library.items,
+            tree: library.tree,
+            topTags: library.topTags,
+            starredCount: library.starredCount,
+            inboxCount: library.inboxCount
+        )
+        respondJSON(response, respond)
+    }
+
+    /// 来源列表（2026-11-29）：B 站 / Dia 各有没有保存的列表、有哪些清单——读的是 Mac 上「同步」
+    /// 保存下来的快照（SourceBrowser 持有），不是库条目
+    private func respondSources(_ respond: @Sendable (Int, String, Data) -> Void) {
+        respondJSON(RemoteReadModels.sourcesResponse(snapshots: sourceSnapshots), respond)
+    }
+
+    /// 某一页清单的条目（2026-11-29）：同样读保存的快照；每条带上这一刻在不在库里（按同一链接找）。
+    /// 那个来源没同步过、或清单不存在 → 404。分页口径同条目列表（50/200）
+    private func respondSourceItems(
+        source: SourceSection,
+        shelf: String,
+        page: Int,
+        pageSize: Int,
+        respond: @Sendable (Int, String, Data) -> Void
+    ) {
+        guard let shelfItems = sourceSnapshots(source)?.shelves.first(where: { $0.shelf.id == shelf })?.items else {
+            return respond(404, "application/json", RemoteReadResponses.notFoundBody)
+        }
+        let summaries = shelfItems.map { item in
+            RemoteReadModels.sourceItemSummary(
+                item,
+                libraryItem: library.find(canonicalKey: ImportCandidateRules.libraryKey(for: item.url))
+            )
+        }
+        let (slice, meta) = RemoteReadModels.paginate(summaries, page: page, pageSize: pageSize)
+        respondJSON(RemoteReadModels.SourceItemsResponse(items: Array(slice), page: meta), respond)
     }
 
     /// 条目详情（FR1.2）：frontmatter 元数据 + 正文 markdown；不存在 → 404。

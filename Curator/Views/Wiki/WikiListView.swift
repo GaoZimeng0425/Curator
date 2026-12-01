@@ -12,7 +12,6 @@ import SwiftUI
 
 struct WikiListView: View {
     @Environment(WikiLibrary.self) private var library
-    @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.designDensity) private var density
 
@@ -96,11 +95,6 @@ struct WikiListView: View {
 
     // MARK: 列表
 
-    private func clearFilters() {
-        library.query = ""
-        library.scope = .all
-    }
-
     private var list: some View {
         let items = library.filtered
         return Group {
@@ -109,7 +103,8 @@ struct WikiListView: View {
             } else if items.isEmpty, library.totalCount == 0, !library.failures.isEmpty {
                 errorState
             } else if items.isEmpty {
-                emptyState
+                // 空态与网格布局同一个组件（WikiEmptyState）
+                WikiEmptyState(accessibilityID: "wiki-list-empty")
             } else {
                 VStack(spacing: 0) {
                     if !library.failures.isEmpty {
@@ -410,76 +405,9 @@ struct TimeBandBar: ViewModifier {
     }
 }
 
-// MARK: - 空态 / 错误态（同文件扩展，保持类型体精简）
+// MARK: - 错误态（同文件扩展，保持类型体精简）
 
 extension WikiListView {
-    // MARK: 空态（检索无命中 / 目录空 / 星标空分开说）
-
-    private var emptyState: some View {
-        let kind = emptyKind
-        return VStack(spacing: Design.Spacing.lg) {
-            Image(systemName: kind.symbol)
-                .font(.system(size: Design.Metrics.emptyIconSize, weight: .light))
-                .foregroundStyle(Design.Palette.inkTertiary)
-            Text(kind.title)
-                .font(Design.Font.rowTitle)
-                .foregroundStyle(Design.Palette.ink)
-                .multilineTextAlignment(.center)
-            VStack(spacing: Design.Spacing.sm) {
-                Text(kind.reason(total: library.totalCount))
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkSecondary)
-                Text(kind.hint(total: library.totalCount))
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            Design.GlassButton(LocalizedStringKey(kind.action), prominent: true) {
-                performEmptyAction(kind)
-            }
-            .accessibilityIdentifier("wiki-list-empty-action")
-        }
-        .frame(maxWidth: Design.Metrics.emptyMaxWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(density.contentPadding)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(kind.title)。\(kind.reason(total: library.totalCount))")
-        .accessibilityIdentifier("wiki-list-empty")
-    }
-
-    private var emptyKind: EmptyKind {
-        if !library.query.isEmpty {
-            return .search(library.query)
-        }
-        switch library.scope {
-        case .all:
-            return .library
-        case .starred:
-            return .starred
-        case .inbox:
-            return .inbox
-        case let .directory(path):
-            return .directory(path)
-        case let .tag(tag):
-            return .tag(tag)
-        case .source:
-            // 来源目录不走这张列表（场景层换成来源浏览器），到不了这里
-            return .library
-        }
-    }
-
-    private func performEmptyAction(_ kind: EmptyKind) {
-        switch kind {
-        case .search, .directory, .tag:
-            clearFilters()
-        case .inbox, .starred:
-            library.scope = .all
-        case .library:
-            quickCapture.requestBegin()
-        }
-    }
-
     // MARK: 错误（parse 失败：深红描边 + 深红底浅色文案）
 
     private var errorBanner: some View {
@@ -579,67 +507,6 @@ extension WikiListView {
     private var isTextEditing: Bool {
         guard let responder = NSApp.keyWindow?.firstResponder else { return false }
         return responder is NSTextView || responder is NSTextField
-    }
-}
-
-// MARK: - 空态分类
-
-private enum EmptyKind {
-    case search(String)
-    case inbox
-    case starred
-    case directory(String)
-    case tag(String)
-    case library
-
-    var symbol: String {
-        switch self {
-        case .search: "magnifyingglass"
-        case .inbox: "tray"
-        case .starred: "star"
-        case .directory: "folder"
-        case .tag: "tag"
-        case .library: "tray.and.arrow.down"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .search: "没有匹配的条目"
-        case .inbox: "待整理已清空"
-        case .starred: "还没有星标"
-        case .directory: "这个目录还没有条目"
-        case .tag: "这个标签还没有条目"
-        case .library: "资料库还没有条目"
-        }
-    }
-
-    func reason(total: Int) -> String {
-        switch self {
-        case let .search(query): "「\(query)」没有出现在标题、正文、标签或链接里。"
-        case .inbox: "新收下的链接会先落在这里，等 agent 归位。"
-        case .starred: "在任意条目上点星，常用内容会集中到这里。"
-        case .directory: "agent 归位后，条目会按真实文件层级出现在这里。"
-        case .tag: "给条目补上这个标签后，这里会按真实计数出现。"
-        case .library: "按 ⌘⇧C 收下第一条链接或名称。"
-        }
-    }
-
-    func hint(total: Int) -> String {
-        switch self {
-        case .search, .directory, .tag: "清除筛选可回到全部 \(total) 条。"
-        case .inbox: "按 ⌘⇧C 收录下一条，再让 agent 归位。"
-        case .starred: "星标独立于目录，不会移动文件。"
-        case .library: "收录会先进入待整理。"
-        }
-    }
-
-    var action: String {
-        switch self {
-        case .search, .directory, .tag: "清除搜索与目录筛选"
-        case .inbox, .starred: "浏览全部条目"
-        case .library: "收录第一条"
-        }
     }
 }
 

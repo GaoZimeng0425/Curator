@@ -114,6 +114,173 @@ nonisolated enum RemoteReadModels {
             }
     }
 
+    // MARK: 侧栏（sidebar 端点，2026-11-29：手机抽屉与 Mac 侧栏同构）
+
+    /// sidebar 响应：scopes（固定范围 + 来源目录）+「目录」组 +「标签」组——与 Mac 侧栏
+    /// （WikiSidebarView）自上而下同序、同一份计数；键名与 Android 端逐字段同名。
+    struct SidebarResponse: Codable, Equatable, Sendable {
+        var scopes: [SidebarScopeEntry]
+        var directories: SidebarDirectorySection
+        var tags: SidebarTagSection
+    }
+
+    /// 侧栏范围项：id 取 all / starred / inbox / source:<rawValue>；count 为 0 也照样下发
+    /// （显示与否端侧自定）。
+    struct SidebarScopeEntry: Codable, Equatable, Sendable {
+        var id: String
+        var title: String
+        var count: Int
+    }
+
+    /// 「目录」组：title 固定「目录」，items 与 tree 端点同一形状（_inbox 不入树，count 含子目录）。
+    struct SidebarDirectorySection: Codable, Equatable, Sendable {
+        var title: String
+        var items: [TreeNode]
+    }
+
+    /// 「标签」组：title 固定「标签」，items 与 Mac 侧栏同一批 topTags（最多 12 个）。
+    struct SidebarTagSection: Codable, Equatable, Sendable {
+        var title: String
+        var items: [TagCount]
+    }
+
+    /// 来源目录范围项的 id：`source:` + SourceSection.rawValue——sources / source-items 端点取同一 rawValue
+    static func sourceScopeID(_ section: SourceSection) -> String {
+        "source:\(section.rawValue)"
+    }
+
+    /// scopes 的唯一顺序（纯函数）：all、starred、inbox，其后来源按 SourceSection.allCases 依次。
+    /// 来源目录那两行不带计数（同 Mac 侧栏：它们是保存下来的列表，不是库条目），count 恒 0
+    static func sidebarScopeEntries(
+        totalCount: Int,
+        starredCount: Int,
+        inboxCount: Int
+    ) -> [SidebarScopeEntry] {
+        let fixed = [
+            SidebarScopeEntry(id: "all", title: "全部", count: totalCount),
+            SidebarScopeEntry(id: "starred", title: "星标", count: starredCount),
+            SidebarScopeEntry(id: "inbox", title: "待整理", count: inboxCount),
+        ]
+        let sources = SourceSection.allCases.map { section in
+            SidebarScopeEntry(id: sourceScopeID(section), title: section.title, count: 0)
+        }
+        return fixed + sources
+    }
+
+    /// 组装 sidebar 响应（纯函数）：全部 = items.count（即 WikiLibrary.totalCount）；目录树经
+    /// treeNode(from:)；标签取 topTags 原序。
+    static func sidebarResponse(
+        items: [WikiItem],
+        tree: [WikiTree.Node],
+        topTags: [(tag: String, count: Int)],
+        starredCount: Int,
+        inboxCount: Int
+    ) -> SidebarResponse {
+        SidebarResponse(
+            scopes: sidebarScopeEntries(
+                totalCount: items.count,
+                starredCount: starredCount,
+                inboxCount: inboxCount
+            ),
+            directories: SidebarDirectorySection(title: "目录", items: tree.map(treeNode(from:))),
+            tags: SidebarTagSection(
+                title: "标签",
+                items: topTags.map { TagCount(tag: $0.tag, count: $0.count) }
+            )
+        )
+    }
+
+    // MARK: 来源列表（sources / source-items 端点，2026-11-29：手机上看 Mac「同步」保存下来的 B 站 / Dia 列表）
+
+    //
+    // 「同步」只把来源的清单与条目保存成快照、不收任何东西（收藏是用户自己点的）；手机端读的就是这份快照——
+    // 只读，键名与 Android 端逐字段同名。
+
+    /// sources 响应：B 站、Dia 各自有没有保存的列表、有哪些清单
+    struct SourcesResponse: Codable, Equatable, Sendable {
+        var sources: [SourceSummary]
+    }
+
+    struct SourceSummary: Codable, Equatable, Sendable {
+        /// SourceSection.rawValue
+        var id: String
+        var title: String
+        /// Mac 上同步过没有（有没有保存的列表）；没同步过时 shelves 是空的
+        var synced: Bool
+        var shelves: [SourceShelfSummary]
+    }
+
+    struct SourceShelfSummary: Codable, Equatable, Sendable {
+        /// 清单 id（source-items 的 shelf 参数原样传回）
+        var id: String
+        var title: String
+        var count: Int
+    }
+
+    /// source-items 响应里的一条：保存下来的条目字段 + 这一刻在不在库里
+    struct SourceItemSummary: Codable, Equatable, Sendable {
+        var id: String
+        var title: String
+        var url: String
+        var isVideo: Bool
+        var summary: String?
+        var cover: String?
+        /// 视频：UP 主
+        var author: String?
+        /// 视频：秒
+        var duration: Int?
+        /// 收进库时落的来源标签
+        var sourceTag: String
+        /// 收藏夹里的子文件夹路径 / 打开的网址所在的 Space
+        var origin: String?
+        var inLibrary: Bool
+        /// 已在库时库里那条的编号（8 位小写 hex），端侧可直接打开它的详情
+        var libraryItemID: String?
+    }
+
+    struct SourceItemsResponse: Codable, Equatable, Sendable {
+        var items: [SourceItemSummary]
+        var page: PageMeta
+    }
+
+    /// 组装 sources 响应：两个来源按 SourceSection.allCases 排；快照为 nil = 没同步过。
+    /// 取快照的闭包是主线程的（快照由 SourceBrowser 持有），所以这个函数本身也在主线程上调
+    @MainActor
+    static func sourcesResponse(snapshots: @MainActor (SourceSection) -> SourceSnapshot?) -> SourcesResponse {
+        SourcesResponse(sources: SourceSection.allCases.map { section in
+            sourceSummary(section, snapshot: snapshots(section))
+        })
+    }
+
+    static func sourceSummary(_ section: SourceSection, snapshot: SourceSnapshot?) -> SourceSummary {
+        SourceSummary(
+            id: section.rawValue,
+            title: section.title,
+            synced: snapshot != nil,
+            shelves: snapshot?.shelves.map { shelf in
+                SourceShelfSummary(id: shelf.shelf.id, title: shelf.shelf.title, count: shelf.items.count)
+            } ?? []
+        )
+    }
+
+    /// 保存的条目 → 下发的一条；`libraryItem` 是库里按同一链接找到的那条（nil = 不在库）
+    static func sourceItemSummary(_ item: SourceItem, libraryItem: WikiItem?) -> SourceItemSummary {
+        SourceItemSummary(
+            id: item.id,
+            title: item.title,
+            url: item.url,
+            isVideo: item.isVideo,
+            summary: item.summary,
+            cover: item.cover,
+            author: item.author,
+            duration: item.duration,
+            sourceTag: item.sourceTag,
+            origin: item.origin,
+            inLibrary: libraryItem != nil,
+            libraryItemID: libraryItem?.id
+        )
+    }
+
     // MARK: 手机写面（FR2.2 · 261122-android-share-capture：POST /api/v1/move）
 
     /// move 请求体：{id, destDir}——字段 camelCase 与 Android 端逐字段同名。

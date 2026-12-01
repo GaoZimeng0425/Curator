@@ -85,11 +85,13 @@ struct CuratorApp: App {
                     .environment(toastCenter)
             )
         })
-        // 来源目录的收藏走独立的收录编排：来源记账用 .sync；只收元数据，正文留给「重新收集」
-        _sourceBrowser = State(initialValue: SourceBrowser(
+        // 来源目录的收藏走独立的收录编排：来源记账用 .sync；只收元数据，正文留给「重新收集」。
+        // 「同步」只保存来源的列表（不收东西）；手机端经远程读面读的就是这份保存的列表
+        let sourceBrowser = SourceBrowser(
             library: library,
             capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .sync)
-        ))
+        )
+        _sourceBrowser = State(initialValue: sourceBrowser)
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
@@ -126,7 +128,8 @@ struct CuratorApp: App {
         let remoteReadServer = RemoteReadServer(
             library: library,
             tokenStore: RemoteReadTokenStore(),
-            submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .share)
+            submitter: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .share),
+            sourceSnapshots: { sourceBrowser.savedSnapshot(for: $0) }
         )
         _remoteReadServer = State(initialValue: remoteReadServer)
         if !Self.isTestLaunch, UserDefaults.standard.bool(forKey: "remoteRead.enabled") {
@@ -166,6 +169,10 @@ struct CuratorApp: App {
                 .environment(quickCapture)
                 .environment(mainWindowPresenter)
                 .environment(sourceBrowser)
+                // 不要在根视图上设全局 tint（2026-11-29 试过用 `.tint(Design.Palette.accent)` 去掉系统控件的蓝色，当晚撤回）：
+                // tint 会把所有 `.glass` 玻璃按钮染成琥珀实心——用户：「为什么这个按钮又被改成黄色了, 我都说了多少次了,
+                // 主题色不是黄色」。强调色只表示选中与星标，不铺按钮。系统控件的蓝色只在点到的那一处单独处理：
+                // 侧栏「待整理」计数与图标显式用 `Palette.accent`，工具栏「列表 / 网格」分段（LayoutModePicker）自己带 tint。
                 .frame(minWidth: 1080, minHeight: 640)
                 .task {
                     handleLaunchArguments()
@@ -268,11 +275,6 @@ struct CuratorApp: App {
             library.refresh() // 统计要如实反映文件树；不走首帧延迟
             print(libraryStatsDescription)
         }
-        if arguments.contains("--curator-export-wiki") {
-            // P1 一次性导出：SwiftData → 文件树（落 _inbox/）。仅在显式传参时执行；
-            // 故意不拦 isTestLaunch——任何 --curator-* 都判定为测试启动，拦了自己就跑不了。
-            runWikiExport(arguments: arguments)
-        }
         if arguments.contains("--curator-open-capture") {
             quickCapture.requestBegin()
         }
@@ -282,26 +284,6 @@ struct CuratorApp: App {
                 exit(0)
             }
         }
-    }
-
-    /// P1 一次性导出：`--curator-export-wiki`，可选 `--curator-wiki-root=/path`（默认 ~/Curator）。
-    /// 只读源库、只写文件树；跑完不留进程（导出工具不是常驻功能）。
-    private func runWikiExport(arguments: [String]) {
-        let root: URL = if let flag = arguments.first(where: { $0.hasPrefix("--curator-wiki-root=") }) {
-            URL(fileURLWithPath: String(flag.dropFirst("--curator-wiki-root=".count)))
-        } else {
-            FileManager.default.homeDirectoryForCurrentUser
-                .appending(path: "Curator", directoryHint: .isDirectory)
-        }
-        do {
-            // 惰性打开 SwiftData——正常启动路径不再碰旧库
-            let legacyStore = ItemStore(inMemory: false)
-            let report = try WikiExporter.run(root: root, itemStore: legacyStore, imageStore: ImageStore())
-            print("Curator 导出完成 → \(root.path)\n\(report.summary)")
-        } catch {
-            print("Curator 导出失败: \(error)")
-        }
-        exit(0)
     }
 
     /// 自检统计：条目 / 待整理 / 星标 / 按类型计数（读内存索引，无副作用）。

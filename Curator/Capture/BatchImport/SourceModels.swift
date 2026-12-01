@@ -22,9 +22,9 @@ nonisolated enum SourceSection: String, Hashable, Sendable, CaseIterable {
     }
 }
 
-/// 目录下的一页清单（顶部 tab 条上的一项）
-nonisolated struct SourceShelf: Identifiable, Equatable, Hashable, Sendable {
-    nonisolated enum Kind: Hashable, Sendable {
+/// 目录下的一页清单（顶部 tab 条上的一项）。可保存：同步时随条目一起存成快照（SourceSnapshot）
+nonisolated struct SourceShelf: Identifiable, Equatable, Hashable, Codable, Sendable {
+    nonisolated enum Kind: Hashable, Codable, Sendable {
         case bilibiliFolder(id: Int64)
         case bilibiliWatchLater
         /// Dia 的顶层收藏夹（节点 id 已含 Chromium profile 目录名，跨文件不撞）
@@ -81,7 +81,8 @@ extension SourceShelf.Kind {
 }
 
 /// 清单里的一条：一个视频或一个网址。统一投影成「标题 + 链接 + 封面 + 来源标签」，收录走 ImportCandidate。
-nonisolated struct SourceItem: Identifiable, Equatable, Sendable {
+/// 可保存：同步时随清单存成快照，手机端经远程读面读到的也是这些字段。
+nonisolated struct SourceItem: Identifiable, Equatable, Codable, Sendable {
     /// 清单内稳定键，带来源前缀（不同清单之间不撞）——选择集按它记
     let id: String
     let title: String

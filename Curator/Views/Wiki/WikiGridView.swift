@@ -93,7 +93,7 @@ struct WikiGridView: View {
                     .help("打开快捷收录面板，剪贴板链接自动预填")
                     .accessibilityIdentifier("wiki-add-button")
                 }
-                DetailPanelToggleToolbar(isShown: $detailPanelShown)
+                DetailPanelToggleToolbar(isShown: $detailPanelShown, hasSelection: library.selectedID != nil)
                 if #available(macOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .primaryAction)
                 }
@@ -132,22 +132,11 @@ struct WikiGridView: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
-            emptyState
+            // 空态与中栏列表同一个组件（WikiEmptyState）。别换回系统 ContentUnavailableView：它在 macOS 上
+            // 不撑满所在栏（给 2340×1300 只报 400×165），本栏底色会只涂中间一块，叠在上面的详情浮层也被它框住
+            WikiEmptyState(accessibilityID: "wiki-grid-empty")
         } else {
             grid(items)
-        }
-    }
-
-    @ViewBuilder
-    private var emptyState: some View {
-        if library.query.isEmpty {
-            ContentUnavailableView(
-                "这里还没有条目",
-                systemImage: "square.grid.2x2",
-                description: Text("按 ⌘⇧C 收录新的链接或名称。")
-            )
-        } else {
-            ContentUnavailableView.search(text: library.query)
         }
     }
 
@@ -281,20 +270,25 @@ struct WikiGridView: View {
 
 // MARK: - 详情浮层开关（独立胶囊；网格模式常驻，只挂在网格工具栏这一处）
 
+/// 没有选中项时浮层无从显示（它是「选中那一条」的详情，见 WikiSceneView.libraryGrid）：开关置灰，
+/// 文案按「此刻在不在屏上」说——开关可能还停在开，只是空范围里没有东西可显示
 struct DetailPanelToggleToolbar: ToolbarContent {
     @Binding var isShown: Bool
+    var hasSelection = true
 
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
             ToolbarSpacer(.fixed, placement: .primaryAction)
         }
         ToolbarItem(placement: .primaryAction) {
+            let visible = isShown && hasSelection
             Button {
                 isShown.toggle()
             } label: {
-                Label(isShown ? "隐藏详情" : "显示详情", systemImage: "sidebar.trailing")
+                Label(visible ? "隐藏详情" : "显示详情", systemImage: "sidebar.trailing")
             }
-            .help(isShown ? "隐藏详情" : "显示详情")
+            .help(visible ? "隐藏详情" : "显示详情")
+            .disabled(!hasSelection)
             .accessibilityIdentifier("wiki-detail-panel-toggle")
         }
     }
@@ -312,6 +306,9 @@ struct LayoutModePicker: View {
         }
         .pickerStyle(.segmented)
         .labelStyle(.iconOnly)
+        // 选中段用项目的琥珀，不跟系统的蓝（2026-11-29 用户：「去掉」）。只在这一处设：这个控件里没有玻璃按钮；
+        // 根视图上的全局 tint 会把所有玻璃按钮染成琥珀（见 CuratorApp 主窗口那处的注释）
+        .tint(Design.Palette.accent)
         .help("以列表或网格显示")
         .accessibilityIdentifier("wiki-layout-picker")
     }

@@ -497,3 +497,22 @@ extension CaptureServerTests {
         XCTAssertNil(mirror.read(), "退出即失效对镜像同样成立（BR3.4）")
     }
 }
+
+// MARK: - 回包里的条目编号（2026-11-29：手机端收藏完要用它直接打开库里那条的详情）
+
+extension CaptureServerTests {
+    func testOutcomeBodyCarriesTheLibraryItemID() throws {
+        let item = WikiItem(id: "a1b2c3d4", title: "标题", url: "https://example.com/a", type: .article)
+        let cases: [(outcome: WikiCaptureOutcome, name: String)] = [
+            (.created(item, degradedMetadata: false), "created"),
+            (.existing(item), "existing"),
+        ]
+        for testCase in cases {
+            let body = CaptureRequestPipeline.outcomeBody(testCase.outcome)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(object["outcome"] as? String, testCase.name)
+            let itemObject = try XCTUnwrap(object["item"] as? [String: Any])
+            XCTAssertEqual(itemObject["id"] as? String, "a1b2c3d4", "\(testCase.name) 两态都带编号")
+        }
+    }
+}

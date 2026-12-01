@@ -7,7 +7,7 @@ import SwiftUI
 // 数值仍然只有这一处真相源（requirements §5.1：视图层零魔法数）。
 
 extension Design.Metrics {
-    /// 顶部 tab 条（清单切换 + 刷新 + 选择）的上下留白
+    /// 顶部 tab 条（清单切换 + 刷新 + 同步 + 选择）的上下留白
     static let sourceBarVerticalPadding: CGFloat = 8
     /// 多选时卡片左上角的选择圈，与它压在封面上的投影
     static let sourceSelectionMarkSize: CGFloat = 20

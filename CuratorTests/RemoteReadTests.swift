@@ -460,3 +460,62 @@ final class RemoteReadTests: XCTestCase {
         return try JSONDecoder().decode(RemoteReadModels.ItemsResponse.self, from: data)
     }
 }
+
+// MARK: - 侧栏接口（2026-11-29：手机抽屉与 Mac 侧栏同构）
+
+extension RemoteReadTests {
+    /// 路由：GET /api/v1/sidebar 成路；带多余段 / POST 不成路（404 同构，NFR1）。
+    func testSidebarRouteDispatch() {
+        XCTAssertEqual(
+            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar"),
+            .sidebar
+        )
+        XCTAssertNil(
+            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sidebar/extra"),
+            "带多余段不成路"
+        )
+        XCTAssertNil(
+            RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sidebar"),
+            "POST 仅限两写路由——sidebar 仍 404"
+        )
+    }
+
+    /// 路由：GET /api/v1/sources 成路；带多余段 / POST 不成路。
+    func testSourcesRouteDispatch() {
+        XCTAssertEqual(
+            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources"),
+            .sources
+        )
+        XCTAssertNil(RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/sources/bilibili"), "带多余段不成路")
+        XCTAssertNil(RemoteReadRouter.route(method: "POST", rawTarget: "/api/v1/sources"), "POST 仅限两写路由")
+    }
+
+    /// source-items：source 与 shelf 经查询参数传（清单 id 里有冒号、#、/ 等，不能放进路径段），分页缺省同条目列表。
+    func testSourceItemsRouteIsParsed() {
+        XCTAssertEqual(
+            RemoteReadRouter.route(
+                method: "GET",
+                rawTarget: "/api/v1/source-items?source=dia&shelf=dia%3Abookmarks%3AProfile%201%2310&page=2&pageSize=20"
+            ),
+            .sourceItems(source: .dia, shelf: "dia:bookmarks:Profile 1#10", page: 2, pageSize: 20)
+        )
+        XCTAssertEqual(
+            RemoteReadRouter.route(method: "GET", rawTarget: "/api/v1/source-items?source=bilibili&shelf=bilibili:watchlater"),
+            .sourceItems(source: .bilibili, shelf: "bilibili:watchlater", page: 1, pageSize: 50)
+        )
+    }
+
+    /// source-items 缺 source / source 非法 / 缺 shelf / shelf 为空：整条不成路。
+    func testSourceItemsRouteNeedsSourceAndShelf() {
+        for target in [
+            "/api/v1/source-items",
+            "/api/v1/source-items?shelf=bilibili:watchlater",
+            "/api/v1/source-items?source=xxx&shelf=bilibili:watchlater",
+            "/api/v1/source-items?source=Bilibili&shelf=bilibili:watchlater",
+            "/api/v1/source-items?source=bilibili",
+            "/api/v1/source-items?source=bilibili&shelf=",
+        ] {
+            XCTAssertNil(RemoteReadRouter.route(method: "GET", rawTarget: target), target)
+        }
+    }
+}
