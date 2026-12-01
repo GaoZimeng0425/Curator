@@ -560,6 +560,8 @@ nonisolated enum Design {
         static let skeletonRowCount = 6
         /// 网格形骨架的卡片数（铺满常见窗口的前两行）
         static let gridSkeletonCardCount = 8
+        /// 横向滚动区左右边缘的渐隐宽度（HorizontalScrollEdgeFade）
+        static let scrollEdgeFadeWidth: CGFloat = 28
         static let skeletonTitleHeight: CGFloat = 13
         static let skeletonSummaryHeight: CGFloat = 9
         static let skeletonMetaHeight: CGFloat = 7

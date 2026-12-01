@@ -51,6 +51,7 @@ import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.common.horizontalFadingEdges
 import dev.curator.reader.ui.detail.formatDurationLabel
 import dev.curator.reader.ui.detail.sourceHost
 import dev.curator.reader.ui.library.SkeletonList
@@ -146,9 +147,12 @@ private fun ShelfBar(shelves: List<SourceShelfDto>, selectedId: String?, onSelec
             val segmentWidths: List<Dp> = labels.map { label ->
                 (emWidthOf(label) * SEGMENT_FONT_SP * fontScale + SEGMENT_PADDING_DP).dp.coerceAtLeast(44.dp)
             }
+            val scroll = rememberScrollState()
             Row(
                 modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
+                    // 一行放不下时，还能滑的那一侧渐隐（2026-12-01，同 Mac）
+                    .horizontalFadingEdges(scroll)
+                    .horizontalScroll(scroll)
                     .padding(horizontal = 20.dp, vertical = 5.dp),
             ) {
                 CapsuleSegments(

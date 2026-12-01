@@ -42,6 +42,8 @@ struct SourceShelfBar: View {
                     tabs
                 }
             }
+            // 一行放不下时，还能滑的那一侧渐隐（2026-12-01 用户：「横向滚动也应该有阴影」）
+            .horizontalScrollEdgeFade()
             Design.GlassButton(browser.syncingSection == section ? "同步中…" : "同步") {
                 Task { await browser.sync(section: section) }
             }

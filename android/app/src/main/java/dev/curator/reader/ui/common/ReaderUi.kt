@@ -70,6 +70,31 @@ fun Modifier.fadingEdges(top: Dp = 20.dp, bottom: Dp = 28.dp): Modifier =
         }
 
 /**
+ * 横向滚动的左右缘渐隐（2026-12-01 用户：「横向滚动也应该有阴影, 宽度不足的时候, tab 会有滚动」）：
+ * 只在那一侧还有内容时才淡——滑到最左左边不淡、滑到最右右边不淡、放得下两边都不淡。
+ * 真 alpha mask（同 [fadingEdges]）；要放在 horizontalScroll 之前（作用于可视区，不随内容滚走）。
+ */
+fun Modifier.horizontalFadingEdges(state: androidx.compose.foundation.ScrollState, width: Dp = 28.dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = width.toPx()
+            if (size.width <= w * 2) return@drawWithContent
+            val left = if (state.value > 0) w / size.width else 0f
+            val right = if (state.value < state.maxValue) w / size.width else 0f
+            if (left == 0f && right == 0f) return@drawWithContent
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to (if (left > 0f) Color.Transparent else Color.Black),
+                    left to Color.Black,
+                    1f - right to Color.Black,
+                    1f to (if (right > 0f) Color.Transparent else Color.Black),
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+
+/**
  * 页面大标题行（19sp，水平 20dp / 垂直 12dp；leading/trailing 挂图标钮）。
  * 总规矩 1：标题单行截断、永远是视觉主角；titleColor/titleWeight 为可选覆盖
  * （详情顶栏正文/原文两态一致，2026-11-23 起不再换态）。
