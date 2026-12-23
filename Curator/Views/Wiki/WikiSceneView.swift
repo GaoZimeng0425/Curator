@@ -23,6 +23,7 @@ struct WikiSceneView: View {
     @Environment(WikiCaptureService.self) private var captureService
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(MainWindowPresenter.self) private var mainWindowPresenter
+    @Environment(GitHubSyncCenter.self) private var syncCenter
     @Environment(\.linkOpener) private var linkOpener
     @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
     @AppStorage("wiki.layout") private var layoutRaw = WikiLayout.list.rawValue
@@ -171,6 +172,8 @@ struct WikiSceneView: View {
                 // 只读这一次盘：此后一切改动（界面 / MCP / 扩展收录）都经应用内 WikiLibrary，
                 // 内存即事实——不轮询、不监听文件（2026-11-14 用户裁决：资料库只经应用修改）
                 try? await Task.sleep(for: .milliseconds(150))
+                // GitHub 同步（规范 §4.5）：第一次读盘之前先同步，最多等 30 秒；超时或失败照常读盘
+                await syncCenter.syncAtLaunch()
                 library.refresh()
                 // 正文 WebView 预热：首次点选条目时不再现场起 web 进程（实测首点 ~80ms）
                 MarkdownWebViewPool.shared.prewarm()

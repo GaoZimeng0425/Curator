@@ -76,4 +76,32 @@ final class WikiLibraryWritePathTests: XCTestCase {
         XCTAssertThrowsError(try library.adoptProposal(proposal, toDirectory: "应用"))
         XCTAssertEqual(library.pendingProposals.map(\.id), [created.id], "没做成就不移出")
     }
+
+    /// GitHub 同步靠这个通知起倒计时（规范 §4.5）：每个动到资料库文件的写路径都要报；只动待确认清单的不报
+    func testWritePathsNotifySyncObserver() throws {
+        let writes = WriteCounter()
+        library.onWrite = { writes.value += 1 }
+        let created = try makeItem()
+        XCTAssertEqual(writes.value, 1, "create")
+
+        _ = try library.toggleStar(id: created.id)
+        XCTAssertEqual(writes.value, 2, "update（星标、就地编辑、状态都经它）")
+        _ = try library.move(id: created.id, toDirectory: "开发")
+        XCTAssertEqual(writes.value, 3, "move")
+
+        try library.proposeMove(id: created.id, destDir: "应用", reason: "x")
+        XCTAssertEqual(writes.value, 3, "待确认清单在资料库外，不算写入")
+
+        _ = try library.writePage(slug: "page", title: "页", summary: "", body: "正文")
+        try library.deletePage(slug: "page")
+        XCTAssertEqual(writes.value, 5, "Wiki 页的写与删")
+
+        try library.delete(id: created.id)
+        XCTAssertEqual(writes.value, 6, "delete")
+    }
+}
+
+@MainActor
+private final class WriteCounter {
+    var value = 0
 }

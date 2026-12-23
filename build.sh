@@ -37,11 +37,13 @@ if [ "$SKIP_GATES" != "--skip-gates" ]; then
   step "门 A 全量测试：xcodebuild test（Swift 238 基线）"
   set -o pipefail
   rm -rf "$BUILD_DIR/release-gates.xcresult"
+  # 失败摘要是 `grep | head`：匹配行一多，head 读满先退、grep 吃 SIGPIPE（141），pipefail 下
+  # 会抢在 die 前面把脚本带崩——只看到退出码 141、没有「门 A 有失败」这行（2026-12-23 实锤），故 || true
   xcodebuild test -project Curator.xcodeproj -scheme Curator \
     -enableCodeCoverage YES \
     -resultBundlePath "$BUILD_DIR/release-gates.xcresult" \
     | tee "$BUILD_DIR/gate-xcodebuild-test.log" | grep -E "Test Suite|Executed|error:" | tail -20 \
-    || { grep -E "error:|failed" "$BUILD_DIR/gate-xcodebuild-test.log" | head; die "门 A Swift 测试有失败"; }
+    || { grep -E "error:|failed" "$BUILD_DIR/gate-xcodebuild-test.log" | head || true; die "门 A Swift 测试有失败"; }
   set +o pipefail
 
   # 提取引擎门（2026-11-22 起替代原 extension 双门：扩展壳已删，只剩 extractor 包）
@@ -78,7 +80,7 @@ xcodebuild archive -project Curator.xcodeproj -scheme Curator \
   -archivePath "$BUILD_DIR/Curator.xcarchive" \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUM" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-  >"$BUILD_DIR/archive.log" 2>&1 || { grep -E "error:" "$BUILD_DIR/archive.log" | head; die "archive 失败"; }
+  >"$BUILD_DIR/archive.log" 2>&1 || { grep -E "error:" "$BUILD_DIR/archive.log" | head || true; die "archive 失败"; }
 
 # ── ② 导出 .app（自 xcarchive Products；无签名产物）──
 step "② 导出 $APP_NAME"
@@ -144,8 +146,15 @@ if [ "$SMOKE_RC" -ne 0 ] || [ ! -s "$BUILD_DIR/smoke.log" ]; then
   die "冒烟失败（应用没有输出统计：自检未跑到，stderr 见 ${BUILD_DIR}/smoke.err）——回滚按 rollback-runbook.md（重装 Curator.previous.dmg）"
 fi
 
-# 冒烟实例已自行退出；重新拉起正式实例（否则装完应用就是没开着：无窗口、MCP / 扩展通道也不在）
+# 冒烟实例已自行退出；重新拉起正式实例（否则装完应用就是没开着：无窗口、MCP / 扩展通道也不在）。
+# 冒烟实例刚退出时，LaunchServices 偶尔回 -600（进程找不到；2026-12-23 实锤，隔几秒再开就好）——
+# 隔 2 秒重试，最多 5 次；仍不行就报出来，不无限等
 step "启动 /Applications/${APP_NAME}"
-open "/Applications/${APP_NAME}" || die "启动失败"
+launched=0
+for attempt in 1 2 3 4 5; do
+  if open "/Applications/${APP_NAME}" 2>/dev/null; then launched=1; break; fi
+  sleep 2
+done
+[ "$launched" -eq 1 ] || die "启动失败（连续 5 次 LaunchServices 拒绝拉起）——手动打开 ${APP_NAME} 即可"
 
 step "发布完成 ✓  DMG=$DMG  版本=$VERSION (build $BUILD_NUM)"

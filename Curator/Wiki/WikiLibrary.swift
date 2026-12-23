@@ -43,6 +43,12 @@ final class WikiLibrary {
     var query: String = ""
     var selectedID: String?
 
+    /// 刚写过资料库文件（GitHub 同步据此起倒计时，见 `noteWrite`）。默认 nil；
+    /// 待确认清单在资料库外，动它不算写入
+    var onWrite: (@MainActor () -> Void)?
+    /// 资料库目录换了（GitHub 同步据此按新目录重看关联状态，见 `changeRoot`）。默认 nil
+    var onRootChange: (@MainActor () -> Void)?
+
     nonisolated static let rootDefaultsKey = "wikiRootPath"
 
     nonisolated static var defaultRoot: URL {
@@ -106,6 +112,7 @@ final class WikiLibrary {
         selectedID = nil
         selectedPageSlug = nil
         refresh()
+        onRootChange?()
     }
 
     func item(id: String) -> WikiItem? {
@@ -219,11 +226,17 @@ final class WikiLibrary {
 
     // MARK: 写（全部经 FileStore 原子落盘，随后就地更新内存投影）
 
+    /// 每个动到资料库文件的写路径，落盘成功后调一次
+    private func noteWrite() {
+        onWrite?()
+    }
+
     @discardableResult
     func create(_ draft: WikiItem, preferredDirectory dir: String? = "_inbox") throws -> WikiItem {
         let saved = try fileStore.create(draft, preferredDirectory: dir)
         items.insert(saved, at: 0)
         version &+= 1
+        noteWrite()
         return saved
     }
 
@@ -234,6 +247,7 @@ final class WikiLibrary {
             items[index] = saved
             version &+= 1
         }
+        noteWrite()
         return saved
     }
 
@@ -254,6 +268,7 @@ final class WikiLibrary {
             items[index] = moved
         }
         version &+= 1
+        noteWrite()
         return moved
     }
 
@@ -272,6 +287,7 @@ final class WikiLibrary {
         }
         items.removeAll { $0.id == id }
         version &+= 1
+        noteWrite()
     }
 
     /// 文本类字段整体替换（失焦自动保存走这条）。
@@ -347,6 +363,7 @@ final class WikiLibrary {
         pages.removeAll { $0.slug == slug }
         pages.insert(page, at: 0)
         try fileStore.appendWikiLog(WikiPageCodec.logLine(action: created ? "新建" : "更新", page: page, at: now))
+        noteWrite()
         return PageWriteResult(page: page, created: created)
     }
 
@@ -359,6 +376,7 @@ final class WikiLibrary {
             selectedPageSlug = nil
         }
         try fileStore.appendWikiLog(WikiPageCodec.logLine(action: "删除", page: page, at: now))
+        noteWrite()
     }
 
     /// _wiki/log.md 全文（没有 = nil）

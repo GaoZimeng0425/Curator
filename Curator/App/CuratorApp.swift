@@ -49,6 +49,8 @@ struct CuratorApp: App {
     @State private var toastPanel: ToastPanelController
     /// 来源目录（侧栏「B 站」「Dia」：浏览 + 多选收藏 → 待整理）：来源浏览器与登录页共用
     @State private var sourceBrowser: SourceBrowser
+    /// GitHub 同步（规范 §4.5）：设置 / 状态 / 调度；同步本身在 LibrarySyncEngine（actor）里跑
+    @State private var syncCenter: GitHubSyncCenter
 
     init() {
         // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
@@ -92,6 +94,16 @@ struct CuratorApp: App {
             capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .sync)
         )
         _sourceBrowser = State(initialValue: sourceBrowser)
+        // GitHub 同步：资料库每次写完起倒计时；拉到远端改动就重新读盘；换了资料库目录就按新目录重看关联状态。
+        // 测试宿主与 --curator-* 启动不探测环境、不起定时器（同热键 / 端口的口径）
+        let syncCenter = GitHubSyncCenter(rootProvider: { library.root }, toolchain: LocalSyncToolchain())
+        _syncCenter = State(initialValue: syncCenter)
+        library.onWrite = { [weak syncCenter] in syncCenter?.noteLocalWrite() }
+        library.onRootChange = { [weak syncCenter] in syncCenter?.rootDidChange() }
+        syncCenter.onRemoteChanges = { [weak library] in library?.refresh() }
+        if !Self.isTestLaunch {
+            syncCenter.start()
+        }
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
@@ -154,10 +166,12 @@ struct CuratorApp: App {
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
-        ) { [weak captureServer, weak remoteReadServer] _ in
+        ) { [weak captureServer, weak remoteReadServer, weak syncCenter] _ in
             MainActor.assumeIsolated {
                 captureServer?.stop()
                 remoteReadServer?.stop()
+                // 退出前把没推的改动尽量推掉（规范 §4.5：最多等 10 秒）
+                syncCenter?.syncBeforeQuit()
             }
         }
     }
@@ -170,6 +184,7 @@ struct CuratorApp: App {
                 .environment(quickCapture)
                 .environment(mainWindowPresenter)
                 .environment(sourceBrowser)
+                .environment(syncCenter)
                 // 不要在根视图上设全局 tint（2026-11-29 试过用 `.tint(Design.Palette.accent)` 去掉系统控件的蓝色，当晚撤回）：
                 // tint 会把所有 `.glass` 玻璃按钮染成琥珀实心——用户：「为什么这个按钮又被改成黄色了, 我都说了多少次了,
                 // 主题色不是黄色」。强调色只表示选中与星标，不铺按钮。系统控件的蓝色只在点到的那一处单独处理：
@@ -235,6 +250,7 @@ struct CuratorApp: App {
                 .environment(library)
                 .environment(hotkeyCenter)
                 .environment(remoteReadServer)
+                .environment(syncCenter)
         }
     }
 

@@ -323,9 +323,9 @@ struct RemoteReadSettingsPane: View {
     }
 }
 
-// MARK: - 分组底注（系统次级灰；与「系统设置」的说明文字同一写法）
+// MARK: - 分组底注（系统次级灰；与「系统设置」的说明文字同一写法）——各设置面板共用
 
-private struct SettingsFooter: View {
+struct SettingsFooter: View {
     let text: String
 
     init(_ text: String) {
