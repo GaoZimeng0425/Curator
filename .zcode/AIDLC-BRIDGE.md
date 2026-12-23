@@ -1,6 +1,6 @@
 # AI-DLC × ZCode 桥接(非官方)
 
-`.zcode/skills/` 下的 42 个技能是指向 `.claude/skills/` 的符号链接,
+`.zcode/skills/` 下的 43 个技能是指向 `.claude/skills/` 的符号链接,
 让 ZCode 会话原生识别 `/aidlc` 及全部 `/aidlc-*` 命令。
 
 `.zcode/config.json` 把 AI-DLC 的 hooks 拦截层映射到 ZCode 的 hooks 系统
@@ -11,7 +11,8 @@
   - 直接映射:PreToolUse、PostToolUse、UserPromptSubmit、SessionStart、Stop
   - `PreCompact validate-state` → SessionStart(matcher: compact)
   - `TaskUpdate sync-workflow-state` → matcher 加 TodoWrite
-  - **无对应、已丢弃**:SessionEnd(session-end)、SubagentStop(log-subagent)
+  - **无对应、已丢弃**:SessionEnd(session-end)、SubagentStop(log-subagent)、
+    SubagentStart(deliver-stage-rules,2.12.0 新增;PreToolUse 的 Agent|Task 上已有同一个 hook)
 - 已知降级:hook 输出若带 Claude 专有字段(如 hookSpecificOutput),
   ZCode 严格校验会丢弃该次输出(exit 0 不报错,但上下文注入可能不生效);
   拦截/放行语义(exit code 2 与静默 0)已手工验证兼容。
