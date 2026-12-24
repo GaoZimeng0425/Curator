@@ -1,266 +1,322 @@
 package dev.curator.reader.ui.detail
 
-// 详情正文切图：把 markdown 变成「文字段和图片按顺序排好的列表」。
-// 文字段照旧交给 markdown 渲染，图由界面自己画（图条、大图）。纯解析，不碰界面。
-//
-// 分工：BodyBlocks 看出块结构 → BodyInlines / BodyHtml 找出行内写法和标签 → BodyLeaves 决定哪些算图、
-// 拿走后原文怎么改 → 这里按顺序拼成段落列表。地址补全和徽章判断在 BodyUrls。
+import com.halilibo.richtext.commonmark.CommonMarkdownParseOptions
+import com.halilibo.richtext.commonmark.CommonmarkAstNodeParser
+import com.halilibo.richtext.markdown.node.AstDocument
+import com.halilibo.richtext.markdown.node.AstHeading
+import com.halilibo.richtext.markdown.node.AstHtmlBlock
+import com.halilibo.richtext.markdown.node.AstHtmlInline
+import com.halilibo.richtext.markdown.node.AstImage
+import com.halilibo.richtext.markdown.node.AstLink
+import com.halilibo.richtext.markdown.node.AstNode
+import com.halilibo.richtext.markdown.node.AstNodeType
+import com.halilibo.richtext.markdown.node.AstParagraph
+import com.halilibo.richtext.markdown.node.AstTableCell
+import com.halilibo.richtext.markdown.node.AstTableRoot
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-/** 正文里的一张图。地址都已补全，可以直接拿去加载 */
+/** 正文里的一张图；[darkUrl] 只在正文分别给了深浅两张时才有，[link] 是点它要去的地方 */
 data class BodyImage(
     val url: String,
-    /** 深色主题用的地址：只有 <picture> 给了 prefers-color-scheme: dark 才有 */
     val darkUrl: String? = null,
-    /** 图注：有意义的 alt，没有就用上方最近的标题 */
     val caption: String? = null,
-    /** 点出去的链接 */
     val link: String? = null,
 )
 
+/** 正文按顺序切成的一段 */
 sealed interface BodySegment {
-    /** 一段 markdown，可以单独渲染（用到的引用式链接定义已经带上） */
-    data class Text(val markdown: String) : BodySegment
+    /** 根是 AstDocument，直接交给渲染库的 BasicMarkdown；里面不会再有图 */
+    class Text(val document: AstNode) : BodySegment
 
-    /** 一张图；[index] 是它在 [BodyContent.images] 里的下标 */
+    /** [BodyContent.images] 里的下标 */
     data class Image(val index: Int) : BodySegment
 }
 
-data class BodyContent(
-    val segments: List<BodySegment>,
-    /** 整条正文的图，按首次出现的顺序；同一地址只有一张，图注和链接以首次出现的为准 */
-    val images: List<BodyImage>,
-)
+/** [images] 里同一个地址只有一张，图注和链接以首次出现的为准 */
+data class BodyContent(val segments: List<BodySegment>, val images: List<BodyImage>)
+
+/** 解析器对兄弟节点一层层递归，几百 KB 的正文在普通线程上会爆栈 */
+private const val PARSE_STACK_BYTES = 64L shl 20
+
+/** 解析器遇到成片没收尾的 <a、<!-- 是平方级的；正常的 500KB 不到 1 秒 */
+private const val PARSE_LIMIT_SECONDS = 8L
 
 /**
- * 切开正文。[itemUrl] 是条目链接，用来补全相对地址；没有它相对地址就不算图。
+ * 把正文切成文字和图。长正文要几百毫秒，别在主线程上调。
  *
- * - 没有图时返回一段与原文相同的文字。
- * - 段落中间的图就地切开；列表、引用、表格、标题里的图排在那一整块后面，块里只少了图。
- * - 徽章、图标、.svg、补不全的地址不算图，原文留在文字里；只剩徽章的行整行去掉。
+ * 图从文字里摘出来：段落在图的位置切开，列表、引用、表格、标题里的图排在那一整块后面。
+ * 徽章和小图标不显示，.svg 和补不出地址的图换成它的 alt；摘空的段落、列表项、表格行列一并去掉，
+ * 所以整篇只有徽章时没有任何段。相对链接补成完整地址。
+ * 读不出来的（爆栈、超时）照字面显示，不会让详情页打不开。
  */
-fun parseBody(markdown: String, itemUrl: String?): BodyContent = BodyAssembler(markdown, itemUrl).assemble()
+fun parseBody(markdown: String, itemUrl: String?): BodyContent {
+    val task = FutureTask {
+        BodyBuilder(itemUrl).build(CommonmarkAstNodeParser(CommonMarkdownParseOptions.Default).parse(markdown))
+    }
+    Thread(null, task, "parse-body", PARSE_STACK_BYTES).apply { isDaemon = true }.start()
+    return try {
+        task.get(PARSE_LIMIT_SECONDS, TimeUnit.SECONDS)
+    } catch (_: TimeoutException) {
+        literalContent(markdown)
+    } catch (e: ExecutionException) {
+        if (e.cause is StackOverflowError) literalContent(markdown) else throw e
+    }
+}
 
-/** 切开 HTML 块时最多补这么多层标签：正常的不过几层，封顶是防写坏的正文把每一段都撑大 */
-private const val MAX_REOPENED = 16
+private fun literalContent(markdown: String): BodyContent {
+    val paragraphs = markdown.split("\n\n").mapNotNull(::textNode).map { astNode(AstParagraph, listOf(it)) }
+    return BodyContent(listOf(BodySegment.Text(astNode(AstDocument, paragraphs))), emptyList())
+}
 
-private val BLANKS = charArrayOf(' ', '\t', '\r', '\n')
+/** [forDark]：GitHub 的 #gh-dark-mode-only 是 true，#gh-light-mode-only 是 false，没写是 null */
+private class FoundImage(val image: BodyImage, val forDark: Boolean?)
 
-private class BodyAssembler(private val src: String, itemUrl: String?) {
-    private val tree = parseBlocks(src)
+private class BodyBuilder(itemUrl: String?) {
     private val urls = BodyUrls(itemUrl)
-
     private val segments = ArrayList<BodySegment>()
     private val images = ArrayList<BodyImage>()
     private val indexByUrl = HashMap<String, Int>()
+    private var lastPlaced: FoundImage? = null
 
-    /** 跨块的 <a>，按开始位置查 */
-    private var anchorAcross = emptyMap<Int, CrossingElement>()
-    private var anchorRanges = emptyList<SourceRange>()
+    /** 还没成段的块 */
+    private val blocks = ArrayList<AstNode>()
 
-    /** 还没成段的文字 */
-    private val pending = StringBuilder()
+    /** 摘下来了、还没到能放的地方的图 */
+    private val held = ArrayList<FoundImage>()
 
-    fun assemble(): BodyContent {
-        val analyzer = LeafAnalyzer(urls, tree.definitions)
-        val findings = tree.blocks.map { block -> block.leaves.map(analyzer::analyze) }
-        if (findings.all { leaves -> leaves.all { it.images.isEmpty() && it.edits.isEmpty() } }) {
-            return BodyContent(listOf(BodySegment.Text(src)), emptyList())
-        }
-        val crossing = elementsAcrossBlocks(findings)
-        val containers = mergeRanges(crossing.filter { it.element.open.name in HTML_CONTAINERS }.map { it.blocks })
-        val anchors = crossing.filter { it.element.open.name == "a" }
-        anchorAcross = anchors.associateBy { it.element.start }
-        anchorRanges = mergeRanges(anchors.map { SourceRange(it.element.start, it.element.end) })
-        val held = ArrayList<PlacedImage>()
-        var cursor = 0
-        tree.blocks.forEachIndexed { index, block ->
-            pending.append(src, cursor, block.start)
-            cursor = block.end
-            val leaves = findings[index]
-            val container = containers.containing(block.start)
-            if (container == null && canSplit(block)) {
-                appendSplit(block, leaves.single())
-                return@forEachIndexed
+    /** 开着的 HTML 标签。跨块保留：<a>、<table> 里有空行就会分成好几块 */
+    private val open = ArrayList<HtmlToken>()
+
+    /** 当前 <picture> 里按深浅写的地址，键是「给深色用」 */
+    private val themed = HashMap<Boolean, String>()
+
+    /** 上方最近的标题 */
+    private var heading: String? = null
+
+    /** 动过几处；前后一比就知道一个节点里面变没变，没变的原样留着 */
+    private var changes = 0
+
+    fun build(document: AstNode): BodyContent {
+        for (block in document.children()) {
+            when (val type = block.type) {
+                AstParagraph -> rebuildParagraph(block)
+                is AstHtmlBlock -> rebuildHtml(block, type.literal, canCut = true) { blocks += it }
+                else -> rebuild(block)?.let { blocks += it }
             }
-            pending.append(edited(block.start, block.end, leaves.flatMap { it.edits }))
-            leaves.forEach { held += it.images }
-            if (container == null || container.end <= block.end) {
-                held.forEach(::appendImage)
-                held.clear()
-            }
+            if (open.none { it.name in HTML_CONTAINERS }) placeHeld()
         }
-        pending.append(src, cursor, src.length)
-        flushText()
+        placeHeld()
+        flush(evenIfBlank = changes == 0)
         return BodyContent(segments, images)
     }
 
-    private fun canSplit(block: Block) = block.kind == BlockKind.Paragraph || block.kind == BlockKind.Html
+    // MARK: 摘图
 
-    /** 开始和结束标签落在不同的块里；[blocks] 是从头一块开头到末一块结尾 */
-    private class CrossingElement(val element: HtmlElement, val blocks: SourceRange)
-
-    /**
-     * HTML 里写了空行就会被拆成好几块。表格、列表从开始标签到结束标签仍当一整块，图排在它后面；
-     * <a> 只用来给里面的图补链接。
-     */
-    private fun elementsAcrossBlocks(findings: List<List<LeafFindings>>): List<CrossingElement> {
-        val starts = tree.blocks.map { it.start }
-        fun blockAt(pos: Int) = starts.binarySearch(pos).let { if (it < 0) -it - 2 else it }
-        val tags = tree.blocks.indices.filter { canSplit(tree.blocks[it]) }.flatMap { findings[it].single().crossingTags }
-        return pairElements(tags).mapNotNull { element ->
-            val first = blockAt(element.start)
-            val last = blockAt(element.close.start)
-            if (first == last) return@mapNotNull null
-            CrossingElement(element, SourceRange(tree.blocks[first].start, tree.blocks[last].end))
+    /** 摘掉图、补全链接之后的节点，摘空了返回 null。[link] 是外面那层 markdown 链接 */
+    private fun rebuild(node: AstNode, link: String? = null): AstNode? {
+        val before = changes
+        return when (val type = node.type) {
+            is AstImage -> textNode(take(listOf(type.destination), plainText(node), link))
+            is AstHtmlInline -> {
+                val replacement = htmlTokens(type.literal).singleOrNull()?.let { visit(it, link) }
+                if (replacement == null) node else textNode(replacement)
+            }
+            is AstHtmlBlock -> {
+                var rest: AstNode? = null
+                rebuildHtml(node, type.literal, canCut = false) { rest = it }
+                rest
+            }
+            is AstLink -> {
+                val target = urls.link(type.destination)
+                val children = node.children().mapNotNull { rebuild(it, target) }
+                assemble(type.copy(destination = target ?: type.destination), children, before)
+            }
+            else -> {
+                if (type is AstHeading) heading = plainText(node).ifEmpty { heading }
+                assemble(type, node.children().mapNotNull { rebuild(it, link) }, before)
+            }
         }
     }
 
-    // MARK: 切开一块
-
-    private fun appendSplit(block: Block, found: LeafFindings) {
-        if (found.images.isEmpty() && found.edits.isEmpty()) {
-            pending.append(src, block.start, block.end)
-            return
-        }
-        val elements = Sweep(found.elements) { it.start + 1 until it.end }
-        var from = block.start
-        var reopened = ""
-        found.images.forEachIndexed { index, placed ->
-            val cut = maxOf(from, cutFor(placed.at, found))
-            val open = elements.around(cut, MAX_REOPENED)
-            val closing = open.asReversed().joinToString("") { "</${it.name}>" }
-            appendPiece(block, edited(from, cut, found.edits), reopened, closing, isFirst = index == 0, isLast = false)
-            appendImage(placed)
-            from = cut
-            reopened = open.joinToString("") { it.opening }
-        }
-        val rest = edited(from, block.end, found.edits)
-        appendPiece(block, rest, reopened, "", isFirst = found.images.isEmpty(), isLast = true)
+    private fun assemble(type: AstNodeType, children: List<AstNode>, before: Int): AstNode? {
+        if (changes == before) return astNode(type, children)
+        val kept = if (type == AstTableRoot) tidyTable(children) else tidy(children)
+        // 空格子先留着，对齐靠它；整行整列都空了由 tidyTable 去掉
+        return if (type is AstTableCell || kept.any(::isShown)) astNode(type, kept) else null
     }
 
-    /** 图在不能切开的一段里（强调、带文字的链接）就切在那段后面 */
-    private fun cutFor(at: Int, found: LeafFindings): Int {
-        found.atoms.containing(at)?.let { return it.end }
-        val index = found.edits.binarySearch { it.start.compareTo(at) }.let { if (it < 0) -it - 2 else it }
-        return found.edits.getOrNull(index)?.takeIf { at < it.end }?.start ?: at
+    /** 顶层段落：在图的位置切开 */
+    private fun rebuildParagraph(node: AstNode) {
+        val before = changes
+        var run = ArrayList<AstNode>()
+        for (child in node.children()) {
+            rebuild(child)?.let { run += it }
+            if (canPlaceHere()) {
+                assemble(node.type, run, before)?.let { blocks += it }
+                placeHeld()
+                run = ArrayList()
+            }
+        }
+        assemble(node.type, run, before)?.let { blocks += it }
     }
 
-    private fun appendPiece(
-        block: Block, text: String, reopened: String, closing: String, isFirst: Boolean, isLast: Boolean,
-    ) {
-        if (isEmptyMarkup(text)) return
-        val body = if (isFirst) text.trimEnd() else text.trim()
-        pending.append(
-            if (block.kind == BlockKind.Paragraph) paragraphPiece(body, isFirst, isLast) else htmlPiece(reopened + body + closing),
+    private fun rebuildHtml(node: AstNode, literal: String, canCut: Boolean, emit: (AstNode) -> Unit) {
+        val before = changes
+        val tokens = htmlTokens(literal)
+        var piece = ArrayList<HtmlToken>()
+        tokens.forEachIndexed { i, token ->
+            if (token.name in HTML_HEADINGS && !token.isClosing) heading = headingText(tokens, i).ifEmpty { heading }
+            val replacement = visit(token)
+            piece.append(if (replacement != null) HtmlToken(escapeHtml(replacement)) else withFullLink(token))
+            if (canCut && canPlaceHere()) {
+                htmlOf(piece)?.let { emit(astNode(AstHtmlBlock(it))) }
+                placeHeld()
+                piece = ArrayList()
+            }
+        }
+        if (changes == before) emit(node) else htmlOf(piece)?.let { emit(astNode(AstHtmlBlock(it))) }
+    }
+
+    private fun withFullLink(token: HtmlToken): HtmlToken {
+        val href = if (token.name == "a") token.attribute("href") else null
+        val target = href?.let(urls::link)
+        if (target == null || target == href.trim()) return token
+        changes++
+        return HtmlToken("<a href=\"${escapeHtml(target)}\">", "a")
+    }
+
+    /** 走过一个 HTML 标签。<img> 返回顶替它的文字（见 [take]），其他返回 null */
+    private fun visit(tag: HtmlToken, link: String? = null): String? {
+        if (tag.name == "picture") themed.clear()
+        if (tag.isClosing) {
+            val at = open.indexOfLast { it.name == tag.name }
+            if (at >= 0) open.subList(at, open.size).clear()
+            return null
+        }
+        if (tag.name == "img" && open.none { it.name in HTML_CODE }) {
+            val sources = listOfNotNull(themed[false], tag.attribute("src") ?: firstOfSrcset(tag))
+            return take(sources, collapseSpaces(tag.attribute("alt").orEmpty()), link, themed[true], isIcon(tag))
+        }
+        val theme = if (tag.name == "source") themeOf(tag) else null
+        if (theme != null && open.any { it.name == "picture" }) themed.putIfAbsent(theme, firstOfSrcset(tag))
+        val isOpening = !tag.isText && tag.name !in HTML_VOID && !tag.literal.endsWith("/>")
+        if (isOpening && open.size < MAX_OPEN_TAGS) open += tag
+        return null
+    }
+
+    /** 摘下一张图，返回顶替它的文字：算图的、徽章和图标是空串，用不了的（.svg、补不出地址）是 [alt] */
+    private fun take(
+        sources: List<String>, alt: String, link: String?, dark: String? = null, isIcon: Boolean = false,
+    ): String {
+        changes++
+        val addresses = sources.map(urls::image)
+        if (isIcon || ImageAddress.Hidden in addresses) return ""
+        val address = addresses.firstNotNullOfOrNull { it as? ImageAddress.Usable } ?: return alt
+        val image = BodyImage(
+            url = address.url,
+            darkUrl = (dark?.let(urls::image) as? ImageAddress.Usable)?.url,
+            caption = meaningfulAlt(alt, sources) ?: heading,
+            link = link ?: open.lastOrNull { it.name == "a" }?.attribute("href")?.let(urls::link),
         )
-    }
-
-    /**
-     * 半截 HTML 不以块标签开头就会被当成 markdown 段落：渲染端不认段落里的 <a>，链接会丢，
-     * 原本照字面显示的符号也会变成标记。这时套一层 div；纯文字用不着。
-     */
-    private fun htmlPiece(text: String): String {
-        val isHtmlBlock = parseBlocks(text.substringBefore('\n')).blocks.firstOrNull()?.kind == BlockKind.Html
-        val isPlain = text.none { it in "<&[]*_`~\\" } && blockMarkerAt(text) == null
-        return if (isHtmlBlock || isPlain) text else "<div>$text</div>"
-    }
-
-    /** 段落的半截要单独渲染：切口处的换行反斜杠去掉；开头碰巧像列表、标题的加转义 */
-    private fun paragraphPiece(text: String, isFirst: Boolean, isLast: Boolean): String {
-        val head = if (isFirst) text else escaped(withoutLeadingTags(text.removePrefix("\\\n").trimStart()))
-        return if (isLast) head else head.substring(0, endBeforeBreak(head)).trimEnd()
-    }
-
-    /**
-     * 段落开头独占一行的标签会把后面几行都变成 HTML 块，里面的 markdown 就不渲染了：
-     * 剩下的空标签（</kbd>、<br>）去掉，去不掉的在前面垫一个零宽空格。
-     */
-    private fun withoutLeadingTags(text: String): String {
-        val lines = text.split('\n')
-        val rest = lines.dropWhile { isEmptyMarkup(it) }
-        val startsHtml = rest.size > 1 && parseBlocks(rest.first()).blocks.firstOrNull()?.kind == BlockKind.Html
-        val body = if (rest.size == lines.size) text else rest.joinToString("\n").trimStart()
-        return if (startsHtml) "\u200B$body" else body
-    }
-
-    private fun escaped(text: String): String =
-        blockMarkerAt(text)?.let { text.substring(0, it) + "\\" + text.substring(it) } ?: text
-
-    private fun edited(from: Int, to: Int, edits: List<Edit>): String {
-        val out = StringBuilder()
-        var i = from
-        // 一段里可能有几万处改动、几万个切口：从够得着 [from] 的那处开始看，不从头扫
-        val first = edits.binarySearch { it.start.compareTo(from) }.let { if (it < 0) maxOf(0, -it - 2) else it }
-        for (index in first until edits.size) {
-            val edit = edits[index]
-            if (edit.end <= i) continue
-            if (edit.start >= to) break
-            if (edit.start > i) out.append(src, i, edit.start)
-            // 切口落在改动中间时，替换的文字只在开头那一侧出一次
-            if (edit.start >= from) out.append(edit.replacement)
-            i = edit.end
-        }
-        if (i < to) out.append(src, i, to)
-        return out.toString()
+        held += FoundImage(image, address.forDark)
+        return ""
     }
 
     // MARK: 成段
 
-    private fun appendImage(placed: PlacedImage) {
-        flushText()
-        val image = if (placed.image.link == null) placed.image.copy(link = linkAcross(placed.at)) else placed.image
-        val index = indexByUrl.getOrPut(image.url) {
-            images += image
+    /** 有图等着，而且没有卡在表格、标题、带文字的链接这类不能切开的标签里 */
+    private fun canPlaceHere() = held.isNotEmpty() && open.all { it.name in HTML_WRAPPERS }
+
+    private fun placeHeld() {
+        if (held.isEmpty()) return
+        // 在这里切开也算动过：剩下的半截不能再当成没变的整块
+        changes++
+        held.forEach(::place)
+        held.clear()
+    }
+
+    private fun place(found: FoundImage) {
+        flush()
+        val last = (segments.lastOrNull() as? BodySegment.Image)?.index
+        val twin = lastPlaced
+        lastPlaced = found
+        if (last != null && twin != null && found.forDark != null && twin.forDark == !found.forDark) {
+            // 紧挨着的两张，一张只给深色、一张只给浅色：合成一张
+            val (light, dark) = if (found.forDark) twin.image to found.image else found.image to twin.image
+            images[last] = light.copy(darkUrl = dark.url, link = light.link ?: dark.link)
+            indexByUrl[found.image.url] = last
+            lastPlaced = null
+            return
+        }
+        val index = indexByUrl.getOrPut(found.image.url) {
+            images += found.image
             images.lastIndex
         }
         segments += BodySegment.Image(index)
     }
 
-    private fun linkAcross(at: Int): String? {
-        val anchor = anchorRanges.containing(at)?.let { anchorAcross[it.start] }
-        return anchor?.element?.open?.attribute("href")?.let(urls::link)
+    private fun flush(evenIfBlank: Boolean = false) {
+        if (evenIfBlank || blocks.any(::isShown)) segments += BodySegment.Text(astNode(AstDocument, blocks.toList()))
+        blocks.clear()
     }
+}
 
-    /** 收成一段：掐掉首尾空行，看不见任何东西的不要，补上用到的链接定义 */
-    private fun flushText() {
-        // 只掐普通空白：不换行空格是空列表项的占位，掐了那一行会变成别的结构
-        val lines = pending.toString().trimEnd(*BLANKS)
-        pending.clear()
-        val firstShown = lines.indexOfFirst { it !in BLANKS }.coerceAtLeast(0)
-        val text = lines.substring(lines.lastIndexOf('\n', firstShown) + 1)
-        val local = parseBlocks(text)
-        if (local.blocks.none(::isVisible)) return
-        val missing = referencedLabels(text).mapNotNull { label ->
-            tree.definitions[label]?.takeIf { it.destination != local.definitions[label]?.destination }
-        }
-        // 放在前面：同名定义以先出现的为准，也不会掉进没收尾的代码块里
-        val definitions = if (missing.isEmpty()) "" else missing.joinToString("\n", postfix = "\n\n") { it.source }
-        segments += BodySegment.Text(definitions + text)
-    }
+// MARK: HTML 标签
 
-    private fun isVisible(block: Block): Boolean = when (block.kind) {
-        BlockKind.Definitions -> false
-        BlockKind.Paragraph, BlockKind.Html -> block.leaves.any { !isEmptyMarkup(it.text.text.substring(it.from)) }
-        else -> true
-    }
+/** 写空行也算一整块的，图排在它后面 */
+private val HTML_CONTAINERS = setOf("table", "ul", "ol", "dl", "blockquote")
 
-    /** 方括号里出现过的已知标签。宁多勿少：多带一条定义什么都不会显示 */
-    private fun referencedLabels(text: String): Set<String> {
-        if (tree.definitions.isEmpty()) return emptySet()
-        val labels = LinkedHashSet<String>()
-        var open = -1
-        var i = 0
-        while (i < text.length) {
-            when (text[i]) {
-                '\\' -> i++
-                '[' -> open = i + 1
-                ']' -> {
-                    if (open >= 0) normalizeLabel(text.substring(open, i)).takeIf { it in tree.definitions }?.let { labels += it }
-                    open = -1
-                }
-            }
-            i++
-        }
-        return labels
+/** 只管排版的外壳，可以从中间切开 */
+private val HTML_WRAPPERS = setOf("p", "div", "center", "section", "article", "main", "header", "footer", "figure", "details")
+
+private val HTML_HEADINGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+private val HTML_CODE = setOf("pre", "code")
+private val HTML_VOID = setOf("br", "hr", "img", "input", "source", "wbr", "col", "link", "meta", "embed", "area", "track")
+
+/** 正常正文嵌套不到十层；封顶是为了写坏的输入不拖慢解析 */
+private const val MAX_OPEN_TAGS = 64
+private const val MAX_HEADING_TOKENS = 100
+
+/** 写明的宽或高小于它就是图标 */
+private const val MIN_IMAGE_SIZE = 48.0
+
+private fun headingText(tokens: List<HtmlToken>, at: Int): String {
+    val inside = tokens.subList(at + 1, minOf(tokens.size, at + 1 + MAX_HEADING_TOKENS)).takeWhile { it.name != tokens[at].name }
+    return collapseSpaces(inside.joinToString("") { if (it.isText) decodeEntities(it.literal) else if (it.name == "br") " " else "" })
+}
+
+/** media="(prefers-color-scheme: dark)" → true，light → false，没写 → null */
+private fun themeOf(source: HtmlToken): Boolean? {
+    val scheme = source.attribute("media").orEmpty().lowercase().substringAfter("prefers-color-scheme", "").trimStart(' ', ':')
+    return if (scheme.startsWith("dark")) true else if (scheme.startsWith("light")) false else null
+}
+
+/** "a.png 1x, b.png 2x" 取第一个地址 */
+private fun firstOfSrcset(tag: HtmlToken): String =
+    tag.attribute("srcset").orEmpty().trim().takeWhile { !it.isWhitespace() }.trimEnd(',')
+
+private fun isIcon(image: HtmlToken): Boolean {
+    val style = image.attribute("style").orEmpty().split(';')
+        .associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':', "") }
+    // "40"、"40px" 算写明；百分比说不准实际大小，不算
+    return listOf("width", "height").flatMap { listOfNotNull(image.attribute(it), style[it]) }
+        .mapNotNull { it.trim().lowercase().removeSuffix("px").trim().toDoubleOrNull() }
+        .any { it < MIN_IMAGE_SIZE }
+}
+
+/** 有意义的图注：空的、只是文件名或地址的不算 */
+private fun meaningfulAlt(alt: String, sources: List<String>): String? {
+    val files = sources.map { it.substringBefore('?').substringBefore('#').substringAfterLast('/').replace("%20", " ") }
+    return when {
+        alt.isEmpty() || alt in sources || alt in files -> null
+        alt.startsWith("http://") || alt.startsWith("https://") || hasImageExtension(alt) -> null
+        // 和文件名去掉扩展名一模一样的英文，多半是工具自动填的；中文文件名是人起的，留着
+        alt.all { it.code < 0x80 } && files.any { it.substringBeforeLast('.') == alt } -> null
+        // 往 GitHub 里粘贴截图时自动填的占位
+        alt.equals("image", ignoreCase = true) || alt.equals("img", ignoreCase = true) -> null
+        else -> alt
     }
 }

@@ -55,10 +55,10 @@ class BodyImagesTest {
     }
 
     @Test
-    fun `没有条目链接：相对地址不算图，原文留着`() {
-        val content = parseBody("![甲](a.png)\n\n![乙](https://example.com/b.png)", null)
-        assertEquals(listOf("https://example.com/b.png"), content.images.map { it.url })
-        assertEquals("补不全的原文留着", BodySegment.Text("![甲](a.png)"), content.segments.first())
+    fun `没有条目链接：相对地址不算图，留下 alt`() {
+        val body = "![甲](a.png)\n\n![乙](https://example.com/b.png)"
+        assertEquals(listOf("https://example.com/b.png"), urlsOf(body, null))
+        assertEquals("补不全的留下 alt", listOf("甲", "图0"), outlineOf(body, null))
         assertEquals("条目链接不是网页也一样", emptyList<String>(), urlsOf("![甲](a.png)", "dia://settings"))
     }
 
@@ -107,6 +107,22 @@ class BodyImagesTest {
         assertNull(image.darkUrl)
     }
 
+    @Test
+    fun `GitHub 按深浅分开写的相邻两张合成一张`() {
+        val merged = BodyImage("$RAW/l.png", darkUrl = "$RAW/d.png", caption = "标志")
+        for (body in listOf(
+            "![标志](l.png#gh-light-mode-only)\n![标志](d.png#gh-dark-mode-only)",
+            "![标志](d.png#gh-dark-mode-only)\n\n![标志](l.png#gh-light-mode-only)",
+            "<p>\n<img alt=\"标志\" src=\"d.png#gh-dark-mode-only\">\n<img alt=\"标志\" src=\"l.png#gh-light-mode-only\">\n</p>",
+        )) {
+            assertEquals(body, listOf(merged), imagesOf(body))
+            assertEquals(body, listOf("图0"), outlineOf(body, REPO))
+        }
+        val apart = "![](d.png#gh-dark-mode-only)\n\n隔着字\n\n![](l.png#gh-light-mode-only)"
+        assertEquals("不相邻的不合", listOf("$RAW/d.png", "$RAW/l.png"), urlsOf(apart))
+        assertEquals(".svg 的两张只留一份 alt", listOf("标志"), outlineOf("![标志](l.svg#gh-light-mode-only) ![标志](d.svg#gh-dark-mode-only)", REPO))
+    }
+
     // MARK: 不算图的
 
     @Test
@@ -129,6 +145,25 @@ class BodyImagesTest {
         }
     }
 
+    /** 评审发现的回归：按整个站点判断时，这些站点自己博客里的图也被当成徽章删掉 */
+    @Test
+    fun `有徽章接口的站点，自己的图照常算图`() {
+        val cover = "https://circleci.com/blog/media/posts/q4-pulse/cover.webp"
+        assertEquals(
+            listOf("前文", "图0", "后文"),
+            outlineOf("前文\n\n![封面](/blog/media/posts/q4-pulse/cover.webp)\n\n后文", "https://circleci.com/blog/q4-pulse/"),
+        )
+        for (url in listOf(cover, "https://blog.codacy.com/hs-fs/hubfs/hero-3.png?width=1740&height=450", "https://snyk.io/a/hero.png", "$RAW/docs/badges/shot.png")) {
+            assertEquals(listOf(url), urlsOf("![]($url)"))
+        }
+        val badges = listOf(
+            "https://circleci.com/gh/o/r.svg?style=shield", "https://dl.circleci.com/status-badge/img/gh/o/r/tree/main.svg",
+            "https://app.codacy.com/project/badge/Grade/abc", "https://snyk.io/test/github/o/r/badge.svg",
+            "https://codecov.io/gh/o/r/branch/main/graph/badge.svg", "https://travis-ci.org/o/r.svg?branch=main",
+        )
+        for (url in badges) assertEquals(url, emptyList<String>(), outlineOf("![徽章]($url)", REPO))
+    }
+
     @Test
     fun `写明 48 以上或写百分比的仍算图`() {
         assertEquals(
@@ -141,7 +176,7 @@ class BodyImagesTest {
     fun `代码和注释里的图片写法不算图`() {
         val body = "```md\n![a](a.png)\n<img src=\"b.png\">\n```\n\n行内 `![c](c.png)`\n\n    ![d](d.png)\n\n" +
             "<pre><img src=\"e.png\"></pre>\n\n<!-- ![f](f.png) <img src=\"g.png\"> -->\n\n- 项\n\n  ```\n  ![h](h.png)\n  ```"
-        assertEquals(BodyContent(listOf(BodySegment.Text(body)), emptyList()), parseBody(body, REPO))
+        assertUntouched(body, parseBody(body, REPO))
         assertEquals("代码外面的照常", listOf("$RAW/real.png"), urlsOf("$body\n\n![](real.png)"))
     }
 

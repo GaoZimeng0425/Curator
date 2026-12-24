@@ -10,12 +10,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 一个图片地址能不能当图用 */
 internal sealed interface ImageAddress {
-    data class Usable(val url: String) : ImageAddress
+    /** [forDark]：GitHub 的 #gh-dark-mode-only 是 true，#gh-light-mode-only 是 false，没写是 null */
+    data class Usable(val url: String, val forDark: Boolean?) : ImageAddress
 
-    /** 徽章：不算图，只剩徽章的一行整行去掉 */
-    data object Badge : ImageAddress
+    /** 徽章：不显示 */
+    data object Hidden : ImageAddress
 
-    /** 补不出来、不是 http(s)、或 .svg：不算图，原文留着 */
+    /** 补不出来、不是 http(s)、或 .svg：换成 alt */
     data object Unusable : ImageAddress
 }
 
@@ -32,10 +33,17 @@ internal class BodyUrls(itemUrl: String?) {
     fun image(address: String): ImageAddress {
         val resolved = resolve(address.trim()) ?: return ImageAddress.Unusable
         val url = rawFileUrl(resolved.inRepoPage ?: resolved.url) ?: resolved.url
+        val forDark = when (resolved.url.fragment) {
+            "gh-dark-mode-only" -> true
+            "gh-light-mode-only" -> false
+            else -> null
+        }
         return when {
-            isBadge(url) -> ImageAddress.Badge
-            isSvg(url) -> ImageAddress.Unusable
-            else -> ImageAddress.Usable(url.toString())
+            isBadge(url) -> ImageAddress.Hidden
+            // 深色那张 .svg 不用再给一遍 alt，浅色那张会给
+            isSvg(url) -> if (forDark == true) ImageAddress.Hidden else ImageAddress.Unusable
+            forDark != null -> ImageAddress.Usable(url.newBuilder().fragment(null).build().toString(), forDark)
+            else -> ImageAddress.Usable(url.toString(), null)
         }
     }
 
@@ -125,26 +133,29 @@ private fun rawFileUrl(url: HttpUrl): HttpUrl? {
 
 // MARK: 徽章与 .svg
 
-/** README 里从这些站点引的图只会是徽章（含它们的子域名） */
-private val BADGE_HOSTS = setOf(
-    "shields.io", "badgen.net", "badge.fury.io", "badges.gitter.im", "badgesize.io", "badge.socket.dev",
-    "codecov.io", "coveralls.io", "travis-ci.org", "travis-ci.com", "circleci.com", "ci.appveyor.com",
-    "snyk.io", "codacy.com", "codeclimate.com", "sonarcloud.io", "goreportcard.com", "packagephobia.com",
-    "bestpractices.dev", "bestpractices.coreinfrastructure.org", "securityscorecards.dev", "scorecard.dev",
-    "david-dm.org", "isitmaintained.com", "pepy.tech", "trendshift.io", "komarev.com",
-    "hits.seeyoufarm.com", "hits.dwyl.com", "visitor-badge.laobi.icu", "visitor-badge.glitch.me",
+/** 徽章接口的地址开头。只写到接口这一层：circleci.com 这类站点自己也有博客和真图片 */
+private val BADGE_ENDPOINTS = listOf(
+    "img.shields.io/", "badgen.net/", "flat.badgen.net/", "circleci.com/gh/", "ci.appveyor.com/api/projects/status/",
+    "komarev.com/ghpvc/", "david-dm.org/",
 )
 
 private val RASTER_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".heic", ".ico")
 
 private fun isBadge(url: HttpUrl): Boolean {
-    if (BADGE_HOSTS.any { url.host == it || url.host.endsWith(".$it") }) return true
-    val segments = url.pathSegments.map { it.lowercase() }
-    val file = segments.last()
-    // GitHub Actions 的 …/badge.svg；其他站点的 /badge/<项目>（真图片文件除外：可能是仓库里 badges/ 目录下的图）
-    return file == "badge.svg" ||
-        (segments.any { it == "badge" || it == "badges" } && RASTER_EXTENSIONS.none(file::endsWith))
+    val address = url.host + url.encodedPath
+    if (BADGE_ENDPOINTS.any(address::startsWith)) return true
+    // badge.fury.io、badges.gitter.im：整台主机只发徽章，.png 也是
+    if (isNamedBadge(url.host)) return true
+    if (url.host.removePrefix("api.").removePrefix("app.") in TRAVIS_HOSTS && isSvg(url)) return true
+    // …/badge.svg、/badge/<项目>、/status-badge/…、/project_badges/…；真图片文件除外，可能是仓库里 badges/ 目录下的图
+    return RASTER_EXTENSIONS.none(url.pathSegments.last().lowercase()::endsWith) && url.pathSegments.any(::isNamedBadge)
 }
+
+private fun isNamedBadge(name: String): Boolean =
+    name.lowercase().split('-', '_', '.').any { it == "badge" || it == "badges" }
+
+/** 徽章没有单独的路径：/<用户>/<项目>.svg */
+private val TRAVIS_HOSTS = setOf("travis-ci.org", "travis-ci.com")
 
 private fun isSvg(url: HttpUrl): Boolean {
     val file = url.pathSegments.last().lowercase()
@@ -157,9 +168,7 @@ internal fun hasImageExtension(name: String): Boolean {
     return lower.endsWith(".svg") || RASTER_EXTENSIONS.any(lower::endsWith)
 }
 
+private val SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+
 /** 小写的协议名；相对地址返回 null */
-internal fun schemeOf(address: String): String? {
-    val colon = address.indexOfFirst { !it.isAsciiLetter() && !it.isAsciiDigit() && it !in "+-." }
-    if (colon <= 0 || address[colon] != ':' || !address[0].isAsciiLetter()) return null
-    return address.substring(0, colon).lowercase()
-}
+private fun schemeOf(address: String): String? = SCHEME.find(address)?.groupValues?.get(1)?.lowercase()
