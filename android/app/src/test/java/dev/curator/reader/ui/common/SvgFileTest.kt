@@ -106,80 +106,12 @@ class SvgFileTest {
         assertNull(read(nested(100_000)))
     }
 
-    /** 每层引用上一层 [times] 次，画出来是 times 的 levels 次方个 */
-    private fun doubling(levels: Int, times: Int, reference: (Int) -> String) = buildString {
-        append("<svg viewBox=\"0 0 100 100\"><g id=\"l0\"><rect width=\"1\" height=\"1\"/></g>")
-        for (level in 1..levels) append("<g id=\"l$level\">").append(reference(level - 1).repeat(times)).append("</g>")
-        append("</svg>")
-    }
-
-    @Test
-    fun `层层引用、越滚越多的不画`() {
-        val use = { level: Int -> "<use xlink:href=\"#l$level\"/>" }
-        assertEquals("正常的引用照画", SvgSize(100.0, 100.0), read(doubling(3, 10, use))?.size)
-        assertNull("一千万个", read(doubling(7, 10, use)))
-        assertNull("藏在 fill、mask 里的", read(doubling(7, 10) { "<rect mask=\"url(#l$it)\"/>" }))
-    }
-
-    @Test
-    fun `自己引用自己的不画`() {
-        assertNull(read("<svg viewBox=\"0 0 100 100\"><g id=\"a\"><use href=\"#a\"/></g></svg>"))
-        assertEquals("链接指回自己不算", SvgSize(100.0, 100.0), read("<svg viewBox=\"0 0 100 100\"><g id=\"a\"><a href=\"#a\"/></g></svg>")?.size)
-    }
-
-    @Test
-    fun `写在 style 里的引用也算，蒙版每用一次画两遍`() {
-        fun styled(levels: Int, times: Int) = buildString {
-            append("<svg viewBox=\"0 0 100 100\"><style>")
-            for (level in 1..levels) append(".m$level { mask: url(#l${level - 1}) }\n")
-            append("</style><g id=\"l0\"><rect width=\"1\" height=\"1\"/></g>")
-            for (level in 1..levels) append("<mask id=\"l$level\">").append("<rect class=\"m$level\"/>".repeat(times)).append("</mask>")
-            append("</svg>")
-        }
-        assertEquals(SvgSize(100.0, 100.0), read(styled(3, 10))?.size)
-        assertNull(read(styled(9, 10)))
-        assertNull("每层只用一次，套 20 层也有上百万个", read(styled(20, 1)))
-    }
-
-    // MARK: 图层
-
-    private fun maxEdgeOf(inside: String) = read("<svg viewBox=\"0 0 100 100\">$inside</svg>")?.maxEdge
-
-    private fun nested(times: Int, open: String) = open.repeat(times) + "<rect/>" + "</g>".repeat(times)
-
-    @Test
-    fun `半透明一层套一层：层数越多画得越小，太多就不画`() {
-        val open = "<g opacity=\"0.9\">"
-        assertEquals("平常的几层不缩", 4096, maxEdgeOf(nested(3, open)))
-        assertEquals("画布加 15 层图层，一共还是 256MB", 2048, maxEdgeOf(nested(15, open)))
-        assertEquals(1024, maxEdgeOf(nested(63, open)))
-        assertNull(maxEdgeOf(nested(64, open)))
-        assertEquals("并排的不同时占内存", 4096, maxEdgeOf(nested(1, open).repeat(500)))
-        assertEquals("不透明的不开图层", 4096, maxEdgeOf(nested(64, "<g opacity=\"1\" fill-opacity=\"0.5\">")))
-    }
-
-    @Test
-    fun `又扁又长的画布小，多几层也不用缩`() {
-        val inside = nested(15, "<g opacity=\"0.9\">")
-        assertEquals(4096, read("<svg viewBox=\"0 0 400 100\">$inside</svg>")?.maxEdge)
-    }
-
-    @Test
-    fun `半透明写在 style 属性、style 标签里都算`() {
-        fun styled(css: String, open: String) = maxEdgeOf("<style>$css</style>" + nested(15, open))
-        assertEquals(2048, maxEdgeOf(nested(15, "<g style=\"fill:red; opacity:.9\">")))
-        assertEquals("字符写成编号", 2048, maxEdgeOf(nested(15, "<g opacity=\"&#46;9\">")))
-        assertEquals(2048, styled(".x, .a { fill: red; opacity: .9 }", "<g class=\"b a\">"))
-        assertEquals(2048, styled("<![CDATA[ /* 注 } */ @media all { svg > g.a:not(.c) { opacity: 0.9 } } ]]>", "<g class=\"a\">"))
-        assertEquals("* 连根和 rect 一起算，17 层", 1930, styled("* { opacity: 0.9 }", "<g>"))
-        assertEquals("对不上的规则不算", 4096, styled(".c { opacity: .9 } rect.a { opacity: .9 } .a { fill-opacity: .9 }", "<g class=\"a\">"))
-    }
-
-    @Test
-    fun `蒙版：自己一张，画完再叠两张，加上蒙版里面的`() {
-        fun masked(times: Int, inside: String) = maxEdgeOf("<mask id=\"m\">$inside</mask>" + nested(times, "<g mask=\"url(#m)\">"))
-        assertEquals("最常见的一层蒙版不缩", 4096, masked(1, "<rect/>"))
-        assertEquals("1 + 2 + 蒙版里面 12", 2048, masked(1, nested(12, "<g opacity=\"0.5\">")))
+    @Test(timeout = 10_000)
+    fun `标签太多的不画`() {
+        fun many(count: Int) = "<svg viewBox=\"0 0 100 100\">" + "<g/>".repeat(count) + "</svg>"
+        assertEquals(SvgSize(100.0, 100.0), read(many(150_000))?.size)
+        assertNull(read(many(200_000)))
+        assertNull("切到上限就停，后面没收尾也不去看", read(many(1_200_000) + "<"))
     }
 
     // MARK: DOCTYPE 里的实体
@@ -209,5 +141,14 @@ class SvgFileTest {
         val picture = "data:image/png;base64," + "A".repeat(4_000_000)
         val svg = read("<svg viewBox=\"0 0 100 100\"><image href=\"$picture\"/><image href=\"https://example.com/a.png\"/></svg>")
         assertEquals(listOf(picture.length), svg?.embedded?.map { it.length })
+    }
+
+    @Test
+    fun `嵌着的位图不管写在哪个属性里、怎么写都找得到`() {
+        val png = "data:image/png;base64,AAAA"
+        fun embedded(inside: String) = read("<svg viewBox=\"0 0 100 100\">$inside</svg>")?.embedded
+        assertEquals(listOf(png), embedded("<image xl:href='$png'/>"))
+        assertEquals("字符写成编号", listOf(png), embedded("<image href=\"&#x64;at&#0000000097;:image/png;base64,AAAA\"/>"))
+        assertEquals("前面有不相干的 data:", png, embedded("<text>data: a</text><image href=\"$png\"/>")?.last())
     }
 }

@@ -1,6 +1,12 @@
 package dev.curator.reader.ui.common
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.util.Base64
 import coil.ImageLoader
 import coil.annotation.ExperimentalCoilApi
@@ -12,20 +18,25 @@ import coil.fetch.SourceResult
 import coil.request.Options
 import coil.size.Dimension
 import coil.size.Scale
-import coil.size.Size
 import coil.size.isOriginal
+import com.caverock.androidsvg.SVG
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
-import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString.Companion.toByteString
 
 /** 嵌着的位图加起来最多这么多像素：AndroidSVG 按原尺寸整张解开，不缩 */
 private const val MAX_EMBEDDED_PIXELS = 4096L * 4096L
 
-/** 正常的不到 1 秒；画的时候每层元素递归几次，普通线程的栈不够宽裕 */
-private val drawings = TimeBoxed("draw-svg", limitMs = 10_000, stackBytes = 16L shl 20)
+/** 一张最多画这么久，到了由 [DrawingWatch] 停下来。正常的不到 1 秒 */
+private const val DRAW_LIMIT_MS = 10_000L
+
+/**
+ * 画的时候每层元素递归几次，普通线程的栈不够宽裕，单独起一条。
+ * AndroidSVG 有两处能很久不碰画布（层层套的 clip-path、宽是 0 的图案），[DrawingWatch] 停不住，
+ * 所以外面再等一道，多给 2 秒。
+ */
+private val drawings = TimeBoxed("draw-svg", limitMs = DRAW_LIMIT_MS + 2_000, stackBytes = 16L shl 20)
 
 private val svgDecoders = SvgDecoder.Factory()
 
@@ -39,7 +50,7 @@ internal object SvgPictures : Decoder.Factory {
 }
 
 /**
- * 画一张网上来的 SVG：先用 [readSvg] 看一遍，再交给 Coil 的 [SvgDecoder]。
+ * 画一张网上来的 SVG：先用 [readSvg] 看一遍，再交给 AndroidSVG，画的时候 [DrawingWatch] 在旁边看着。
  * 解不开的、过大的、画不完的报 [NotPictureException]；没取回来的照原样抛 IOException，界面上还能重试。
  */
 internal class SvgDrawing(
@@ -67,26 +78,91 @@ internal class SvgDrawing(
     }
 
     private fun draw(bytes: ByteArray): DecodeResult {
-        val svg = readSvg(bytes) ?: throw NotPictureException("SVG 读不懂或画不起")
+        val svg = readSvg(bytes) ?: throw NotPictureException("SVG 读不懂或太大")
         if (!accepts(svg.size)) throw NotPictureException("SVG 太小：${svg.size}")
         if (svg.embedded.sumOf(::pixelsIn) > MAX_EMBEDDED_PIXELS) throw NotPictureException("SVG 里嵌的位图太大")
-        turnOffEntities()
-        val drawing = ImageSource(Buffer().write(svg.bytes), options.context)
-        val sized = options.copy(size = targetFor(svg), scale = Scale.FIT)
-        return runBlocking { SvgDecoder(drawing, sized).decode() }
+        val bitmap = render(svg)
+        return DecodeResult(BitmapDrawable(options.context.resources, bitmap), isSampled = true)
     }
 
-    private fun targetFor(svg: SvgFile): Size {
+    private fun render(svg: SvgFile): Bitmap {
+        val deadline = System.nanoTime() + DRAW_LIMIT_MS * 1_000_000
+        val watch = DrawingWatch { System.nanoTime() > deadline }
+        // 默认会展开文件里自定义的实体，几行就能膨胀到几 GB
+        SVG.setInternalEntitiesEnabled(false)
+        val picture = SVG.getFromInputStream(svg.bytes.inputStream()).apply {
+            setDocumentWidth("100%")
+            setDocumentHeight("100%")
+        }
+        // 先在一个像素上空画一遍，数出同时开几张图层，才知道画多大放得下
+        picture.drawOn(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), svg.canvasWidth, svg.canvasHeight, watch)
+        val maxEdge = maxEdgeFor(svg.canvasWidth, svg.canvasHeight, watch.mostLayers)
+            ?: throw NotPictureException("SVG 同时开着 ${watch.mostLayers} 张图层，放不下")
+        val (width, height) = targetFor(svg, maxEdge)
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            .also { picture.drawOn(it, width.toDouble(), height.toDouble(), watch) }
+    }
+
+    private fun SVG.drawOn(bitmap: Bitmap, width: Double, height: Double, watch: DrawingWatch) =
+        renderToCanvas(WatchedCanvas(bitmap, watch), RectF(0f, 0f, width.toFloat(), height.toFloat()))
+
+    private fun targetFor(svg: SvgFile, maxEdge: Int): Pair<Int, Int> {
         val asked = if (options.size.isOriginal) null else options.size
-        val (width, height) = drawSize(
+        return drawSize(
             width = svg.canvasWidth,
             height = svg.canvasHeight,
             targetWidth = asked?.width.pixelsOr(if (asked == null) svg.canvasWidth else Double.MAX_VALUE),
             targetHeight = asked?.height.pixelsOr(if (asked == null) svg.canvasHeight else Double.MAX_VALUE),
             fill = options.scale == Scale.FILL,
-            maxEdge = svg.maxEdge,
+            maxEdge = maxEdge,
         )
-        return Size(width, height)
+    }
+}
+
+/** 每动一下都先问 [watch]。AndroidSVG 1.4 只用到这几种画法，每个元素画完都要 restore 一次 */
+private class WatchedCanvas(bitmap: Bitmap, private val watch: DrawingWatch) : Canvas(bitmap) {
+    override fun save(): Int {
+        watch.step(saveCount)
+        return super.save()
+    }
+
+    override fun restore() {
+        watch.step(saveCount)
+        super.restore()
+    }
+
+    @Deprecated("AndroidSVG 用的是带 saveFlags 的老写法")
+    override fun saveLayer(bounds: RectF?, paint: Paint?, saveFlags: Int): Int {
+        watch.openLayer(saveCount)
+        @Suppress("DEPRECATION")
+        return super.saveLayer(bounds, paint, saveFlags)
+    }
+
+    @Deprecated("AndroidSVG 用的是带 saveFlags 的老写法")
+    override fun saveLayerAlpha(bounds: RectF?, alpha: Int, saveFlags: Int): Int {
+        watch.openLayer(saveCount)
+        @Suppress("DEPRECATION")
+        return super.saveLayerAlpha(bounds, alpha, saveFlags)
+    }
+
+    override fun drawPath(path: Path, paint: Paint) {
+        watch.step(saveCount)
+        super.drawPath(path, paint)
+    }
+
+    override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+        watch.step(saveCount)
+        super.drawText(text, x, y, paint)
+    }
+
+    override fun drawTextOnPath(text: String, path: Path, hOffset: Float, vOffset: Float, paint: Paint) {
+        watch.step(saveCount)
+        super.drawTextOnPath(text, path, hOffset, vOffset, paint)
+    }
+
+    override fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) {
+        watch.step(saveCount)
+        super.drawBitmap(bitmap, left, top, paint)
     }
 }
 
@@ -95,19 +171,15 @@ private fun Dimension?.pixelsOr(other: Double): Double = (this as? Dimension.Pix
 /** 比 [limit] 长的返回 null，不把整个文件读进来 */
 private fun BufferedSource.readAtMost(limit: Long): ByteArray? = if (request(limit + 1)) null else readByteArray()
 
+/** 一个 data: 地址解开有多少像素；字体这些不是位图的、写坏了的算 0，AndroidSVG 也不会画 */
 private fun pixelsIn(dataUrl: String): Long {
-    val image = Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
+    if (";base64," !in dataUrl) return 0
+    val image = try {
+        Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
+    } catch (_: IllegalArgumentException) {
+        return 0
+    }
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(image, 0, image.size, size)
-    return size.outWidth.toLong() * size.outHeight
-}
-
-/**
- * AndroidSVG 默认会展开文件里自定义的实体，几行就能膨胀到几 GB，这里关掉。
- * coil-svg 没有把 AndroidSVG 放进编译路径，只能按名字调；版本跟着 coil-svg 锁定。
- */
-private fun turnOffEntities() {
-    Class.forName("com.caverock.androidsvg.SVG")
-        .getMethod("setInternalEntitiesEnabled", Boolean::class.javaPrimitiveType)
-        .invoke(null, false)
+    return maxOf(size.outWidth, 0).toLong() * maxOf(size.outHeight, 0)
 }

@@ -62,6 +62,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // 2026-12-24：README 里的 .svg 图（用户点头；与 coil-compose 同版本）
     implementation("io.coil-kt:coil-svg:2.7.0")
+    // coil-svg 2.7.0 自己带的就是这一版，写明是为了直接调它；升 coil-svg 时一起核对
+    implementation("com.caverock:androidsvg-aar:1.4")
     // FR7.1：扫码配对
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

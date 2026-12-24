@@ -1,8 +1,6 @@
 package dev.curator.reader.ui.common
 
-import kotlin.math.sqrt
-
-// 网上来的 SVG，画之前先看一遍：自己写了多大、画不画得起。全是纯函数，真正画在 SvgDrawing.kt。
+// 网上来的 SVG，画之前先看一遍：自己写了多大、有没有大得离谱。全是纯函数，真正画在 SvgDrawing.kt。
 
 /** 正文的 <img> 写明的显示大小（像素），没写的那边是 null */
 data class ShownSize(val width: Double? = null, val height: Double? = null) {
@@ -30,9 +28,7 @@ internal class SvgFile(
     val size: SvgSize,
     val canvasWidth: Double,
     val canvasHeight: Double,
-    /** 画出来的长边最多这么多像素 */
-    val maxEdge: Int,
-    /** 里面嵌的位图（data: 地址） */
+    /** 里面的 data: 地址，嵌着的位图和字体都在里头 */
     val embedded: List<String>,
 )
 
@@ -40,38 +36,28 @@ internal class SvgFile(
 internal const val MAX_SVG_BYTES = 5 shl 20
 
 /** 画出来的长边最多这么多像素，和大图页的解码上限一致：一张最多占 64MB */
-private const val MAX_EDGE_PX = 4096
-
-/** 图层太多、要缩到比它还小才画得下的，不画 */
-private const val MIN_EDGE_PX = 1024
-
-/** 画布和同时开着的图层，加起来最多这么多像素（256MB） */
-private const val MAX_SURFACE_PIXELS = 4.0 * MAX_EDGE_PX * MAX_EDGE_PX
+internal const val MAX_EDGE_PX = 4096
 
 /** 宽高和 viewBox 都没写时，浏览器按这个大小显示 */
 private const val DEFAULT_WIDTH = 300.0
 private const val DEFAULT_HEIGHT = 150.0
 
-/** 读不懂、画不起的返回 null */
+/** 读不懂、太多、太深的返回 null */
 internal fun readSvg(bytes: ByteArray): SvgFile? {
     val text = expandShortEntities(String(bytes, Charsets.ISO_8859_1), MAX_SVG_BYTES) ?: return null
-    val tags = svgTags(text) ?: return null
-    val root = tags.firstOrNull()?.takeIf { it.name == "svg" && !it.isClosing } ?: return null
-    val cost = costOf(text, tags) ?: return null
+    val root = rootTag(text)?.takeIf { it.name == "svg" && !it.isClosing } ?: return null
 
     val width = pixelsOf(root.attributes["width"])
     val height = pixelsOf(root.attributes["height"])
     val box = viewBoxOf(root.attributes["viewBox"])
     val (canvasWidth, canvasHeight) = box ?: Pair(width ?: DEFAULT_WIDTH, height ?: DEFAULT_HEIGHT)
-    val maxEdge = maxEdgeFor(canvasWidth, canvasHeight, cost.layers) ?: return null
     val viewBox = if (box != null) "" else " viewBox=\"0 0 $canvasWidth $canvasHeight\""
     return SvgFile(
         bytes = StringBuilder(text).insert(root.nameEnd, viewBox).toString().toByteArray(Charsets.ISO_8859_1),
         size = sizeOf(width, height, box),
         canvasWidth = canvasWidth,
         canvasHeight = canvasHeight,
-        maxEdge = maxEdge,
-        embedded = tags.filter { it.name == "image" }.mapNotNull(SvgTag::href).filter { it.startsWith("data:") },
+        embedded = dataUrlsIn(text),
     )
 }
 
@@ -83,16 +69,6 @@ private fun sizeOf(width: Double?, height: Double?, box: Pair<Double, Double>?):
         height != null -> SvgSize(height * boxWidth / boxHeight, height)
         else -> SvgSize(boxWidth, boxHeight)
     }
-}
-
-/**
- * 长边最多画到多少像素。同时要开的图层每张都和画布一样大，层数多就把画布缩小，总量不超过 [MAX_SURFACE_PIXELS]；
- * 缩过了头、看不清的返回 null。只看文件自己，不看要多大：不能小图画得出来、点开大图又说不是图。
- */
-internal fun maxEdgeFor(width: Double, height: Double, layers: Int): Int? {
-    val ratio = minOf(width, height) / maxOf(width, height)
-    val edge = sqrt(MAX_SURFACE_PIXELS / (ratio * (1 + layers)))
-    return if (edge < MIN_EDGE_PX) null else minOf(edge, MAX_EDGE_PX.toDouble()).toInt()
 }
 
 /**

@@ -4,7 +4,7 @@ package dev.curator.reader.ui.common
 // 文字按 ISO-8859-1 读进来，一个字节一个字符；标签名和要看的属性都是 ASCII。
 
 /** 一个标签，在 [text] 的 [start] 到 [end]（最后那个 > 的位置） */
-internal class SvgTag(private val text: String, val start: Int, val end: Int) {
+internal class SvgTag(private val text: String, start: Int, private val end: Int) {
     val isClosing = text[start + 1] == '/'
     val isEmpty = text[end - 1] == '/'
     private val nameStart = if (isClosing) start + 2 else start + 1
@@ -26,29 +26,53 @@ internal class SvgTag(private val text: String, val start: Int, val end: Int) {
             }
         }
     }
-
-    val href: String? get() = attributes["href"] ?: attributes["xlink:href"]
 }
 
 private val QUOTES = charArrayOf('"', '\'')
 private val QUOTES_OR_END = charArrayOf('"', '\'', '>')
 
-/** 所有标签；注释、CDATA、DOCTYPE 略过。有没收尾的返回 null */
-internal fun svgTags(text: String): List<SvgTag>? {
-    val tags = ArrayList<SvgTag>()
+/** 标签比它多就不画，切到这么多就停：AndroidSVG 每个元素都要建一个对象 */
+private const val MAX_TAGS = 200_000
+
+/** 套得比它深就不画：正常的几十层，画的时候每层都要递归 */
+private const val MAX_DEPTH = 200
+
+/** 第一个标签；注释、CDATA、DOCTYPE 略过。后面有没收尾的、太多、套得太深的返回 null */
+internal fun rootTag(text: String): SvgTag? {
+    var root: SvgTag? = null
+    var count = 0
+    var depth = 0
     var at = text.indexOf('<')
     while (at >= 0) {
+        var tag: SvgTag? = null
         val end = when {
             text.startsWith("<!--", at) -> text.indexOf("-->", at + 4)
             text.startsWith("<![CDATA[", at) -> text.indexOf("]]>", at)
             text.startsWith("<?", at) -> text.indexOf("?>", at)
             text.startsWith("<!", at) -> doctypeEnd(text, at)
-            else -> tagEnd(text, at).also { if (it > at + 1) tags += SvgTag(text, at, it) }
+            else -> tagEnd(text, at).also { if (it > at + 1) tag = SvgTag(text, at, it) }
         }
         if (end < 0) return null
+        tag?.let {
+            root = root ?: it
+            count++
+            if (it.isClosing) depth-- else if (!it.isEmpty) depth++
+        }
+        if (count > MAX_TAGS || depth > MAX_DEPTH) return null
         at = text.indexOf('<', end)
     }
-    return tags
+    return root
+}
+
+/** 全文里的 data: 地址，不管写在哪个标签、哪个属性里：都算上，免得漏认写法 */
+internal fun dataUrlsIn(text: String): List<String> = buildList {
+    val plain = decodeCharacters(text)
+    var at = plain.indexOf("data:")
+    while (at >= 0) {
+        val end = plain.indexOfAny(QUOTES, at).takeIf { it >= 0 } ?: plain.length
+        add(plain.substring(at, end))
+        at = plain.indexOf("data:", end)
+    }
 }
 
 private fun tagEnd(text: String, start: Int): Int {
@@ -68,7 +92,7 @@ private fun doctypeEnd(text: String, start: Int): Int {
 
 // MARK: 实体
 
-private val CHARACTER = Regex("&#(?:([0-9]{1,7})|[xX]([0-9a-fA-F]{1,6}));")
+private val CHARACTER = Regex("&#(?:0*([0-9]{1,7})|[xX]0*([0-9a-fA-F]{1,6}));")
 
 /** &#46; 这种按编号写的字符 */
 private fun decodeCharacters(value: String): String = if ("&#" !in value) value else CHARACTER.replace(value) { match ->
