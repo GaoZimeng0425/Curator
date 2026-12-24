@@ -173,11 +173,13 @@ struct WikiPageDetailView: View {
                 }
             }
             Divider()
-            MarkdownBodyView(
-                markdown: WikiPageRender.markdown(page.body) { library.item(id: $0)?.title },
-                sourceURL: nil,
-                onOpenItem: { library.revealItem(id: $0) }
-            )
+            DetailImageScope {
+                MarkdownBodyView(
+                    markdown: WikiPageRender.markdown(page.body) { library.item(id: $0)?.title },
+                    sourceURL: nil,
+                    onOpenItem: { library.revealItem(id: $0) }
+                )
+            }
             // 与条目正文同一个读宽：文字区封顶 detailMaxWidth、居中
             .frame(maxWidth: Design.Metrics.detailMaxWidth + Design.Metrics.quoteHang * 2)
             .padding(.horizontal, -Design.Metrics.quoteHang)

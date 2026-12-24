@@ -12,6 +12,7 @@ import SwiftUI
 
 struct WikiListView: View {
     @Environment(WikiLibrary.self) private var library
+    @Environment(ImageViewerCenter.self) private var imageViewer
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.designDensity) private var density
 
@@ -484,7 +485,8 @@ extension WikiListView {
     }
 
     private func isDeleteShortcut(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command), !isTextEditing else { return false }
+        // 大图开着时底下的条目看不见，不给删
+        guard event.modifierFlags.contains(.command), !isTextEditing, !imageViewer.isPresented else { return false }
         return event.charactersIgnoringModifiers == "\u{7F}"
     }
 
