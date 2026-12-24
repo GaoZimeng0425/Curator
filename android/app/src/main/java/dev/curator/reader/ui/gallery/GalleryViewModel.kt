@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.curator.reader.ui.detail.BodyStore
 
-/** 详情看图要跨旋转留着的东西；整个应用一份，挂在 Activity 上 */
+/** 详情看图要跨旋转留着的东西；连着一个资料库时只有一份，挂在 LibrarySession 上 */
 class GalleryViewModel : ViewModel() {
     val ledger = ImageLedger()
     val viewer = ImageViewerState(ledger)

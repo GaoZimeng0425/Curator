@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
@@ -93,38 +95,50 @@ fun ReaderApp() {
     val colors = LocalReaderColors.current
     val info = currentWindowAdaptiveInfo()
     val twoPane = padLayoutMode(info.windowSizeClass.minWidthDp) == PadLayoutMode.TwoPane
-    val pad = rememberSaveable(saver = PadState.Saver) { PadState() }
     // 回到前台：把失败的部分重取一次（2026-12-01：此前「再打开 App」仍停在「无法连接」）
     LifecycleResumeEffect(vm) {
         vm.retryFailed()
         onPauseOrDispose { }
     }
-    // 断开连接 = 离开了资料库：双栏里的选中、侧栏、来源这些都回到初始
-    LaunchedEffect(vm.connection) {
-        if (vm.connection == null) pad.reset()
-    }
 
     // 安全距离单点：Bg 底铺满全屏（系统栏区域同色，视觉无缝），
     // 内容统一 safeDrawingPadding 退避状态栏/导航条/挖孔——修「没有安全距离」。
-    val gallery: GalleryViewModel = viewModel()
-    CompositionLocalProvider(LocalGallery provides gallery) {
-        Surface(Modifier.fillMaxSize(), color = colors.Bg) {
-            // 大图开着时读屏软件只念大图页
-            val covered = if (gallery.viewer.isOpen) Modifier.clearAndSetSemantics { } else Modifier
-            Box(Modifier.fillMaxSize().safeDrawingPadding().then(covered)) {
-                val connection = vm.connection
-                if (connection == null) {
-                    ConnectScreen(vm)
-                } else if (twoPane) {
-                    PadRoot(vm, info, pad)
-                } else {
-                    PhoneRoot(vm, pad)
+    Surface(Modifier.fillMaxSize(), color = colors.Bg) {
+        val session = vm.session
+        if (session == null) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) { ConnectScreen(vm) }
+        } else {
+            // 换了资料库就整棵重来：导航、选中、滚动位置、各页的 ViewModel 都不带过去
+            key(session.id) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides session) {
+                    LibraryRoot(vm, info, twoPane)
                 }
             }
-            // 写在最后：盖住整个窗口（含系统栏区域），返回键也先归它
-            ImageViewer()
         }
     }
+}
+
+/** 连着一个资料库时的全部界面。这里往下建的 ViewModel 都挂在 [LibrarySession] 上，断开或换连接时一起清掉 */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun LibraryRoot(vm: AppViewModel, info: WindowAdaptiveInfo, twoPane: Boolean) {
+    val pad = rememberSaveable(saver = PadState.Saver) { PadState() }
+    val gallery: GalleryViewModel = viewModel()
+    CompositionLocalProvider(LocalGallery provides gallery) {
+        // 大图开着时读屏软件只念大图页
+        val covered = if (gallery.viewer.isOpen) Modifier.clearAndSetSemantics { } else Modifier
+        Box(Modifier.fillMaxSize().safeDrawingPadding().then(covered)) {
+            if (twoPane) PadRoot(vm, info, pad) else PhoneRoot(vm, pad)
+        }
+        // 写在最后：盖住整个窗口（含系统栏区域），返回键也先归它
+        ImageViewer()
+    }
+}
+
+/** 开关 Pad 右栏的设置；上次扫码没成功的原因不带进来 */
+private fun toggleSettings(vm: AppViewModel, pad: PadState) {
+    vm.clearConnectError()
+    pad.settingsOpen = !pad.settingsOpen
 }
 
 // MARK: 手机单栏（FR8.1 首验形态）——修订 15 起只多了一件事：把「正在看的是哪一条」记到 pad.selectedId 上
@@ -150,7 +164,11 @@ private fun PhoneRoot(vm: AppViewModel, pad: PadState) {
                 onOpenItem = openItem,
                 onOpenSearch = { nav.navigate("search") },
                 onChangeConnection = changeConnection,
-                onOpenSettings = { nav.navigate("settings") },
+                onOpenSettings = {
+                    // 上次扫码没成功的原因不带进来
+                    vm.clearConnectError()
+                    nav.navigate("settings")
+                },
                 // 修订 14：抽屉的「B 站」「Dia」→ 来源列表页（只读 Mac 上保存下来的清单；收藏在详情页一条条点）
                 onOpenSource = { sourceId -> nav.openSource(sourceId) },
                 // 2026-12-01：Wiki（Mac 能看的手机也要能看）
@@ -196,7 +214,7 @@ private fun PhoneRoot(vm: AppViewModel, pad: PadState) {
             )
         }
         composable("settings") {
-            SettingsScreen(vm = vm, onBack = { nav.popBackStack() })
+            SettingsScreen(vm = vm, onBack = { nav.popBackStack() }, onDisconnect = changeConnection)
         }
         // 修订 14：来源列表页 + 来源条目详情页（ui/source）；已在库的条目直接开上面那个库详情
         sourceRoutes(
@@ -329,7 +347,7 @@ private fun PadRoot(vm: AppViewModel, info: WindowAdaptiveInfo, pad: PadState) {
                         vm.selectStatus(raw)
                         pad.showLibrary()
                     },
-                    onToggleSettings = { pad.settingsOpen = !pad.settingsOpen },
+                    onToggleSettings = { toggleSettings(vm, pad) },
                 )
             }
             VerticalDivider(color = colors.Border, thickness = 0.5.dp)
@@ -455,7 +473,7 @@ private fun PadListPane(
                 vm.selectStatus(raw)
                 pad.showLibrary()
             },
-            onToggleSettings = { pad.settingsOpen = !pad.settingsOpen },
+            onToggleSettings = { toggleSettings(vm, pad) },
         )
 
         PadPane.Search -> SearchScreen(
@@ -517,7 +535,7 @@ private fun PadListPane(
 private fun PadDetailPane(vm: AppViewModel, pad: PadState, wikiVm: WikiViewModel, onChangeConnection: () -> Unit) {
     when {
         // 设置占着右栏：点左栏任一条目让位回去
-        pad.settingsOpen -> SettingsScreen(vm = vm, onBack = null)
+        pad.settingsOpen -> SettingsScreen(vm = vm, onBack = null, onDisconnect = onChangeConnection)
         pad.pane == PadPane.Source -> {
             val sourceId = pad.sourceId
             if (sourceId == null) {
@@ -560,27 +578,17 @@ private fun PadDetailPane(vm: AppViewModel, pad: PadState, wikiVm: WikiViewModel
     }
 }
 
-/** pad 里的 Wiki ViewModel：挂在 Activity 上；key 带仓库实例（换过连接就是另一个仓库） */
+/** pad 里的 Wiki ViewModel：挂在 [LibrarySession] 上（双栏没有 NavBackStackEntry 可挂） */
 @Composable
-private fun padWikiViewModel(vm: AppViewModel): WikiViewModel {
-    val repo = checkNotNull(vm.repository) { "Wiki 只在已连接 Curator 后可达" }
-    return viewModel(key = "pad-wiki:${System.identityHashCode(repo)}", factory = WikiViewModel.factory(vm))
-}
+private fun padWikiViewModel(vm: AppViewModel): WikiViewModel =
+    viewModel(key = "pad-wiki", factory = WikiViewModel.factory(vm))
 
-/**
- * pad 双栏里来源的 ViewModel：挂在 Activity 上（双栏没有 NavBackStackEntry 可挂）。
- * key 带上仓库实例——换过连接就是另一个仓库，不能再用拿着旧仓库的那个实例。
- */
+/** pad 双栏里来源的 ViewModel：同样挂在 [LibrarySession] 上，一个来源一个 */
 @Composable
-private fun padSourceViewModel(vm: AppViewModel, sourceId: String): SourceViewModel {
-    val repo = checkNotNull(vm.repository) { "来源列表只在已连接 Curator 后可达" }
-    return viewModel(
-        key = "pad-source:$sourceId:${System.identityHashCode(repo)}",
-        factory = SourceViewModel.factory(vm, sourceId),
-    )
-}
+private fun padSourceViewModel(vm: AppViewModel, sourceId: String): SourceViewModel =
+    viewModel(key = "pad-source:$sourceId", factory = SourceViewModel.factory(vm, sourceId))
 
-// MARK: 改配置确认（FR7.1 手动重置）
+// MARK: 断开确认（FR7.1 手动重置）：失败页的「改配置」和设置里的「断开连接」共用
 
 @Composable
 private fun ResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {

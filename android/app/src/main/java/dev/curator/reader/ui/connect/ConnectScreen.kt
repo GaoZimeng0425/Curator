@@ -1,7 +1,6 @@
 package dev.curator.reader.ui.connect
 
 import dev.curator.reader.ui.common.fadingEdges
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,8 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.common.PrimaryButton
 import dev.curator.reader.ui.common.GhostButton
@@ -43,12 +40,7 @@ fun ConnectScreen(vm: AppViewModel) {
     var manualInput by remember { mutableStateOf("") }
     val colors = LocalReaderColors.current
 
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val contents = result.contents
-        if (!contents.isNullOrEmpty()) {
-            vm.saveFromPayload(contents)
-        }
-    }
+    val scan = rememberPairingScanner(vm)
 
     Column(
         modifier = Modifier
@@ -75,16 +67,7 @@ fun ConnectScreen(vm: AppViewModel) {
 
         PrimaryButton(
             text = if (vm.connecting) "连接中…" else "扫码配对",
-            onClick = {
-                vm.clearConnectError()
-                scanner.launch(
-                    ScanOptions()
-                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("对准 Mac 设置页的配对二维码")
-                        .setBeepEnabled(false)
-                        .setOrientationLocked(true)
-                )
-            },
+            onClick = scan,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             enabled = !vm.connecting,
         )
