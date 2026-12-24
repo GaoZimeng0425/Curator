@@ -3,6 +3,7 @@ package dev.curator.reader.ui.detail
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,11 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -41,19 +46,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.halilibo.richtext.commonmark.Markdown
+import com.halilibo.richtext.markdown.BasicMarkdown
 import com.halilibo.richtext.ui.material3.RichText
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.data.SourceItemDto
-import dev.curator.reader.ui.common.DetailCoverImage
 import dev.curator.reader.ui.common.DetailMaxWidth
+import dev.curator.reader.ui.common.LoadingSpinner
 import dev.curator.reader.ui.common.Tag
+import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.gallery.DetailPictures
+import dev.curator.reader.ui.gallery.LocalGallery
+import dev.curator.reader.ui.gallery.PictureRow
+import dev.curator.reader.ui.gallery.galleryOf
+import dev.curator.reader.ui.gallery.placeOf
+import dev.curator.reader.ui.gallery.rememberGalleryHome
 import dev.curator.reader.ui.theme.LocalReaderColors
 import dev.curator.reader.ui.theme.ReaderColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 /*
  * 详情正文（2026-12-01：库详情与来源详情合成同一段代码）。
@@ -68,8 +82,8 @@ data class DetailFacts(
     val title: String,
     /** 原链接；只有 http(s) 才出来源行（浏览器内部页跳不出去） */
     val url: String?,
-    /** 头图：本地图片端点 / 远程封面地址；null = 不出头图 */
-    val coverModel: Any?,
+    /** 封面：本地图片端点 / 远程地址；排在图条的第一张 */
+    val coverModel: String?,
     /** 类型签文案 */
     val typeTitle: String,
     /** 状态原值（wants / tried / using / abandoned）；来源条目没有 */
@@ -87,7 +101,7 @@ data class DetailFacts(
     val body: String,
 )
 
-/** 库条目 → 正文数据。头图优先本地 image（对齐 Mac 端 PreviewSource），没有再用远程封面 */
+/** 库条目 → 正文数据。封面优先本地 image（对齐 Mac 端 PreviewSource），没有再用远程封面 */
 fun detailFactsOf(detail: ItemDetail, connection: ConnectionPayload?): DetailFacts = DetailFacts(
     title = detail.title,
     url = detail.url,
@@ -125,29 +139,38 @@ fun detailFactsOf(item: SourceItemDto): DetailFacts = DetailFacts(
     body = "",
 )
 
+/** 详情左右的留白；图条要伸出它，顶到屏幕边 */
+private val PageMargin = 20.dp
+
 /**
- * 详情正文：头图 16:9 → 标题 → 来源行 → 就地反馈（[feedback]：库 = 移动失败，来源 = 收藏结果）
- * → B 站内嵌播放（BV 形态）→ meta 区 → 笔记 → markdown 正文 → 底部 24dp。
- * 滚动、层叠等容器行为由调用方经 [modifier] 给。
+ * 详情正文：标题 → 来源行 → 图条（封面和正文里的图）→ 就地反馈（[feedback]：库 = 移动失败，来源 = 收藏结果）
+ * → B 站内嵌播放（BV 形态）→ meta 区 → 笔记 → markdown 正文（图换成一行小图）→ 底部 24dp。
+ * 整页的滚动 [scroll] 由调用方持有；大小、层叠经 [modifier] 给。
  */
 @Composable
 fun DetailBody(
     facts: DetailFacts,
+    scroll: ScrollState,
     modifier: Modifier = Modifier,
     feedback: @Composable () -> Unit = {},
 ) {
     val colors = LocalReaderColors.current
     val context = LocalContext.current
+    val content = parsedBody(facts)
+    val pictures = shownPictures(facts, content)
+    val home = rememberGalleryHome(pictures, scroll)
     // 「打开原链接」外跳失败的就地提示（来源行下方一行，应用内反馈）
     var openError by remember { mutableStateOf(false) }
     val link = facts.url?.takeIf { isWebLink(it) }
 
     Column(
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier
+            .onGloballyPositioned { home.viewport = it }
+            .fadingEdges()
+            .verticalScroll(scroll)
+            .padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        DetailCoverImage(facts.coverModel)
-
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(facts.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
             // 来源行（v1.2 修订 12：「打开原链接」= 标题下方一行 `↗ 域名`，全详情页只此一处）
@@ -161,6 +184,8 @@ fun DetailBody(
                 )
             }
         }
+
+        DetailPictures(pictures, home, margin = PageMargin)
 
         feedback()
 
@@ -180,15 +205,60 @@ fun DetailBody(
         }
 
         if (facts.body.isNotBlank()) {
-            // 只有 markdown 正文封顶 760dp 并居中；头图、标题、meta 占满整栏（同 Mac，2026-12-01）
+            // 只有 markdown 正文封顶 760dp 并居中；图条、标题、meta 占满整栏（同 Mac，2026-12-01）
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Box(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxWidth()) {
-                    RichText { Markdown(facts.body) }
+                    if (content == null) BodyLoading() else BodySegments(content, pictures)
                 }
             }
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 解析好的正文；还在后台线程解析时是 null，标题和 meta 先显示 */
+@OptIn(ExperimentalCoroutinesApi::class)
+@Composable
+private fun parsedBody(facts: DetailFacts): BodyContent? {
+    if (facts.body.isBlank()) return NoBody
+    val bodies = LocalGallery.current.bodies
+    val job: Deferred<BodyContent> = remember(bodies, facts.body, facts.url) { bodies.load(facts.body, facts.url) }
+    // 解析过的第一帧就用上：旋转屏幕后正文高度立刻到位，滚动位置才接得住
+    var content by remember(job) { mutableStateOf(if (job.isCompleted) job.getCompleted() else null) }
+    LaunchedEffect(job) { content = job.await() }
+    return content
+}
+
+private val NoBody = BodyContent(emptyList(), emptyList())
+
+/** 图条里的图，徽章已经去掉。正文没解析完先不出：这时还不知道是一张还是一条，出早了会换一次样子 */
+@Composable
+private fun shownPictures(facts: DetailFacts, content: BodyContent?): List<BodyImage> {
+    val ledger = LocalGallery.current.ledger
+    val isDark = LocalReaderColors.current.isDark
+    val pictures by remember(ledger, facts.coverModel, content, isDark) {
+        val all = content?.let { galleryOf(facts.coverModel, it.images) }.orEmpty()
+        derivedStateOf { ledger.keep(all, isDark) }
+    }
+    return pictures
+}
+
+@Composable
+private fun BodyLoading() {
+    Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { LoadingSpinner() }
+}
+
+/** 文字照常排，每处图换成一行小图 */
+@Composable
+private fun BodySegments(content: BodyContent, pictures: List<BodyImage>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        content.segments.forEach { segment ->
+            when (segment) {
+                is BodySegment.Text -> RichText { BasicMarkdown(segment.document) }
+                is BodySegment.Image -> content.placeOf(segment, pictures)?.let { PictureRow(pictures, it) }
+            }
+        }
     }
 }
 
@@ -270,7 +340,7 @@ private fun SourceLink(url: String, onOpen: () -> Unit) {
 // MARK: 外跳
 
 /** 「打开原链接」：先试外跳地址（B 站 BV 视频 = App 深链），无接收方退回网页地址。 */
-private fun openSource(context: Context, url: String): Boolean {
+internal fun openSource(context: Context, url: String): Boolean {
     val target = externalOpenUri(url)
     return openExternal(context, target) || (target != url && openExternal(context, url))
 }

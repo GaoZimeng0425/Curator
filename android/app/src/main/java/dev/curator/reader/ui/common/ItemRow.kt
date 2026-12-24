@@ -19,12 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemSummary
 import dev.curator.reader.ui.theme.LocalReaderColors
@@ -122,7 +120,7 @@ fun IndexRow(
     }
 }
 
-/** 封面缩略图 64×40（同 Mac indexThumb）；没有图出类型首字 */
+/** 封面缩略图 64×40（同 Mac indexThumb）；没有图、图没加载出来都出标题首字 */
 @Composable
 private fun Thumbnail(item: ItemSummary, connection: ConnectionPayload?) {
     val colors = LocalReaderColors.current
@@ -141,15 +139,11 @@ private fun Thumbnail(item: ItemSummary, connection: ConnectionPayload?) {
             .border(0.5.dp, colors.Border, shape),
         contentAlignment = Alignment.Center,
     ) {
+        val letter = @Composable { Text(item.title.take(1).uppercase(), fontSize = 13.sp, color = colors.T3) }
         if (model != null) {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 64.dp, height = 40.dp),
-            )
+            LoadingImage(model, contentDescription = null, Modifier.matchParentSize(), spinnerSize = 16.dp, failed = letter)
         } else {
-            Text(item.title.take(1).uppercase(), fontSize = 13.sp, color = colors.T3)
+            letter()
         }
     }
 }

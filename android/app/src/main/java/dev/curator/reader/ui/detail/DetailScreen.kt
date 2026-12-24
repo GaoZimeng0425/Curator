@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FolderOpen
@@ -66,9 +65,7 @@ import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.DetailState
 import dev.curator.reader.ui.TreeState
 import dev.curator.reader.ui.common.CapsuleSegments
-import dev.curator.reader.ui.common.DetailCoverImage
 import dev.curator.reader.ui.common.DetailMaxWidth
-import dev.curator.reader.ui.common.fadingEdges
 import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.GhostButton
@@ -83,7 +80,7 @@ import java.time.format.DateTimeFormatter
 /**
  * 详情屏（FR2.2/FR5.1/FR6.1，Grok 风 + DESIGN-MOBILE v1.2 修订 3/5）：
  * 顶栏 = [返回][条目标题单行截断][📁 移动][正文|原文 胶囊]（正文流零操作按钮）；
- * 正文态 = 16:9 头图 + 标题 + 来源行（打开原链接）+ meta 三行重排 + B 站内嵌播放 + 笔记 + markdown；
+ * 正文态 = 标题 + 来源行（打开原链接）+ 图条 + B 站内嵌播放 + meta 三行重排 + 笔记 + markdown；
  * 原文态 = 隔离 WebView 直载原 URL，顶栏下 2dp 细进度条；顶栏两态一致（标题不变）。
  */
 @Composable
@@ -273,12 +270,11 @@ private fun DetailContent(
         // 正文层：与来源详情同一段代码（[DetailBody]，2026-12-01）；就地反馈位放移动失败
         DetailBody(
             facts = detailFactsOf(detail, vm.connection),
+            scroll = bodyScroll,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(if (state.viewingOriginal) 0f else 1f)
-                .then(if (state.viewingOriginal) Modifier.alpha(0f) else Modifier)
-                .fadingEdges()
-                .verticalScroll(bodyScroll),
+                .then(if (state.viewingOriginal) Modifier.alpha(0f) else Modifier),
             feedback = {
                 // 移动失败就地反馈（入口在顶栏 📁，成功经状态流即时刷新详情/列表/树）
                 vm.moveError?.let { error ->
