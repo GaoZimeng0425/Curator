@@ -330,6 +330,7 @@ class BodyImagesTest {
             "https://contrib.rocks/image?repo=o/r", "https://opencollective.com/babel/contributors.svg?width=890&button=false",
             "https://opencollective.com/babel/backers.svg?width=890", "https://opencollective.com/babel/sponsors.svg",
             "https://opencollective.com/babel/tiers/gold-sponsors.svg?avatarHeight=100",
+            "https://openomy.app/svg?repo=o/r&chart=bubble",
         )
         assertPictures("https://contrib.rocks/hero.png", "$RAW/docs/contributors.svg", "$RAW/avatar/shot.png")
     }

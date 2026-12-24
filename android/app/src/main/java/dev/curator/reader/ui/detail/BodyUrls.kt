@@ -172,7 +172,7 @@ private fun isNamedBadge(name: String): Boolean =
 
 /**
  * 头像的地址，不管多大都不当图：赞助者、贡献者动辄上百个，会把正经的图挤没。
- * 一行一种写法；最后一行是把一群头像拼成一张的「头像墙」。
+ * 一行一种写法；最后两行是把一群头像拼成一张的「头像墙」。
  */
 private val AVATAR_PATTERNS = listOf(
     Regex("""^avatars[^./]*\.githubusercontent\.com/"""),
@@ -184,6 +184,7 @@ private val AVATAR_PATTERNS = listOf(
     // /<项目>/<哈希>/logo/256.png、/<用户>/avatar.png
     Regex("""^images\.opencollective\.com/.+/(avatar|logo)([/.]|$)"""),
     Regex("""^contrib\.rocks/image$|^(www\.)?opencollective\.com/[^/]+/(tiers/[^/]+|contributors|backers|sponsors)\.(svg|png|jpg)$"""),
+    Regex("""^(www\.)?openomy\.app/svg$"""),
 )
 
 private fun isAvatar(url: HttpUrl): Boolean {

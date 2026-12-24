@@ -127,6 +127,82 @@ class SvgFileTest {
         assertEquals("链接指回自己不算", SvgSize(100.0, 100.0), read("<svg viewBox=\"0 0 100 100\"><g id=\"a\"><a href=\"#a\"/></g></svg>")?.size)
     }
 
+    @Test
+    fun `写在 style 里的引用也算，蒙版每用一次画两遍`() {
+        fun styled(levels: Int, times: Int) = buildString {
+            append("<svg viewBox=\"0 0 100 100\"><style>")
+            for (level in 1..levels) append(".m$level { mask: url(#l${level - 1}) }\n")
+            append("</style><g id=\"l0\"><rect width=\"1\" height=\"1\"/></g>")
+            for (level in 1..levels) append("<mask id=\"l$level\">").append("<rect class=\"m$level\"/>".repeat(times)).append("</mask>")
+            append("</svg>")
+        }
+        assertEquals(SvgSize(100.0, 100.0), read(styled(3, 10))?.size)
+        assertNull(read(styled(9, 10)))
+        assertNull("每层只用一次，套 20 层也有上百万个", read(styled(20, 1)))
+    }
+
+    // MARK: 图层
+
+    private fun maxEdgeOf(inside: String) = read("<svg viewBox=\"0 0 100 100\">$inside</svg>")?.maxEdge
+
+    private fun nested(times: Int, open: String) = open.repeat(times) + "<rect/>" + "</g>".repeat(times)
+
+    @Test
+    fun `半透明一层套一层：层数越多画得越小，太多就不画`() {
+        val open = "<g opacity=\"0.9\">"
+        assertEquals("平常的几层不缩", 4096, maxEdgeOf(nested(3, open)))
+        assertEquals("画布加 15 层图层，一共还是 256MB", 2048, maxEdgeOf(nested(15, open)))
+        assertEquals(1024, maxEdgeOf(nested(63, open)))
+        assertNull(maxEdgeOf(nested(64, open)))
+        assertEquals("并排的不同时占内存", 4096, maxEdgeOf(nested(1, open).repeat(500)))
+        assertEquals("不透明的不开图层", 4096, maxEdgeOf(nested(64, "<g opacity=\"1\" fill-opacity=\"0.5\">")))
+    }
+
+    @Test
+    fun `又扁又长的画布小，多几层也不用缩`() {
+        val inside = nested(15, "<g opacity=\"0.9\">")
+        assertEquals(4096, read("<svg viewBox=\"0 0 400 100\">$inside</svg>")?.maxEdge)
+    }
+
+    @Test
+    fun `半透明写在 style 属性、style 标签里都算`() {
+        fun styled(css: String, open: String) = maxEdgeOf("<style>$css</style>" + nested(15, open))
+        assertEquals(2048, maxEdgeOf(nested(15, "<g style=\"fill:red; opacity:.9\">")))
+        assertEquals("字符写成编号", 2048, maxEdgeOf(nested(15, "<g opacity=\"&#46;9\">")))
+        assertEquals(2048, styled(".x, .a { fill: red; opacity: .9 }", "<g class=\"b a\">"))
+        assertEquals(2048, styled("<![CDATA[ /* 注 } */ @media all { svg > g.a:not(.c) { opacity: 0.9 } } ]]>", "<g class=\"a\">"))
+        assertEquals("* 连根和 rect 一起算，17 层", 1930, styled("* { opacity: 0.9 }", "<g>"))
+        assertEquals("对不上的规则不算", 4096, styled(".c { opacity: .9 } rect.a { opacity: .9 } .a { fill-opacity: .9 }", "<g class=\"a\">"))
+    }
+
+    @Test
+    fun `蒙版：自己一张，画完再叠两张，加上蒙版里面的`() {
+        fun masked(times: Int, inside: String) = maxEdgeOf("<mask id=\"m\">$inside</mask>" + nested(times, "<g mask=\"url(#m)\">"))
+        assertEquals("最常见的一层蒙版不缩", 4096, masked(1, "<rect/>"))
+        assertEquals("1 + 2 + 蒙版里面 12", 2048, masked(1, nested(12, "<g opacity=\"0.5\">")))
+    }
+
+    // MARK: DOCTYPE 里的实体
+
+    @Test
+    fun `老版 Illustrator 的命名空间：短实体换成它的值`() {
+        val svg = "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"a.dtd\" [\n\t<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n" +
+            "\t<!ENTITY ns_xlink 'http://www.w3.org/1999/xlink'>\n]>\n"
+        val root = { svgNs: String, xlink: String -> "<svg xmlns=\"$svgNs\" xmlns:xlink=\"$xlink\" viewBox=\"0 0 8 6\"><text>图 &amp; &other;</text></svg>" }
+        assertEquals(
+            svg + root("http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"),
+            read(svg + root("&ns_svg;", "&ns_xlink;"))!!.bytes.decodeToString(),
+        )
+    }
+
+    @Test
+    fun `实体只换一层，换完太大的不画`() {
+        val nested = "<!DOCTYPE svg [<!ENTITY a \"aaaa\"><!ENTITY b \"&a;&a;\">]><svg viewBox=\"0 0 8 6\"><text>&a;&b;</text></svg>"
+        assertTrue(read(nested)!!.bytes.decodeToString().endsWith("<text>aaaa&b;</text></svg>"))
+        val long = "<!DOCTYPE svg [<!ENTITY a \"${"a".repeat(200)}\">]><svg viewBox=\"0 0 8 6\"><text>${"&a;".repeat(100_000)}</text></svg>"
+        assertNull("30 万字节换成 2000 万", read(long))
+    }
+
     /** 嵌着截图的 SVG 很常见，一个属性就有几 MB */
     @Test(timeout = 10_000)
     fun `几 MB 的属性读得完，嵌着的位图交出来`() {

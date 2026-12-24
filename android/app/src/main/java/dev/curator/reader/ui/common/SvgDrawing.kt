@@ -14,30 +14,18 @@ import coil.size.Dimension
 import coil.size.Scale
 import coil.size.Size
 import coil.size.isOriginal
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.FutureTask
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import okio.Buffer
 import okio.BufferedSource
-
-/** 文件比它大就不画。嵌了字体和截图的 README 插图也就一两 MB */
-private const val MAX_SVG_BYTES = 5L shl 20
-
-/** 画出来的长边最多这么多像素，和大图页的解码上限一致：一张最多占 64MB */
-private const val MAX_SVG_EDGE_PX = 4096
+import okio.ByteString.Companion.toByteString
 
 /** 嵌着的位图加起来最多这么多像素：AndroidSVG 按原尺寸整张解开，不缩 */
 private const val MAX_EMBEDDED_PIXELS = 4096L * 4096L
 
-/** 正常的不到 1 秒 */
-private const val DRAW_LIMIT_SECONDS = 10L
-
-/** 画的时候每层元素递归几次，普通线程的栈不够宽裕 */
-private const val DRAW_STACK_BYTES = 16L shl 20
+/** 正常的不到 1 秒；画的时候每层元素递归几次，普通线程的栈不够宽裕 */
+private val drawings = TimeBoxed("draw-svg", limitMs = 10_000, stackBytes = 16L shl 20)
 
 private val svgDecoders = SvgDecoder.Factory()
 
@@ -60,10 +48,11 @@ internal class SvgDrawing(
     private val accepts: (SvgSize) -> Boolean = { true },
 ) : Decoder {
     override suspend fun decode(): DecodeResult {
-        val bytes = runInterruptible { source.source().readAtMost(MAX_SVG_BYTES) }
+        val bytes = runInterruptible { source.source().readAtMost(MAX_SVG_BYTES.toLong()) }
             ?: throw NotPictureException("SVG 超过 $MAX_SVG_BYTES 字节")
         return try {
-            onOwnThread { draw(bytes) }
+            // 按内容记，同一张图换个尺寸、换个地方再要，都认得出是画不完的那张
+            drawings.run(bytes.toByteString().sha256()) { draw(bytes) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: NotPictureException) {
@@ -78,7 +67,7 @@ internal class SvgDrawing(
     }
 
     private fun draw(bytes: ByteArray): DecodeResult {
-        val svg = readSvg(bytes) ?: throw NotPictureException("SVG 读不懂或画不完")
+        val svg = readSvg(bytes) ?: throw NotPictureException("SVG 读不懂或画不起")
         if (!accepts(svg.size)) throw NotPictureException("SVG 太小：${svg.size}")
         if (svg.embedded.sumOf(::pixelsIn) > MAX_EMBEDDED_PIXELS) throw NotPictureException("SVG 里嵌的位图太大")
         turnOffEntities()
@@ -95,7 +84,7 @@ internal class SvgDrawing(
             targetWidth = asked?.width.pixelsOr(if (asked == null) svg.canvasWidth else Double.MAX_VALUE),
             targetHeight = asked?.height.pixelsOr(if (asked == null) svg.canvasHeight else Double.MAX_VALUE),
             fill = options.scale == Scale.FILL,
-            maxEdge = MAX_SVG_EDGE_PX,
+            maxEdge = svg.maxEdge,
         )
         return Size(width, height)
     }
@@ -111,21 +100,6 @@ private fun pixelsIn(dataUrl: String): Long {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(image, 0, image.size, size)
     return size.outWidth.toLong() * size.outHeight
-}
-
-/** 单独一条线程、有时限：画不完也不占着图片加载的线程，界面不会一直转圈 */
-private suspend fun <T> onOwnThread(block: () -> T): T {
-    val task = FutureTask(block)
-    Thread(null, task, "draw-svg", DRAW_STACK_BYTES).apply { isDaemon = true }.start()
-    return try {
-        runInterruptible { task.get(DRAW_LIMIT_SECONDS, TimeUnit.SECONDS) }
-    } catch (e: ExecutionException) {
-        throw e.cause ?: e
-    } catch (e: TimeoutException) {
-        throw NotPictureException("SVG 画了 $DRAW_LIMIT_SECONDS 秒还没画完", e)
-    } finally {
-        task.cancel(true)
-    }
 }
 
 /**

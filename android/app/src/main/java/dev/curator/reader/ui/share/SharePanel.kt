@@ -37,15 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import dev.curator.reader.data.ShareContentMapper
 import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.GhostButton
+import dev.curator.reader.ui.common.LoadingImage
 import dev.curator.reader.ui.common.PrimaryButton
 import dev.curator.reader.ui.theme.LocalReaderColors
 import kotlinx.coroutines.delay
@@ -202,12 +203,14 @@ private fun SharePreview(extracted: ExtractedShare) {
             .testTag("share-preview"),
     ) {
         if (extracted.imagePreviewUri != null && content.imageData != null) {
-            AsyncImage(
+            LoadingImage(
                 model = extracted.imagePreviewUri,
                 contentDescription = "分享图片",
                 modifier = Modifier
                     .size(64.dp)
                     .clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Fit,
+                spinnerSize = 16.dp,
             )
             Spacer(Modifier.width(12.dp))
             Text(
