@@ -9,21 +9,29 @@ import dev.curator.reader.ui.detail.BodyImage
 import dev.curator.reader.ui.detail.BodySegment
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-// 详情里的图：有哪些、排第几、画多大。全是纯函数；一张图的身份是它的 url，深色地址只在取图时用。
+// 详情里的图：有哪些、排第几、画多大。全是纯函数。
+// 一张图的身份是它的 url；是不是同一张，看当前主题实际显示的地址（address）。
 
 /** 这个主题下取哪个地址：正文分别给了深浅两张时各用各的 */
 fun BodyImage.address(isDark: Boolean): String = darkUrl?.takeIf { isDark } ?: url
 
-/** 封面在前，正文图按出现顺序，同一地址只出现一次；封面也在正文里时，图注和链接用正文的 */
-fun galleryOf(cover: String?, body: List<BodyImage>): List<BodyImage> {
+/** 这个主题下显示出来是同一个地址的只留第一张。浅色时不同的两张，深色时可能是同一张 */
+fun List<BodyImage>.oncePerAddress(isDark: Boolean): List<BodyImage> = distinctBy { it.address(isDark) }
+
+/** 封面在前，正文图按出现顺序，显示的同一张只出现一次；封面也在正文里时，图注和链接用正文的 */
+fun galleryOf(cover: String?, body: List<BodyImage>, isDark: Boolean): List<BodyImage> {
     val address = cover?.takeIf { it.isNotBlank() }?.let { it.toHttpUrlOrNull()?.toString() ?: it }
-    val first = address?.let { url -> body.firstOrNull { it.url == url } ?: BodyImage(url) }
-    return (listOfNotNull(first) + body).distinctBy { it.url }
+    val first = address?.let { url ->
+        body.firstOrNull { it.url == url || it.address(isDark) == url } ?: BodyImage(url)
+    }
+    return (listOfNotNull(first) + body).oncePerAddress(isDark)
 }
 
 /** 正文这一处的图在 [pictures] 里排第几；已经当徽章去掉的是 null，那一行不出 */
-fun BodyContent.placeOf(segment: BodySegment.Image, pictures: List<BodyImage>): Int? =
-    pictures.indexOfFirst { it.url == images[segment.index].url }.takeIf { it >= 0 }
+fun BodyContent.placeOf(segment: BodySegment.Image, pictures: List<BodyImage>, isDark: Boolean): Int? {
+    val address = images[segment.index].address(isDark)
+    return pictures.indexOfFirst { it.address(isDark) == address }.takeIf { it >= 0 }
+}
 
 /** 图注；没有就写第几张，[index] 从 0 起，和大图页的页码对得上 */
 fun captionOf(image: BodyImage, index: Int): String = image.caption ?: "第 ${index + 1} 张图"

@@ -51,10 +51,16 @@ class ImageViewerState(private val ledger: ImageLedger) {
         currentKey = key
     }
 
-    fun images(isDark: Boolean): List<BodyImage> = ledger.keep(all, isDark)
+    /** 开着时切深浅色，两张可能变成同一张，所以这里也要并 */
+    fun images(isDark: Boolean): List<BodyImage> = ledger.keep(all.oncePerAddress(isDark), isDark)
 
-    /** 停在 [images] 的第几张 */
-    fun page(isDark: Boolean): Int = indexAfterDrop(currentKey, all, images(isDark))
+    /** 停在 [images] 的第几张；停着的那张被并掉时，停在留下的同一张上 */
+    fun page(isDark: Boolean): Int {
+        val images = images(isDark)
+        val address = all.firstOrNull { it.url == currentKey }?.address(isDark)
+        val same = images.indexOfFirst { it.address(isDark) == address }
+        return if (same >= 0) same else indexAfterDrop(currentKey, all, images)
+    }
 
     /** 翻到第 [page] 张，超出两头就停在头上；返回实际停在第几张 */
     fun goTo(page: Int, isDark: Boolean): Int {

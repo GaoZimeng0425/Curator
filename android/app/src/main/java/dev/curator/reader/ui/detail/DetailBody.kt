@@ -238,7 +238,7 @@ private fun shownPictures(facts: DetailFacts, content: BodyContent?): List<BodyI
     val ledger = LocalGallery.current.ledger
     val isDark = LocalReaderColors.current.isDark
     val pictures by remember(ledger, facts.coverModel, content, isDark) {
-        val all = content?.let { galleryOf(facts.coverModel, it.images) }.orEmpty()
+        val all = content?.let { galleryOf(facts.coverModel, it.images, isDark) }.orEmpty()
         derivedStateOf { ledger.keep(all, isDark) }
     }
     return pictures
@@ -252,11 +252,12 @@ private fun BodyLoading() {
 /** 文字照常排，每处图换成一行小图 */
 @Composable
 private fun BodySegments(content: BodyContent, pictures: List<BodyImage>) {
+    val isDark = LocalReaderColors.current.isDark
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         content.segments.forEach { segment ->
             when (segment) {
                 is BodySegment.Text -> RichText { BasicMarkdown(segment.document) }
-                is BodySegment.Image -> content.placeOf(segment, pictures)?.let { PictureRow(pictures, it) }
+                is BodySegment.Image -> content.placeOf(segment, pictures, isDark)?.let { PictureRow(pictures, it) }
             }
         }
     }

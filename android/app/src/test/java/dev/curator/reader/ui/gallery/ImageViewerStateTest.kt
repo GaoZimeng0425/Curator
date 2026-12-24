@@ -85,6 +85,17 @@ class ImageViewerStateTest {
     }
 
     @Test
+    fun `开着时切到深色，两张变成同一张：并成一张，停在它上面`() {
+        val pair = BodyImage("https://example.com/light.png", darkUrl = "https://example.com/dark.png")
+        val alone = BodyImage("https://example.com/dark.png")
+        viewer.open(listOf(pair, images[0], alone, images[1]), alone.url, spot)
+
+        assertEquals(2, viewer.page(isDark = false))
+        assertEquals(listOf(pair, images[0], images[1]), viewer.images(isDark = true))
+        assertEquals(0, viewer.page(isDark = true))
+    }
+
+    @Test
     fun `返回先放收回的动画，放完才算关上；收回途中不再翻页`() {
         open(2)
         viewer.close()

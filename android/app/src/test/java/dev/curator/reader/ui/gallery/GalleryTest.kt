@@ -15,7 +15,7 @@ private const val C = "https://example.com/c.png"
 /** 详情里有哪些图、排第几、画多大（2026-12-24 图条） */
 class GalleryTest {
 
-    private fun urlsOf(cover: String?, vararg body: String) = galleryOf(cover, body.map { BodyImage(it) }).map { it.url }
+    private fun urlsOf(cover: String?, vararg body: String) = galleryOf(cover, body.map { BodyImage(it) }, isDark = false).map { it.url }
 
     // MARK: 哪些图
 
@@ -37,7 +37,7 @@ class GalleryTest {
     @Test
     fun `封面也在正文里：用正文的图注和链接`() {
         val inBody = BodyImage(A, caption = "主界面", link = "https://example.com/demo")
-        assertEquals(listOf(inBody, BodyImage(B)), galleryOf(A, listOf(BodyImage(B), inBody)))
+        assertEquals(listOf(inBody, BodyImage(B)), galleryOf(A, listOf(BodyImage(B), inBody), isDark = false))
     }
 
     @Test
@@ -46,6 +46,24 @@ class GalleryTest {
         assertEquals(B, pair.address(isDark = true))
         assertEquals(A, pair.address(isDark = false))
         assertEquals("没给深色的两边一样", A, BodyImage(A).address(isDark = true))
+    }
+
+    @Test
+    fun `封面正好是深色地址：深色主题只出一次，用正文的图注；浅色主题是两张`() {
+        val pair = BodyImage(A, darkUrl = B, caption = "主界面")
+        val body = listOf(BodyImage(C), pair)
+
+        assertEquals(listOf(pair, BodyImage(C)), galleryOf(B, body, isDark = true))
+        assertEquals(listOf(BodyImage(B), BodyImage(C), pair), galleryOf(B, body, isDark = false))
+    }
+
+    @Test
+    fun `封面是浅色地址：两种主题都只出一次，排在最前`() {
+        val pair = BodyImage(A, darkUrl = B)
+        val body = listOf(BodyImage(C), pair)
+
+        assertEquals(listOf(pair, BodyImage(C)), galleryOf(A, body, isDark = true))
+        assertEquals(listOf(pair, BodyImage(C)), galleryOf(A, body, isDark = false))
     }
 
     @Test
@@ -59,11 +77,28 @@ class GalleryTest {
     @Test
     fun `正文每处图指向图条里的那一张，文字段原样留着`() {
         val content = parseBody("甲\n\n![]($A)\n\n乙\n\n![]($B)\n\n丙\n\n![]($A)", null)
-        val pictures = galleryOf(C, content.images)
+        val pictures = galleryOf(C, content.images, isDark = false)
 
-        val rows = content.segments.map { if (it is BodySegment.Image) content.placeOf(it, pictures) else "文" }
+        val rows = content.segments.map { if (it is BodySegment.Image) content.placeOf(it, pictures, isDark = false) else "文" }
 
         assertEquals("封面占了第 0 张", listOf("文", 1, "文", 2, "文", 1), rows)
+    }
+
+    @Test
+    fun `先有深浅两张、后有单独的深色那张：深色主题并成一张，两处都指向它`() {
+        val pair = "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"$B\"><img src=\"$A\"></picture>"
+        val content = parseBody("$pair\n\n甲\n\n![]($B)\n\n乙\n\n![]($C)", null)
+
+        fun shown(isDark: Boolean): Pair<List<String>, List<Any?>> {
+            val pictures = galleryOf(null, content.images, isDark)
+            val rows = content.segments.map {
+                if (it is BodySegment.Image) content.placeOf(it, pictures, isDark) else "文"
+            }
+            return pictures.map { it.address(isDark) } to rows
+        }
+
+        assertEquals(listOf(B, C) to listOf(0, "文", 0, "文", 1), shown(isDark = true))
+        assertEquals("浅色主题照旧是三张", listOf(A, B, C) to listOf(0, "文", 1, "文", 2), shown(isDark = false))
     }
 
     @Test
@@ -71,7 +106,7 @@ class GalleryTest {
         val content = parseBody("![]($A)\n\n甲\n\n![]($B)", null)
         val kept = content.images.filterNot { it.url == A }
 
-        val rows = content.segments.map { if (it is BodySegment.Image) content.placeOf(it, kept) else "文" }
+        val rows = content.segments.map { if (it is BodySegment.Image) content.placeOf(it, kept, isDark = false) else "文" }
 
         assertEquals(listOf(null, "文", 0), rows)
     }
@@ -143,7 +178,7 @@ class GalleryTest {
     @Test
     fun `没有图的正文什么都不出`() {
         val content = parseBody("只有文字", null)
-        assertEquals(emptyList<BodyImage>(), galleryOf(null, content.images))
+        assertEquals(emptyList<BodyImage>(), galleryOf(null, content.images, isDark = false))
         assertNull(content.segments.filterIsInstance<BodySegment.Image>().firstOrNull())
     }
 }
