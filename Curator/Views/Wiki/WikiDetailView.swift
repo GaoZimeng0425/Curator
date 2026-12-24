@@ -234,7 +234,7 @@ struct WikiDetailView: View {
                 if isEditing {
                     editorSection(item)
                 } else {
-                    previewSection(item)
+                    DetailImageScope { previewSection(item) }
                 }
             }
             // 内容区占满详情栏（与页头同宽）；最大宽只套在最下面的 Markdown 正文上（见 previewSection）

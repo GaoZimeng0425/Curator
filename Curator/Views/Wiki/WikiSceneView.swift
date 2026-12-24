@@ -33,6 +33,8 @@ struct WikiSceneView: View {
     @State private var detailPanelShown = false
     /// 网格模式的详情编辑状态（编辑按钮在网格工具栏、表单在详情浮层里）
     @State private var detailEditing = false
+    /// 看大图：封面和正文图点开都走它，盖住整个窗口
+    @State private var imageViewer = ImageViewerCenter()
 
     /// 拖拽收录失败等场景的系统弹窗（原 toast 的错误分支收编于此）
     @State private var captureErrorText: String?
@@ -44,6 +46,7 @@ struct WikiSceneView: View {
     var body: some View {
         mainSplit
             .environment(\.designDensity, density)
+            .environment(imageViewer)
     }
 
     private var layout: WikiLayout {
@@ -240,6 +243,7 @@ private struct SceneKeyboardShortcuts: View {
     @Environment(WikiLibrary.self) private var library
     @Environment(SourceBrowser.self) private var browser
     @Environment(QuickCaptureCenter.self) private var quickCapture
+    @Environment(ImageViewerCenter.self) private var imageViewer
     @Environment(\.linkOpener) private var linkOpener
     /// 网格模式的详情浮层：Esc 收起
     @Binding var detailPanelShown: Bool
@@ -261,6 +265,10 @@ private struct SceneKeyboardShortcuts: View {
     private func installKeyMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // 大图开着时键盘先归它：Esc 只关大图，底下的详情浮层还开着
+            if imageViewer.handleKeyDown(event) {
+                return nil
+            }
             let hasModifiers = !event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
             guard !quickCapture.isPresented, !isTextEditing, !isNativeListFocused, !hasModifiers
             else { return event }
