@@ -22,14 +22,19 @@ internal class TimeBoxed(private val name: String, private val limitMs: Long, pr
         val task = FutureTask(block)
         Thread(null, task, name, stackBytes).apply { isDaemon = true }.start()
         return try {
-            runInterruptible { task.get(limitMs, TimeUnit.MILLISECONDS) }
-        } catch (e: ExecutionException) {
-            throw e.cause ?: e
-        } catch (_: TimeoutException) {
-            tooSlow += key
-            throw TooSlowException("$name：$limitMs 毫秒还没做完")
+            runInterruptible { task.await(key) }
         } finally {
             task.cancel(true)
         }
+    }
+
+    /** 异常在这里就拆开：出了 runInterruptible，协程库可能再包一层，拿不到原来那个 */
+    private fun <T> FutureTask<T>.await(key: Any): T = try {
+        get(limitMs, TimeUnit.MILLISECONDS)
+    } catch (e: ExecutionException) {
+        throw e.cause ?: e
+    } catch (_: TimeoutException) {
+        tooSlow += key
+        throw TooSlowException("$name：$limitMs 毫秒还没做完")
     }
 }
