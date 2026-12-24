@@ -26,7 +26,7 @@ enum class PadPane {
 }
 
 /**
- * pad 双栏的界面状态（修订 15）：记在 ReaderApp 根上、saveable——旋转、跨 840 断点、以及在手机形态与双栏之间
+ * pad 双栏的界面状态（修订 15）：记在 LibraryRoot 上（断开或换连接就是新的一份）、saveable——旋转、跨 840 断点、以及在手机形态与双栏之间
  * 来回切都不丢（同 herdr-chat-bridge 的 shell 状态）。选中项不走路由：双栏常显列表，没有「返回列表」这一步，
  * 系统返回键不被它占去。只管界面；条目与来源的数据仍在各自的 ViewModel 里。
  */
@@ -124,18 +124,6 @@ class PadState {
         sourceLibraryId = null
         sourcePreviewId = null
         settingsOpen = false
-    }
-
-    /** 断开连接 = 离开了资料库：全部回到初始 */
-    fun reset() {
-        selectedId = null
-        pane = PadPane.Library
-        sidebarFrom = PadPane.Library
-        sourceId = null
-        sourceLibraryId = null
-        sourcePreviewId = null
-        settingsOpen = false
-        wikiSlug = null
     }
 
     companion object {

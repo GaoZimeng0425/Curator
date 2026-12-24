@@ -5,6 +5,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import android.app.Application
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import dev.curator.reader.data.SidebarResponse
 import dev.curator.reader.data.ThemeMode
 import dev.curator.reader.data.ThemeStore
 import dev.curator.reader.data.TreeNode
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 /**
@@ -132,6 +134,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal var repository: LibraryRepository? = null
         private set
 
+    /**
+     * 连着的这一段；null = 没连接。换没换资料库看它，不看 [connection]：
+     * 仓库没换、只有地址变了的时候，不该把人踢回列表。
+     */
+    var session by mutableStateOf<LibrarySession?>(null)
+        private set
+    private var connectJob: Job? = null
+
     // ---- 树（FR2.1）----
 
     var treeState by mutableStateOf<TreeState>(TreeState.Loading)
@@ -226,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
+        session?.close()
         super.onCleared()
     }
 
@@ -251,9 +262,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 连接动作 ----
 
-    /** 扫码与手动粘贴同径：解析 → 试连（GET tree）→ 成功才保存（FR7.1）。 */
+    /** 扫码与手动粘贴同径：解析 → 试连（GET tree）→ 成功才保存（FR7.1）。已经连着时没成功，原来的连接不动。 */
     fun saveFromPayload(raw: String) {
-        viewModelScope.launch {
+        connectJob = viewModelScope.launch {
             connecting = true
             connectError = null
             val payload = ConnectionPayload.parse(raw)
@@ -272,7 +283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     connection = payload
                     repository = probe
                     connecting = false
-                    openLibrary()
+                    openLibrary(sessionId = UUID.randomUUID().toString())
                 },
                 onFailure = { error ->
                     connecting = false
@@ -284,18 +295,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetConnection() {
         viewModelScope.launch {
+            // 还在试连的不要了：断开以后它不能再连上，失败原因也不能冒到连接页
+            connectJob?.cancelAndJoin()
             store.clear()
+            closeLibrary()
             repository = null
             connection = null
+            connecting = false
             connectError = null
-            treeState = TreeState.Loading
-            sidebarState = SidebarState.Loading
-            filter = BrowseFilter.Directory(null)
-            refreshing = false
-            listState = ListState.Loading
-            detailState = DetailState.None
-            selectedId = null
-            searchState = SearchState()
         }
     }
 
@@ -311,17 +318,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 库浏览动作 ----
 
-    private fun openLibrary() {
+    /**
+     * 用 [repository] 开始新的一段，从「全部」列表看起。
+     * 启动时读到的那次 id 固定：进程被系统回收后回来，界面状态还对得上。
+     */
+    private fun openLibrary(sessionId: String = "saved") {
+        closeLibrary()
+        session = LibrarySession(sessionId, viewModelScope)
         loadSidebar()
         // 目录树仍单独现读：详情页「移动到…」的目录选择（ui/detail）读的是 treeState，与抽屉数据源分开
         loadTree()
         reloadList()
     }
 
+    /** 离开现在这个资料库：没回来的请求作废，看过的内容全部回到初始 */
+    private fun closeLibrary() {
+        session?.close()
+        session = null
+        treeState = TreeState.Loading
+        sidebarState = SidebarState.Loading
+        filter = BrowseFilter.Directory(null)
+        refreshing = false
+        listState = ListState.Loading
+        detailState = DetailState.None
+        selectedId = null
+        searchState = SearchState()
+        moving = false
+        moveError = null
+    }
+
     fun loadTree() {
         val repo = repository ?: return
         treeState = TreeState.Loading
-        viewModelScope.launch {
+        session?.launch {
             repo.tree().fold(
                 onSuccess = { treeState = TreeState.Ready(it.nodes) },
                 onFailure = { treeState = TreeState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
@@ -336,7 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadSidebar() {
         val repo = repository ?: return
         sidebarState = SidebarState.Loading
-        viewModelScope.launch {
+        session?.launch {
             repo.sidebar().fold(
                 onSuccess = { sidebarState = SidebarState.Ready(it) },
                 onFailure = { sidebarState = SidebarState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
@@ -385,7 +414,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun reloadList() {
         val repo = repository ?: return
         listState = ListState.Loading
-        viewModelScope.launch {
+        session?.launch {
             fetchPage(repo, page = 1).fold(
                 onSuccess = { response ->
                     listState = ListState.Ready(
@@ -407,7 +436,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (refreshing) return
         refreshing = true
         val requestFilter = filter
-        viewModelScope.launch {
+        session?.launch {
             fetchPage(repo, page = 1).fold(
                 onSuccess = { response ->
                     refreshing = false
@@ -438,7 +467,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ready = listState as? ListState.Ready ?: return
         if (ready.loadingMore || !Pagination.hasMore(ready.page, ready.totalPages)) return
         listState = ready.copy(loadingMore = true)
-        viewModelScope.launch {
+        session?.launch {
             val nextPage = Pagination.nextPage(ready.page)
             fetchPage(repo, page = nextPage).fold(
                 onSuccess = { response ->
@@ -467,7 +496,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val repo = repository ?: return
         selectedId = id
         detailState = DetailState.Loading
-        viewModelScope.launch {
+        session?.launch {
             repo.item(id).fold(
                 onSuccess = { detailState = DetailState.Ready(it, viewingOriginal = false) },
                 onFailure = { detailState = DetailState.Failed(it as? LibraryError ?: LibraryError.Unreachable(it)) },
@@ -498,7 +527,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
         searchState = SearchState(submittedQuery = trimmed, loading = true)
-        viewModelScope.launch {
+        session?.launch {
             repo.search(trimmed, page = 1).fold(
                 onSuccess = { response ->
                     searchState = searchState.copy(
@@ -521,7 +550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (state.loadingMore || state.loading) return
         if (!Pagination.hasMore(state.page, state.totalPages)) return
         searchState = state.copy(loadingMore = true)
-        viewModelScope.launch {
+        session?.launch {
             repo.search(query, page = Pagination.nextPage(state.page)).fold(
                 onSuccess = { response ->
                     searchState = searchState.copy(
@@ -556,7 +585,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val repo = repository ?: return
         moving = true
         moveError = null
-        viewModelScope.launch {
+        session?.launch {
             repo.moveTo(id, destDir).fold(
                 onSuccess = {
                     moving = false
