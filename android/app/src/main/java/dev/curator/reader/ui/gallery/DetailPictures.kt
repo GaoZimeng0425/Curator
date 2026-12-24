@@ -92,7 +92,7 @@ private fun PictureTile(picture: BodyImage, index: Int, size: DpSize, home: Gall
         onDispose { home.forget(picture.url) }
     }
     GalleryImage(
-        request = rememberTileRequest(address),
+        request = rememberTileRequest(address, picture.shown),
         address = address,
         contentDescription = captionOf(picture, index),
         modifier = Modifier
@@ -134,7 +134,7 @@ fun PictureRow(pictures: List<BodyImage>, index: Int) {
             .padding(8.dp),
     ) {
         GalleryImage(
-            request = rememberThumbRequest(address),
+            request = rememberThumbRequest(address, picture.shown),
             address = address,
             contentDescription = null,
             modifier = Modifier

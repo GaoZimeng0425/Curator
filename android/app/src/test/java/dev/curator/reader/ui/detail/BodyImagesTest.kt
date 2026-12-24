@@ -1,5 +1,6 @@
 package dev.curator.reader.ui.detail
 
+import dev.curator.reader.ui.common.ShownSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -120,7 +121,7 @@ class BodyImagesTest {
         }
         val apart = "![](d.png#gh-dark-mode-only)\n\n隔着字\n\n![](l.png#gh-light-mode-only)"
         assertEquals("不相邻的不合", listOf("$RAW/d.png", "$RAW/l.png"), urlsOf(apart))
-        assertEquals(".svg 的两张只留一份 alt", listOf("标志"), outlineOf("![标志](l.svg#gh-light-mode-only) ![标志](d.svg#gh-dark-mode-only)", REPO))
+        assertEquals(".svgz 的两张只留一份 alt", listOf("标志"), outlineOf("![标志](l.svgz#gh-light-mode-only) ![标志](d.svgz#gh-dark-mode-only)", REPO))
     }
 
     /** 评审发现的回归：合并时直接覆盖，后一次的图注盖掉了前一次的 */
@@ -143,7 +144,7 @@ class BodyImagesTest {
     // MARK: 不算图的
 
     @Test
-    fun `徽章、图标、svg、data 地址不算图`() {
+    fun `徽章、图标、svgz、data 地址不算图`() {
         val rejected = listOf(
             "![b](https://img.shields.io/npm/v/x)",
             "![b](https://badgen.net/npm/v/x)",
@@ -152,8 +153,8 @@ class BodyImagesTest {
             "<img src=\"icon.png\" width=\"20\">",
             "<img src=\"icon.png\" width=\"300\" height=\"47px\">",
             "<img src=\"icon.png\" style=\"width: 16px\">",
-            "![s](logo.svg)",
-            "![s](logo.svg?raw=true)",
+            "![s](logo.svgz)",
+            "![s](logo.svgz?raw=true)",
             "![d](data:image/png;base64,AAAA)",
             "![f](file:///a.png)",
         )
@@ -234,10 +235,117 @@ class BodyImagesTest {
     )
 
     @Test
-    fun `写明 48 以上或写百分比的仍算图`() {
+    fun `写明 64 以上或写百分比的仍算图，60 的不算`() {
         assertEquals(
             listOf("$RAW/a.png", "$RAW/b.png"),
-            urlsOf("<img src=\"a.png\" width=\"48\">\n\n<img src=\"b.png\" width=\"30%\">"),
+            urlsOf("<img src=\"a.png\" width=\"64\">\n\n<img src=\"b.png\" width=\"30%\">"),
+        )
+        assertEquals(
+            listOf("$RAW/c.png"),
+            urlsOf("<img src=\"a.png\" width=\"60\">\n\n<img src=\"b.png\" width=\"300\" height=\"60px\">\n\n<img src=\"c.png\" height=\"64\">"),
+        )
+    }
+
+    // MARK: .svg
+
+    @Test
+    fun `svg 和别的图一样进图片列表，不再换成 alt`() {
+        val spellings = mapOf(
+            "![标志](logo.svg)" to "$RAW/logo.svg",
+            "![标志](logo.svg?raw=true)" to "$RAW/logo.svg?raw=true",
+            "![标志](https://example.com/a/logo.SVG)" to "https://example.com/a/logo.SVG",
+            "<img src=\"docs/logo.svg\" alt=\"标志\">" to "$RAW/docs/logo.svg",
+        )
+        for ((markdown, url) in spellings) {
+            assertEquals(markdown, listOf(BodyImage(url, caption = "标志")), imagesOf(markdown))
+            assertEquals(markdown, listOf("图0"), outlineOf(markdown, REPO))
+        }
+    }
+
+    @Test
+    fun `深浅两张都是 svg：按主题各取各的`() {
+        val merged = BodyImage("$RAW/l.svg", darkUrl = "$RAW/d.svg", caption = "标志")
+        for (body in listOf(
+            "![标志](l.svg#gh-light-mode-only) ![标志](d.svg#gh-dark-mode-only)",
+            "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"d.svg\"><img alt=\"标志\" src=\"l.svg\"></picture>",
+        )) {
+            assertEquals(body, listOf(merged), imagesOf(body))
+        }
+    }
+
+    @Test
+    fun `写明的显示大小跟着图走，同一张出现几次取大的`() {
+        assertEquals(ShownSize(width = 200.0), imagesOf("<img src=\"a.svg\" width=\"200\">").single().shown)
+        assertEquals(ShownSize(80.0, 90.0), imagesOf("<img src=\"a.svg\" height=\"90px\" style=\"width: 80px\">").single().shown)
+        assertEquals("百分比不算写明", null, imagesOf("<img src=\"a.svg\" width=\"50%\">").single().shown)
+        assertEquals(
+            ShownSize(width = 200.0, height = 70.0),
+            imagesOf("![](a.svg)\n\n<img src=\"a.svg\" width=\"200\">\n\n<img src=\"a.svg\" width=\"90\" height=\"70\">").single().shown,
+        )
+    }
+
+    // MARK: 头像
+
+    /** 写明 100 宽：靠地址认出来的，不是靠尺寸 */
+    private fun assertAvatars(vararg urls: String) {
+        for (url in urls) {
+            assertEquals(url, listOf("文"), outlineOf("<a href=\"https://example.com\"><img src=\"$url\" width=\"100\" alt=\"某人\"></a>\n\n文", REPO))
+        }
+    }
+
+    private fun assertPictures(vararg urls: String) = assertEquals(urls.toList(), urls.flatMap { urlsOf("![]($it)") })
+
+    @Test
+    fun `头像：GitHub`() {
+        assertAvatars(
+            "https://avatars.githubusercontent.com/u/1?v=4", "https://avatars3.githubusercontent.com/u/1?s=460&v=4",
+            "https://github.com/octocat.png", "https://github.com/octocat.png?size=100", "https://www.github.com/Octo-Cat.PNG",
+        )
+        assertPictures(
+            "https://user-images.githubusercontent.com/1/a.png", "https://github.com/o/r/releases/download/v1/a.png",
+            "https://github.com/user-attachments/assets/0a1b",
+        )
+    }
+
+    @Test
+    fun `头像：gravatar`() {
+        assertAvatars("https://www.gravatar.com/avatar/0a1b?s=200", "https://secure.gravatar.com/avatar/0a1b", "https://gravatar.com/avatar/0a1b.png")
+        assertPictures("https://gravatar.com/images/hero.png")
+    }
+
+    @Test
+    fun `头像：opencollective 的单个头像`() {
+        assertAvatars(
+            "https://opencollective.com/babel/sponsor/0/avatar.svg", "https://opencollective.com/babel/backer/12/avatar",
+            "https://opencollective.com/babel/tiers/gold/0/avatar.svg?avatarHeight=100",
+            "https://images.opencollective.com/acme/0a1b2c/logo/256.png", "https://images.opencollective.com/someone/avatar.png",
+            "https://images.opencollective.com/someone/0a1b2c/avatar/256.png?height=100",
+        )
+        assertPictures("https://opencollective.com/static/images/hero.png", "https://images.opencollective.com/acme/0a1b2c/background.png")
+    }
+
+    @Test
+    fun `头像：拼好的头像墙`() {
+        assertAvatars(
+            "https://contrib.rocks/image?repo=o/r", "https://opencollective.com/babel/contributors.svg?width=890&button=false",
+            "https://opencollective.com/babel/backers.svg?width=890", "https://opencollective.com/babel/sponsors.svg",
+            "https://opencollective.com/babel/tiers/gold-sponsors.svg?avatarHeight=100",
+            "https://openomy.app/svg?repo=o/r&chart=bubble",
+        )
+        assertPictures("https://contrib.rocks/hero.png", "$RAW/docs/contributors.svg", "$RAW/avatar/shot.png")
+    }
+
+    @Test
+    fun `一片赞助者头像：名字和空白都不留，正经的图还在`() {
+        val people = (1..100).joinToString("") { "<a href=\"https://github.com/u$it\"><img src=\"https://github.com/u$it.png\" width=\"60px\" alt=\"用户 $it\" /></a>" }
+        assertEquals(
+            listOf("## 赞助者", "图0", "## 用法"),
+            outlineOf("## 赞助者\n\n<p align=\"center\">\n$people\n</p>\n\n![演示](demo.gif)\n\n## 用法", REPO),
+        )
+        assertEquals(
+            "表格里的也一样",
+            listOf("之后"),
+            outlineOf("| [![甲](https://github.com/a.png)](https://github.com/a) | ![乙](https://github.com/b.png) |\n|---|---|\n\n之后", REPO),
         )
     }
 

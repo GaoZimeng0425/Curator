@@ -217,7 +217,7 @@ private fun ViewerPage(
             .pointerInput(hands) { detectTapGestures(onDoubleTap = hands::doubleTap, onTap = { tap() }) },
     ) {
         GalleryImage(
-            request = rememberLargeRequest(address),
+            request = rememberLargeRequest(address, image.shown),
             address = address,
             contentDescription = captionOf(image, index),
             modifier = Modifier

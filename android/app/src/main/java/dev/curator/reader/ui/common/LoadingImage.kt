@@ -38,7 +38,7 @@ sealed interface ImagePhase {
     /** 没取回来，再试一次可能就好 */
     data object Failed : ImagePhase
 
-    /** 取回来了，但是徽章、图标或 SVG，见 [PictureDecoder]。再试也一样 */
+    /** 取回来了，但是徽章、图标，或者解不开，见 [PictureDecoder]。再试也一样 */
     data object NotPicture : ImagePhase
 }
 

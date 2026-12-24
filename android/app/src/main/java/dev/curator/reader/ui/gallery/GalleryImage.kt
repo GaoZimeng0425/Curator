@@ -17,6 +17,8 @@ import coil.size.Scale
 import dev.curator.reader.ui.common.ImagePhase
 import dev.curator.reader.ui.common.LoadingImage
 import dev.curator.reader.ui.common.PictureDecoder
+import dev.curator.reader.ui.common.SHOWN_SIZE_PARAMETER
+import dev.curator.reader.ui.common.ShownSize
 import dev.curator.reader.ui.theme.LocalReaderColors
 
 /** 大图解码到长边这么多像素：放大后截图里的字能看清，一张最多占 64MB 显存 */
@@ -59,12 +61,13 @@ fun GalleryImage(
 
 /** 图条和单张图：解码到格子那么大 */
 @Composable
-fun rememberTileRequest(address: String): ImageRequest = rememberRequest(address) { memoryCacheKey(tileKey(address)) }
+fun rememberTileRequest(address: String, shown: ShownSize?): ImageRequest =
+    rememberRequest(address, shown) { memoryCacheKey(tileKey(address)) }
 
 @Composable
-fun rememberThumbRequest(address: String): ImageRequest {
+fun rememberThumbRequest(address: String, shown: ShownSize?): ImageRequest {
     val density = LocalDensity.current
-    return rememberRequest(address) {
+    return rememberRequest(address, shown) {
         with(density) { size(ThumbSize.width.roundToPx(), ThumbSize.height.roundToPx()) }
         scale(Scale.FILL)
         memoryCacheKey(thumbKey(address))
@@ -73,9 +76,9 @@ fun rememberThumbRequest(address: String): ImageRequest {
 
 /** 大图不进内存缓存：翻走就放掉，内存里只有当前和相邻两张。加载好之前拿图条里那张垫着 */
 @Composable
-fun rememberLargeRequest(address: String): ImageRequest {
+fun rememberLargeRequest(address: String, shown: ShownSize?): ImageRequest {
     val cache = LocalContext.current.imageLoader.memoryCache
-    return rememberRequest(address) {
+    return rememberRequest(address, shown) {
         size(LARGE_EDGE_PX, LARGE_EDGE_PX)
         scale(Scale.FIT)
         memoryCachePolicy(CachePolicy.DISABLED)
@@ -86,9 +89,16 @@ fun rememberLargeRequest(address: String): ImageRequest {
 }
 
 @Composable
-private fun rememberRequest(address: String, configure: ImageRequest.Builder.() -> Unit): ImageRequest {
+private fun rememberRequest(
+    address: String, shown: ShownSize?, configure: ImageRequest.Builder.() -> Unit,
+): ImageRequest {
     val context = LocalContext.current
-    return remember(context, address) {
-        ImageRequest.Builder(context).data(address).decoderFactory(PictureDecoder).apply(configure).build()
+    return remember(context, address, shown) {
+        ImageRequest.Builder(context)
+            .data(address)
+            .decoderFactory(PictureDecoder)
+            .setParameter(SHOWN_SIZE_PARAMETER, shown, memoryCacheKey = null)
+            .apply(configure)
+            .build()
     }
 }

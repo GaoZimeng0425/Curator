@@ -41,6 +41,13 @@ class GalleryTest {
     }
 
     @Test
+    fun `封面是头像：正文里的头像不进，封面照旧`() {
+        val avatar = "https://avatars.githubusercontent.com/u/1?v=4"
+        val body = parseBody("![某人]($avatar)\n\n![]($A)", null).images
+        assertEquals(listOf(BodyImage(avatar), BodyImage(A)), galleryOf(avatar, body, isDark = false))
+    }
+
+    @Test
     fun `深浅两张各用各的地址`() {
         val pair = BodyImage(A, darkUrl = B)
         assertEquals(B, pair.address(isDark = true))

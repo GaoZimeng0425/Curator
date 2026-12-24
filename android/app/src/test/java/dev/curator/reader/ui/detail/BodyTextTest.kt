@@ -172,16 +172,16 @@ class BodyTextTest {
     // MARK: 不算图的
 
     @Test
-    fun `徽章和图标不显示，svg 换成 alt`() {
+    fun `徽章和图标不显示，svgz 换成 alt`() {
         assertEquals(
             listOf("# 标题 ¶ 用 标注 ¶ [标志](https://example.com)", "图0"),
             outlineOf(
                 "# 标题\n\n[![CI](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)](https://example.com/ci) ![v](https://img.shields.io/v)\n" +
-                    "\n用 ![v](https://img.shields.io/v) 标注\n\n[![标志](logo.svg)](https://example.com)\n\n![](a.png)",
+                    "\n用 ![v](https://img.shields.io/v) 标注\n\n[![标志](logo.svgz)](https://example.com)\n\n![](a.png)",
             ),
         )
         assertEquals(listOf("点 按钮"), outlineOf("点 <img src=\"icon.png\" width=\"16\"> 按钮"))
-        assertEquals("alt 里的符号照字面", listOf("html(<p>前 a &lt; b 后</p>)"), outlineOf("<p>前 <img src=\"x.svg\" alt=\"a &lt; b\"> 后</p>"))
+        assertEquals("alt 里的符号照字面", listOf("html(<p>前 a &lt; b 后</p>)"), outlineOf("<p>前 <img src=\"x.svgz\" alt=\"a &lt; b\"> 后</p>"))
     }
 
     @Test
