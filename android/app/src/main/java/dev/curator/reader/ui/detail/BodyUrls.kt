@@ -133,29 +133,42 @@ private fun rawFileUrl(url: HttpUrl): HttpUrl? {
 
 // MARK: 徽章与 .svg
 
-/** 徽章接口的地址开头。只写到接口这一层：circleci.com 这类站点自己也有博客和真图片 */
+/**
+ * 徽章接口的地址开头。只写到接口这一层：circleci.com 这类站点自己也有博客和真图片。
+ * 不求列全：图条加载回来还会按实际大小和格式再筛一次。
+ */
 private val BADGE_ENDPOINTS = listOf(
-    "img.shields.io/", "badgen.net/", "flat.badgen.net/", "circleci.com/gh/", "ci.appveyor.com/api/projects/status/",
-    "komarev.com/ghpvc/", "david-dm.org/",
+    "img.shields.io/", "badgen.net/", "flat.badgen.net/", "img.badgesize.io/", "badgesize.io/", "poser.pugx.org/",
+    "david-dm.org/", "komarev.com/ghpvc/", "circleci.com/gh/", "ci.appveyor.com/api/projects/status/",
+    "coveralls.io/repos/", "scrutinizer-ci.com/g/", "saucelabs.com/buildstatus/", "saucelabs.com/browser-matrix/",
+    "app.saucelabs.com/buildstatus/", "app.saucelabs.com/browser-matrix/", "app.fossa.com/api/projects/",
+    "app.fossa.io/api/projects/", "hosted.weblate.org/widget/", "hosted.weblate.org/widgets/",
+)
+
+/** 光看开头分不出来的徽章接口 */
+private val BADGE_PATTERNS = listOf(
+    Regex("""^godoc\.org/.+\?status\.(svg|png)"""),
+    Regex("""^quay\.io/repository/.+/status(\?|$)"""),
+    Regex("""^codecov\.io/.+/coverage\.svg"""),
+    // Azure Pipelines：dev.azure.com/<组织>/… 或 <组织>.visualstudio.com/…
+    Regex("""^(dev\.azure|[^./]+\.visualstudio)\.com/.+/_apis/build/status"""),
+    // Travis：/<用户>/<项目>.svg
+    Regex("""^((www|api|app|secure)\.)?travis-ci\.(org|com)/[^/]+/[^/]+\.(svg|png)(\?|$)"""),
 )
 
 private val RASTER_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".heic", ".ico")
 
 private fun isBadge(url: HttpUrl): Boolean {
-    val address = url.host + url.encodedPath
-    if (BADGE_ENDPOINTS.any(address::startsWith)) return true
+    val address = url.host + url.encodedPath + url.encodedQuery?.let { "?$it" }.orEmpty()
+    if (BADGE_ENDPOINTS.any(address::startsWith) || BADGE_PATTERNS.any { it.containsMatchIn(address) }) return true
     // badge.fury.io、badges.gitter.im：整台主机只发徽章，.png 也是
     if (isNamedBadge(url.host)) return true
-    if (url.host.removePrefix("api.").removePrefix("app.") in TRAVIS_HOSTS && isSvg(url)) return true
     // …/badge.svg、/badge/<项目>、/status-badge/…、/project_badges/…；真图片文件除外，可能是仓库里 badges/ 目录下的图
     return RASTER_EXTENSIONS.none(url.pathSegments.last().lowercase()::endsWith) && url.pathSegments.any(::isNamedBadge)
 }
 
 private fun isNamedBadge(name: String): Boolean =
     name.lowercase().split('-', '_', '.').any { it == "badge" || it == "badges" }
-
-/** 徽章没有单独的路径：/<用户>/<项目>.svg */
-private val TRAVIS_HOSTS = setOf("travis-ci.org", "travis-ci.com")
 
 private fun isSvg(url: HttpUrl): Boolean {
     val file = url.pathSegments.last().lowercase()

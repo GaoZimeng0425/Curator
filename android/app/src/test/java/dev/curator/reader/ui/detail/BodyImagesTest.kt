@@ -123,6 +123,23 @@ class BodyImagesTest {
         assertEquals(".svg 的两张只留一份 alt", listOf("标志"), outlineOf("![标志](l.svg#gh-light-mode-only) ![标志](d.svg#gh-dark-mode-only)", REPO))
     }
 
+    /** 评审发现的回归：合并时直接覆盖，后一次的图注盖掉了前一次的 */
+    @Test
+    fun `同一对深浅图出现两次：图注以首次的为准`() {
+        val body = "![甲](l.png#gh-light-mode-only)![甲](d.png#gh-dark-mode-only)\n\n文\n\n" +
+            "![乙](l.png#gh-light-mode-only)![乙](d.png#gh-dark-mode-only)"
+        assertEquals(listOf(BodyImage("$RAW/l.png", darkUrl = "$RAW/d.png", caption = "甲")), imagesOf(body))
+        assertEquals(listOf("图0", "文", "图0"), outlineOf(body, REPO))
+    }
+
+    /** 评审发现的回归：同一个浅色地址在列表里占了两条 */
+    @Test
+    fun `浅色图先单独用过，再以深色在前成对出现：仍只有一条`() {
+        val body = "![甲](l.png)\n\n文\n\n![乙](d.png#gh-dark-mode-only)![乙](l.png#gh-light-mode-only)"
+        assertEquals(listOf(BodyImage("$RAW/l.png", darkUrl = "$RAW/d.png", caption = "甲")), imagesOf(body))
+        assertEquals(listOf("图0", "文", "图0"), outlineOf(body, REPO))
+    }
+
     // MARK: 不算图的
 
     @Test
@@ -163,6 +180,58 @@ class BodyImagesTest {
         )
         for (url in badges) assertEquals(url, emptyList<String>(), outlineOf("![徽章]($url)", REPO))
     }
+
+    /** 评审发现的回归：这些接口的地址里没有 badge 字样，或者返回的是 .png，曾经进了图片列表 */
+    private fun assertBadges(vararg urls: String) {
+        for (url in urls) assertEquals(url, listOf("文"), outlineOf("![徽章]($url)\n\n文", REPO))
+    }
+
+    @Test
+    fun `徽章接口：badgesize`() = assertBadges(
+        "https://img.badgesize.io/o/r/main/dist/a.min.js?compression=gzip&label=gzip%20size", "https://badgesize.io/https://unpkg.com/a/a.js",
+    )
+
+    @Test
+    fun `徽章接口：godoc 看 status 参数`() {
+        assertBadges("https://godoc.org/github.com/o/r?status.svg", "https://godoc.org/github.com/o/r?status.png")
+        assertEquals("没有这个参数的不算", listOf("https://godoc.org/a/hero.png"), urlsOf("![](https://godoc.org/a/hero.png)"))
+    }
+
+    @Test
+    fun `徽章接口：poser`() = assertBadges("https://poser.pugx.org/o/r/v/stable", "https://poser.pugx.org/o/r/downloads.png")
+
+    @Test
+    fun `徽章接口：Azure Pipelines`() = assertBadges(
+        "https://dev.azure.com/o/p/_apis/build/status/r%20CI?branchName=main", "https://o.visualstudio.com/p/_apis/build/status/12",
+    )
+
+    @Test
+    fun `徽章接口：scrutinizer`() = assertBadges("https://scrutinizer-ci.com/g/o/r/badges/quality-score.png?b=master")
+
+    @Test
+    fun `徽章接口：quay`() = assertBadges("https://quay.io/repository/o/r/status", "https://quay.io/repository/o/r/status?token=x")
+
+    @Test
+    fun `徽章接口：saucelabs`() = assertBadges("https://saucelabs.com/buildstatus/o", "https://app.saucelabs.com/browser-matrix/o.svg")
+
+    @Test
+    fun `徽章接口：coveralls 的 png`() = assertBadges(
+        "https://coveralls.io/repos/o/r/badge.png?branch=master", "https://coveralls.io/repos/github/o/r/badge.svg",
+    )
+
+    @Test
+    fun `徽章接口：travis 的 png`() {
+        assertBadges("https://travis-ci.org/o/r.png?branch=master", "https://secure.travis-ci.org/o/r.png", "https://api.travis-ci.com/o/r.svg")
+        val photo = "https://www.travis-ci.com/wp-content/uploads/2026/hero.png"
+        assertEquals("它自己网站上的图照常算", listOf(photo), urlsOf("![]($photo)"))
+    }
+
+    @Test
+    fun `徽章接口：codecov 的 coverage、fossa、weblate`() = assertBadges(
+        "https://codecov.io/github/o/r/coverage.svg?branch=main",
+        "https://app.fossa.com/api/projects/git%2Bgithub.com%2Fo%2Fr.svg?type=shield",
+        "https://hosted.weblate.org/widget/p/c/multi-auto.svg", "https://hosted.weblate.org/widgets/p/-/287x66-grey.png",
+    )
 
     @Test
     fun `写明 48 以上或写百分比的仍算图`() {

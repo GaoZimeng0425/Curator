@@ -79,7 +79,9 @@ private class BodyBuilder(itemUrl: String?) {
     private val segments = ArrayList<BodySegment>()
     private val images = ArrayList<BodyImage>()
     private val indexByUrl = HashMap<String, Int>()
-    private var lastPlaced: FoundImage? = null
+
+    /** 只给深色或只给浅色的一张，等着看紧挨着的下一张是不是另一半 */
+    private var half: FoundImage? = null
 
     /** 还没成段的块 */
     private val blocks = ArrayList<AstNode>()
@@ -113,6 +115,7 @@ private class BodyBuilder(itemUrl: String?) {
         }
         placeHeld()
         flush(evenIfBlank = changes == 0)
+        settleHalf()
         return BodyContent(segments, images)
     }
 
@@ -243,26 +246,38 @@ private class BodyBuilder(itemUrl: String?) {
 
     private fun place(found: FoundImage) {
         flush()
-        val last = (segments.lastOrNull() as? BodySegment.Image)?.index
-        val twin = lastPlaced
-        lastPlaced = found
-        if (last != null && twin != null && found.forDark != null && twin.forDark == !found.forDark) {
-            // 紧挨着的两张，一张只给深色、一张只给浅色：合成一张
-            val (light, dark) = if (found.forDark) twin.image to found.image else found.image to twin.image
-            images[last] = light.copy(darkUrl = dark.url, link = light.link ?: dark.link)
-            indexByUrl[found.image.url] = last
-            lastPlaced = null
+        val other = half
+        if (other != null && found.forDark != null && found.forDark != other.forDark) {
+            half = null
+            val (light, dark) = if (found.forDark) other.image to found.image else found.image to other.image
+            register(light.copy(darkUrl = dark.url, link = light.link ?: dark.link))
             return
         }
-        val index = indexByUrl.getOrPut(found.image.url) {
-            images += found.image
+        settleHalf()
+        if (found.forDark == null) register(found.image) else half = found
+    }
+
+    /** 没等到另一半，就当普通的一张 */
+    private fun settleHalf() {
+        half?.let { register(it.image) }
+        half = null
+    }
+
+    /** 同一地址只登记一次，先来的图注和链接为准；后来才给出的深色地址补上 */
+    private fun register(image: BodyImage) {
+        val index = indexByUrl.getOrPut(image.url) {
+            images += image
             images.lastIndex
         }
+        if (images[index].darkUrl == null) images[index] = images[index].copy(darkUrl = image.darkUrl)
         segments += BodySegment.Image(index)
     }
 
     private fun flush(evenIfBlank: Boolean = false) {
-        if (evenIfBlank || blocks.any(::isShown)) segments += BodySegment.Text(astNode(AstDocument, blocks.toList()))
+        if (evenIfBlank || blocks.any(::isShown)) {
+            settleHalf()
+            segments += BodySegment.Text(astNode(AstDocument, blocks.toList()))
+        }
         blocks.clear()
     }
 }
