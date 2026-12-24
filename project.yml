@@ -30,6 +30,10 @@ packages:
   swift-cmark:
     url: https://github.com/swiftlang/swift-cmark
     from: "0.9.0"
+  # 为什么引 remote-link：在哪些网上监听、放谁进来、配对码，与手机端和几个兄弟项目共用一份。
+  # 用本地路径引，它的仓库要放在本仓库旁边
+  RemoteLink:
+    path: ../remote-link
 targets:
   Curator:
     type: application
@@ -50,6 +54,10 @@ targets:
         product: cmark-gfm
       - package: swift-cmark
         product: cmark-gfm-extensions
+      - package: RemoteLink
+        product: RemoteLinkCore
+      - package: RemoteLink
+        product: RemoteLinkHost
       # 嵌入分享扩展（app-extension 依赖自动进 PlugIns，AC1.5.1 分享菜单入口）
       - target: ShareExtension
     # App Group（T5 前提）：主应用保持非沙盒（回环监听不需要沙盒授权），

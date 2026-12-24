@@ -1,155 +1,70 @@
 package dev.curator.reader
 
 import dev.curator.reader.data.ConnectionPayload
+import dev.curator.reader.data.PairingInput
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * QR 载荷解析契约（FR7.1）：与 macOS RemoteReadPairing.payload 同形；
- * 容错口径——任何坏输入返回 null 而非抛异常（UI 直接走手动粘贴回退）。
+ * 配对码读出来是什么（FR7.1/FR6.2）。码的格式由 remote-link 自己的用例管，
+ * 这里只管 Curator 的规矩：放行哪些地址，读不了时分得清原因。
  */
 class ConnectionPayloadTest {
+    private fun code(host: String, hosts: String? = null) =
+        """{"v":1,"host":"$host","port":43181,"token":"t"${hosts?.let { ""","hosts":[$it]""" }.orEmpty()}}"""
 
-    @Test
-    fun `parses well-formed payload`() {
-        val raw = """{"v":1,"host":"100.101.102.103","port":43181,"token":"a1b2c3d4"}"""
-        val payload = ConnectionPayload.parse(raw)
-        assertNotNull(payload)
-        assertEquals("100.101.102.103", payload?.host)
-        assertEquals(43181, payload?.port)
-        assertEquals("a1b2c3d4", payload?.token)
+    private fun ready(raw: String): ConnectionPayload {
+        val input = ConnectionPayload.read(raw)
+        assertTrue("应当读得出来，实际 $input", input is PairingInput.Ready)
+        return (input as PairingInput.Ready).payload
     }
 
     @Test
-    fun `tolerates unknown keys`() {
-        val raw = """{"v":1,"host":"100.64.0.1","port":43181,"token":"t","extra":"future"}"""
-        assertNotNull(ConnectionPayload.parse(raw))
+    fun `reads the code from an older Mac`() {
+        val payload = ready("""{"v":1,"host":"100.101.102.103","port":43181,"token":"a1b2c3d4"}""")
+        assertEquals(ConnectionPayload(1, "100.101.102.103", 43181, "a1b2c3d4"), payload)
     }
 
     @Test
-    fun `returns null for malformed json`() {
-        assertNull(ConnectionPayload.parse("not-json{{"))
-        assertNull(ConnectionPayload.parse(""))
-        assertNull(ConnectionPayload.parse("   "))
+    fun `keeps every private address in order`() {
+        val payload = ready(code("100.64.1.8", """"100.64.1.8:43181","192.168.77.4:43181","172.20.8.2:43181""""))
+        assertEquals("100.64.1.8", payload.host)
+        assertEquals(listOf("192.168.77.4:43181", "172.20.8.2:43181"), payload.others.map { it.toString() })
+    }
+
+    /** 明文 http 只许去私网：公网地址、域名、回环从清单里去掉，IPv6 现在也不收 */
+    @Test
+    fun `drops addresses outside private networks`() {
+        val payload = ready(code("8.8.8.8", """"8.8.8.8:43181","example.com:43181","127.0.0.1:43181","[fd7a::1]:43181","192.168.1.2:43181""""))
+        assertEquals("192.168.1.2", payload.host)
+        assertTrue(payload.others.isEmpty())
     }
 
     @Test
-    fun `returns null for missing required fields`() {
-        assertNull(ConnectionPayload.parse("""{"v":1,"host":"100.64.0.1"}"""))
-        assertNull(ConnectionPayload.parse("""{"v":1,"port":43181,"token":"t"}"""))
-        assertNull(ConnectionPayload.parse("""{"host":"100.64.0.1","port":43181,"token":"t"}"""))
+    fun `says which address was refused when none is private`() {
+        listOf("100.63.255.255", "100.128.0.0", "172.32.0.1", "example.com", "127.0.0.1").forEach { host ->
+            assertEquals(PairingInput.ForeignHost(host), ConnectionPayload.read(code(host)))
+        }
     }
 
     @Test
-    fun `returns null for unknown version`() {
-        val raw = """{"v":2,"host":"100.64.0.1","port":43181,"token":"t"}"""
-        assertNull("v != 1 拒绝配对（协议演进位）", ConnectionPayload.parse(raw))
+    fun `tells a newer code from garbage`() {
+        assertEquals(PairingInput.NewerVersion, ConnectionPayload.read("""{"v":2,"host":"100.64.0.1","port":43181,"token":"t"}"""))
+        listOf("", "   ", "not-json{{", """{"v":1,"host":"100.64.0.1"}""", code("")).forEach { raw ->
+            assertEquals(raw, PairingInput.Unreadable, ConnectionPayload.read(raw))
+        }
     }
 
     @Test
-    fun `returns null for invalid field values`() {
-        assertNull(
-            "host 不得为空",
-            ConnectionPayload.parse("""{"v":1,"host":"","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "端口下界",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.1","port":0,"token":"t"}"""),
-        )
-        assertNull(
-            "端口上界",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.1","port":65536,"token":"t"}"""),
-        )
-        assertNull(
-            "token 不得为空",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.1","port":43181,"token":""}"""),
-        )
-    }
-
-    // —— FR6.2 明文收紧（2026-11-23 编排裁定）：host 必须 ∈ 100.64.0.0/10（CGNAT 段） ——
-
-    @Test
-    fun `accepts tailnet CGNAT range boundaries`() {
-        assertNotNull(
-            "段下界 100.64.0.0",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.0","port":43181,"token":"t"}"""),
-        )
-        assertNotNull(
-            "段上界 100.127.255.255",
-            ConnectionPayload.parse("""{"v":1,"host":"100.127.255.255","port":43181,"token":"t"}"""),
-        )
-    }
-
-    @Test
-    fun `rejects hosts outside the tailnet CGNAT range`() {
-        assertNull(
-            "段下界之外 100.63.255.255",
-            ConnectionPayload.parse("""{"v":1,"host":"100.63.255.255","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "段上界之外 100.128.0.0",
-            ConnectionPayload.parse("""{"v":1,"host":"100.128.0.0","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "局域网地址不放行",
-            ConnectionPayload.parse("""{"v":1,"host":"192.168.1.2","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "公网域名不放行",
-            ConnectionPayload.parse("""{"v":1,"host":"example.com","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "IPv6 不放行",
-            ConnectionPayload.parse("""{"v":1,"host":"fd7a::1","port":43181,"token":"t"}"""),
-        )
-    }
-
-    @Test
-    fun `rejects malformed IPv4 shapes as host`() {
-        assertNull(
-            "缺一段",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "八位组越界",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.256","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "前导零拒绝（形状歧义）",
-            ConnectionPayload.parse("""{"v":1,"host":"100.064.0.1","port":43181,"token":"t"}"""),
-        )
-        assertNull(
-            "非数字八位组",
-            ConnectionPayload.parse("""{"v":1,"host":"100.64.0.a","port":43181,"token":"t"}"""),
-        )
-    }
-
-    @Test
-    fun `hostOutsideTailnet pinpoints range rejection for UI hint`() {
-        assertEquals(
-            "唯一拒因是 host 出段 → 返回该 host（FR6.2 定点提示）",
-            "192.168.1.2",
-            ConnectionPayload.hostOutsideTailnet(
-                """{"v":1,"host":"192.168.1.2","port":43181,"token":"t"}""",
-            ),
-        )
-        assertNull(
-            "坏 JSON 走通用文案",
-            ConnectionPayload.hostOutsideTailnet("not-json{{"),
-        )
-        assertNull(
-            "v 不认识不是 host 拒因",
-            ConnectionPayload.hostOutsideTailnet(
-                """{"v":2,"host":"192.168.1.2","port":43181,"token":"t"}""",
-            ),
-        )
-        assertNull(
-            "段内 host 无提示",
-            ConnectionPayload.hostOutsideTailnet(
-                """{"v":1,"host":"100.64.0.1","port":43181,"token":"t"}""",
-            ),
-        )
+    fun `moving puts the new address first and keeps the rest`() {
+        val payload = ready(code("100.64.1.8", """"100.64.1.8:43181","192.168.77.4:43181","172.20.8.2:43181""""))
+        val moved = payload.movedTo(payload.others[1])
+        assertEquals(listOf("172.20.8.2:43181", "100.64.1.8:43181", "192.168.77.4:43181"), moved.endpoints.map { it.toString() })
+        assertEquals("t", moved.token)
+        assertTrue("换地址不算换配对", moved.isSamePairing(payload))
+        assertFalse("Mac 换了地址重扫的码不是同一份", ready(code("100.64.1.9")).isSamePairing(payload))
+        assertFalse(payload.copy(token = "new").isSamePairing(payload))
     }
 }

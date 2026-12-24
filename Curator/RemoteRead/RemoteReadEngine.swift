@@ -1,55 +1,14 @@
-import Darwin
 import Foundation
 import Network
-
-// MARK: - Tailscale 接口发现（FR1.1/NFR1：只监听 tailnet，不绑公网/局域网广播地址）
-
-nonisolated enum TailnetInterface {
-    /// 100.64.0.0/10（CGNAT 段，Tailscale 地址专属）：100.64.0.0 – 100.127.255.255。
-    /// 纯函数：形状判断与 getifaddrs 枚举解耦，单测直接喂地址串（FR1.1）。
-    static func isTailnetIPv4(_ address: String) -> Bool {
-        var addr = in_addr()
-        guard inet_pton(AF_INET, address, &addr) == 1 else { return false }
-        // inet_pton 写入的 4 字节即网络序地址——按内存字节取前两段，跨端安全
-        let bytes = withUnsafeBytes(of: addr.s_addr) { Array($0) }
-        return bytes[0] == 100 && (64 ... 127).contains(bytes[1])
-    }
-
-    /// 枚举本机所有 IPv4 接口地址里的 tailnet 地址；空 = 未检测到 Tailscale
-    /// （FR1.1：服务不启动，设置页提示）。
-    static func tailnetIPv4Addresses() -> [String] {
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return [] }
-        defer { freeifaddrs(ifaddr) }
-
-        var results: [String] = []
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        while let current = cursor {
-            let interface = current.pointee
-            defer { cursor = interface.ifa_next }
-            guard let sockaddrPtr = interface.ifa_addr, sockaddrPtr.pointee.sa_family == UInt8(AF_INET) else {
-                continue
-            }
-            var addr = sockaddr_in()
-            memcpy(&addr, sockaddrPtr, min(Int(sockaddrPtr.pointee.sa_len), MemoryLayout<sockaddr_in>.size))
-            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            guard inet_ntop(AF_INET, &addr.sin_addr, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else {
-                continue
-            }
-            let address = String(cString: buffer)
-            if isTailnetIPv4(address) {
-                results.append(address)
-            }
-        }
-        return results
-    }
-}
+import RemoteLinkCore
+import RemoteLinkHost
 
 // MARK: - wire 响应（Content-Length-only 小帧面，沿用 CaptureServer 已验证帧模式）
 
 nonisolated enum RemoteReadResponses {
     /// 401 同构响应（NFR1）：token 缺失与错误走同一构造——字节级一致，防探测。
     static let unauthorizedBody = Data(#"{"error":"unauthorized"}"#.utf8)
+    static let forbiddenSourceBody = Data(#"{"error":"forbidden-source"}"#.utf8)
     static let notFoundBody = Data(#"{"error":"not-found"}"#.utf8)
     static let serverErrorBody = Data(#"{"error":"server-error"}"#.utf8)
     static let badRequestBody = Data(#"{"error":"bad-request"}"#.utf8)
@@ -66,6 +25,11 @@ nonisolated enum RemoteReadResponses {
 
     static func unauthorized() -> Data {
         make(status: 401, reason: "Unauthorized", contentType: "application/json", body: unauthorizedBody)
+    }
+
+    /// token 对、来源不在这个监听放行的网段里
+    static func forbiddenSource() -> Data {
+        make(status: 403, reason: "Forbidden", contentType: "application/json", body: forbiddenSourceBody)
     }
 
     static func notFound() -> Data {
@@ -131,7 +95,7 @@ typealias RemoteWriteMoveHandler =
 /// 唯一理由）。GET 即答（head 收完即路由）；仅两个写路由按 Content-Length 收体
 /// （FR2.2）——手写 HTTP/1.1 帧改动集中在收体一路，帧约定（Content-Length-only、
 /// 先回再断、头 16KB 上限）与 CaptureServer 完全同法。
-final nonisolated class RemoteReadEngine: @unchecked Sendable {
+final nonisolated class RemoteReadEngine: LinkListener, @unchecked Sendable {
     /// 请求头大小上限：超限即坏流，快速失败（与 CaptureServer 同口径）
     static let headLimitBytes = 16 * 1024
     /// 写路由 capture 收体闸门（FR1.3 限额沿用）：与回环 /capture 同公式——
@@ -142,95 +106,86 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
     /// 同限（1MB）防滥用；超限同样先回 413 再断连。
     static let moveBodyLimitBytes = MultipartParser.payloadByteLimit
 
+    /// 起听最多等几秒
+    private static let startLimit: TimeInterval = 2
+
     let queue = DispatchQueue(label: "dev.curator.remote-read-server")
-    private var listener: NWListener?
+    private let gate: Gate
+    private let handler: RemoteReadHandler
+    private let onCapture: RemoteWriteCaptureHandler?
+    private let onMove: RemoteWriteMoveHandler?
+    private let listener: NWListener
+    private let released = AsyncStream<Never>.makeStream()
     private var connections: [RemoteReadConnection] = []
-    private(set) var boundPort: UInt16?
-    private var token = ""
-    private var handler: RemoteReadHandler?
-    private var onCapture: RemoteWriteCaptureHandler?
-    private var onMove: RemoteWriteMoveHandler?
 
-    /// 绑定指定 host:port（0=系统随机），阻塞至 ready/failed；失败返回 nil 由上层重试。
-    /// 生产 host = tailnet 地址（NFR1：requiredLocalEndpoint 在内核层排除其它网卡）；
-    /// 测试注入 127.0.0.1 绑回环保持封闭。
-    func bind(host: String, port: UInt16) -> UInt16? {
+    var port: Int {
+        Int(listener.port?.rawValue ?? 0)
+    }
+
+    /// 只绑给定的这一个地址（requiredLocalEndpoint 在内核层排除其它网卡）；port 0 = 系统随机。
+    /// onCapture/onMove 是手机写面的两个收体回调（FR2.2）；nil = 只读面
+    init(
+        address: NetAddress,
+        port: Int,
+        gate: Gate,
+        handler: @escaping RemoteReadHandler,
+        onCapture: RemoteWriteCaptureHandler?,
+        onMove: RemoteWriteMoveHandler?
+    ) throws {
         let parameters = NWParameters.tcp
+        // 同一个进程在几个地址上听同一个端口，不开这个的话第二个起就报「地址已被占用」
+        parameters.allowLocalEndpointReuse = true
         parameters.requiredLocalEndpoint = NWEndpoint.hostPort(
-            host: NWEndpoint.Host(host),
-            port: port == 0 ? .any : NWEndpoint.Port(rawValue: port) ?? .any
+            host: NWEndpoint.Host(address.description),
+            port: UInt16(exactly: port).flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any
         )
-        guard let listener = try? NWListener(using: parameters) else { return nil }
+        listener = try NWListener(using: parameters)
+        self.gate = gate
+        self.handler = handler
+        self.onCapture = onCapture
+        self.onMove = onMove
+    }
 
-        let semaphore = DispatchSemaphore(value: 0)
-        final class PortBox: @unchecked Sendable {
-            var value: UInt16?
+    /// 开始听，听上了才返回；听不了、或等到上限还没听上就抛。只调一次
+    func start() async throws {
+        let ready = AsyncThrowingStream<Void, any Error>.makeStream()
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
         }
-        let box = PortBox()
-        listener.stateUpdateHandler = { [weak listener] state in
+        listener.stateUpdateHandler = { [released] state in
             switch state {
             case .ready:
-                box.value = listener?.port?.rawValue
-                semaphore.signal()
-            case .failed, .cancelled:
-                semaphore.signal()
+                ready.continuation.yield()
+            case let .failed(error), let .waiting(error):
+                ready.continuation.finish(throwing: error)
+            case .cancelled:
+                ready.continuation.finish(throwing: CancellationError())
+                released.continuation.finish()
             default:
                 break
             }
         }
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.queue.async { self?.accept(connection) }
-        }
         listener.start(queue: queue)
-
-        guard semaphore.wait(timeout: .now() + 2) == .success, let bound = box.value else {
-            listener.cancel()
-            return nil
+        queue.asyncAfter(deadline: .now() + Self.startLimit) {
+            ready.continuation.finish(throwing: NWError.posix(.ETIMEDOUT))
         }
-        queue.sync {
-            self.listener = listener
-            self.boundPort = bound
+        for try await _ in ready.stream {
+            return
         }
-        return bound
+        throw CancellationError()
     }
 
-    /// token 与编排回调就位（bind 成功后由 RemoteReadServer 调用）。
-    /// onCapture/onMove 是手机写面的两个收体回调（FR2.2）；缺省 nil = 只读面
-    /// （现役只读语义零变化）。
-    func activate(
-        token: String,
-        handler: @escaping RemoteReadHandler,
-        onCapture: RemoteWriteCaptureHandler? = nil,
-        onMove: RemoteWriteMoveHandler? = nil
-    ) {
-        queue.sync {
-            self.token = token
-            self.handler = handler
-            self.onCapture = onCapture
-            self.onMove = onMove
-        }
-    }
-
-    /// token 再生成即吊销（FR1.4）：运行中换入新值，旧 token 的下一次请求即 401。
-    /// 读写两端共用同一 token——一次吊销同时断手机浏览与手机写（FR2.3）。
-    func updateToken(_ token: String) {
-        queue.sync {
-            self.token = token
-        }
-    }
-
-    func shutdown() {
+    /// 断开所有连接，端口放出来才返回
+    func stop() async {
         queue.sync {
             connections.forEach { $0.socket.cancel() }
             connections.removeAll()
-            listener?.cancel()
-            listener = nil
-            boundPort = nil
-            token = ""
-            handler = nil
-            onCapture = nil
-            onMove = nil
         }
+        listener.cancel()
+        // 另起一个任务等：调的人被取消时也要等到端口真的放出来
+        await Task { [released] in
+            for await _ in released.stream {}
+        }.value
     }
 
     // MARK: 连接与准入（全部在 queue 上执行）
@@ -244,12 +199,6 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
     func remove(_ connection: RemoteReadConnection) {
         connection.socket.cancel()
         connections.removeAll { $0 === connection }
-    }
-
-    /// token 准入：恒定时间比较（NFR1），缺失与错误同判 false。
-    func authorized(_ requestToken: String?) -> Bool {
-        guard !token.isEmpty, let requestToken else { return false }
-        return TokenComparison.constantTimeEquals(token, requestToken)
     }
 
     /// 写路由通道头校验（FR2.2）：与回环 /capture 同一结构性门槛 `X-Curator: 1`
@@ -280,8 +229,13 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
         }
 
         // 准入先于路由：token 缺失/错误同一份 401 字节（NFR1 防探测）
-        guard authorized(headers["x-curator-token"]) else {
+        switch gate.rejection(source: connection.source, token: headers["x-curator-token"]) {
+        case .unauthorized:
             return respondAndClose(RemoteReadResponses.unauthorized(), on: connection)
+        case .forbiddenSource:
+            return respondAndClose(RemoteReadResponses.forbiddenSource(), on: connection)
+        case nil:
+            break
         }
 
         let route: RemoteReadRouter.Route?
@@ -305,7 +259,7 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
             )
         }
 
-        guard let route, let handler else {
+        guard let route else {
             return respondAndClose(RemoteReadResponses.notFound(), on: connection)
         }
         handler(route) { [weak self] status, contentType, body in
@@ -426,6 +380,11 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
 
 final nonisolated class RemoteReadConnection: @unchecked Sendable {
     let socket: NWConnection
+    /// 对方的地址，准入用
+    var source: String {
+        if case let .hostPort(host, _) = socket.endpoint { "\(host)" } else { "" }
+    }
+
     /// 响应已定（写回中或已写回）：此后不再读也不再喂——单请求单响应的终结位。
     var finished = false
     private weak var engine: RemoteReadEngine?

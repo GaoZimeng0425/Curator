@@ -81,6 +81,7 @@
 		5CBC7A877EA498098E86D8EF /* GitHubCLITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDDDE287668E95E1C2C32F2 /* GitHubCLITests.swift */; };
 		5EFF85171B9FEB4009431B13 /* ChannelDirectoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A255E8897168CF4EF6EBCC0 /* ChannelDirectoryTests.swift */; };
 		628500B0BB3D89B05E2E4274 /* WikiMCPServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D877CF730279A6039770ABD0 /* WikiMCPServerTests.swift */; };
+		62FD2884D74A3B023BBF1AFC /* RemoteLinkCore in Frameworks */ = {isa = PBXBuildFile; productRef = 58F960228C09A20AD65FC6AB /* RemoteLinkCore */; };
 		64263DAFD2FE3FBCAB139CDA /* WikiQueryScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755181470C26D741E3760319 /* WikiQueryScoringTests.swift */; };
 		66794C727CAE846430D02C9A /* ImageViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652B3037F7D67D48A7419163 /* ImageViewerView.swift */; };
 		66C56EDAA988D2BC68B45D9C /* WikiLibraryWritePathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C2928D8CE0B1919FB5E10A7 /* WikiLibraryWritePathTests.swift */; };
@@ -105,6 +106,7 @@
 		7A8C6455033722F7A5CD05F1 /* FileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE76C1BEF605488807F3F17F /* FileStore.swift */; };
 		7DD34C57CB9A7283D99D0585 /* WikiCaptureServiceBilibiliTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80A5DA66FF42C2C9D3F4A8C5 /* WikiCaptureServiceBilibiliTests.swift */; };
 		7E6D24687EFA856A0F715297 /* LoadingImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9456B8134DA200BFA523CE45 /* LoadingImageTests.swift */; };
+		7E7ED1C446C3F0C4D63F5BD0 /* RemoteReadListeners.swift in Sources */ = {isa = PBXBuildFile; fileRef = 559623DDB299338310015912 /* RemoteReadListeners.swift */; };
 		7FDD82D21F5C7DD084B8AC49 /* ChannelDirectoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF0125A429812D43EBDAD3B7 /* ChannelDirectoryStore.swift */; };
 		810741BF33A3E5E612D64028 /* GitClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535251CC325E307ED38B542A /* GitClientTests.swift */; };
 		81FEE82869F0768F2E0F7511 /* RemoteReadBrowseFaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83DE7DBED3F4C512ACABC46A /* RemoteReadBrowseFaceTests.swift */; };
@@ -136,10 +138,12 @@
 		A4A0929C4B1B87AC3C870CAA /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8EA45C61FDD3E2027037199E /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A4D57CEC12B669C689D83E67 /* WikiMCPPageTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24828EEC2EA7EC6BCC43581B /* WikiMCPPageTools.swift */; };
 		A52B32E7EF7110C9DFAA7785 /* LocalSyncToolchainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55B934643FB0671CD8A80848 /* LocalSyncToolchainTests.swift */; };
+		A581356617FE41EE8B68734B /* RemoteLinkHost in Frameworks */ = {isa = PBXBuildFile; productRef = 6207CF03CA9A1F80FA6CBAB6 /* RemoteLinkHost */; };
 		A58E392AD12A624354FCEE7B /* WikiEmptyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A5F41D11484B5124A9EF0CD /* WikiEmptyState.swift */; };
 		A5F851CD4858A408039E5485 /* SourceBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3E9A3415532D0C7771328A /* SourceBrowser.swift */; };
 		A69F0A1B42756E5BC773836E /* InlinePlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCC77259E17DE3EC002E7AB4 /* InlinePlayerTests.swift */; };
 		A82B0361951C877B7063D52F /* FrontmostSourceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39BBA1C301CA3668717E1943 /* FrontmostSourceTests.swift */; };
+		A8FCCDA32F8D565E38BAC071 /* RemoteReadServerSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63FFEB386BA418046CE3B42D /* RemoteReadServerSupport.swift */; };
 		AB85A93BDDDC2C13CEF00BAB /* GitHubSyncCenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D342CD006413E20A978B96B1 /* GitHubSyncCenterTests.swift */; };
 		AC2CF6BA948BECB9ADB7E4EE /* CaptureTypeInferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEE00BE594ACB6AD38C4C179 /* CaptureTypeInferenceTests.swift */; };
 		AD22EDC4A568D2451415C59B /* PendingConfirmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347DF098D8C5CFEBC6AC3EE2 /* PendingConfirmSheet.swift */; };
@@ -309,6 +313,7 @@
 		526CC605B2A7AB4F87746FA5 /* CapsuleSegmentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleSegmentPicker.swift; sourceTree = "<group>"; };
 		535251CC325E307ED38B542A /* GitClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitClientTests.swift; sourceTree = "<group>"; };
 		53649F32465B688EE8266F10 /* FrontmostSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrontmostSource.swift; sourceTree = "<group>"; };
+		559623DDB299338310015912 /* RemoteReadListeners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteReadListeners.swift; sourceTree = "<group>"; };
 		55B934643FB0671CD8A80848 /* LocalSyncToolchainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSyncToolchainTests.swift; sourceTree = "<group>"; };
 		579B28837A8FEF8D2F86463A /* OriginalPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OriginalPageView.swift; sourceTree = "<group>"; };
 		57A01841692D68D16117FFAA /* CaptureServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureServer.swift; sourceTree = "<group>"; };
@@ -317,6 +322,7 @@
 		5C07E54A0E31EED298642FD3 /* WikiQuickCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiQuickCaptureView.swift; sourceTree = "<group>"; };
 		5C8905A0A927379942C02101 /* LinkOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkOpener.swift; sourceTree = "<group>"; };
 		623884D07D6E9E7242E50B11 /* BilibiliModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilibiliModels.swift; sourceTree = "<group>"; };
+		63FFEB386BA418046CE3B42D /* RemoteReadServerSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteReadServerSupport.swift; sourceTree = "<group>"; };
 		643775A82D757C7B221A9404 /* WikiLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiLibrary.swift; sourceTree = "<group>"; };
 		64D58B30E3B8A3422C14CF73 /* BilibiliPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilibiliPlayerView.swift; sourceTree = "<group>"; };
 		652B3037F7D67D48A7419163 /* ImageViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViewerView.swift; sourceTree = "<group>"; };
@@ -356,6 +362,7 @@
 		8F03FF3642577B72CB6AFF9F /* LibrarySyncEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySyncEngineTests.swift; sourceTree = "<group>"; };
 		906B3BFA4E8995526B8A746E /* GitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitClient.swift; sourceTree = "<group>"; };
 		91A6E1AE0F3903E783996FF5 /* WikiDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiDetailView.swift; sourceTree = "<group>"; };
+		92F75F1AB598449852563105 /* remote-link */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "remote-link"; path = "../remote-link"; sourceTree = SOURCE_ROOT; };
 		93DE118FE8EF8A32D0B49BC2 /* CuratorTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CuratorTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9456B8134DA200BFA523CE45 /* LoadingImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingImageTests.swift; sourceTree = "<group>"; };
 		94B385FCDA2D25ADDD9DE75C /* URLNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLNormalizer.swift; sourceTree = "<group>"; };
@@ -448,6 +455,8 @@
 				45D54D056FF34BFC6EED5772 /* PulseUI in Frameworks */,
 				F6C9BCA57AF44813ACF17733 /* cmark-gfm in Frameworks */,
 				FA982BB46B923375312AB58F /* cmark-gfm-extensions in Frameworks */,
+				62FD2884D74A3B023BBF1AFC /* RemoteLinkCore in Frameworks */,
+				A581356617FE41EE8B68734B /* RemoteLinkHost in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -469,6 +478,7 @@
 			children = (
 				CBDC019498E7CA6881B89FC0 /* Curator */,
 				A357981E085B033B628F9DF0 /* CuratorTests */,
+				B69F587475F40376A51BE35B /* Packages */,
 				4BB5A5C2E85DF5FB561BD5B2 /* ShareExtension */,
 				091605DB38C2B2FD247D76F1 /* Products */,
 			);
@@ -478,6 +488,7 @@
 			isa = PBXGroup;
 			children = (
 				C86200BBE99C7FBD2EFF7CBE /* RemoteReadEngine.swift */,
+				559623DDB299338310015912 /* RemoteReadListeners.swift */,
 				338F00D6AB65E776DB2C90FE /* RemoteReadModels.swift */,
 				1524357B9087AEA1E785CCAF /* RemoteReadPairing.swift */,
 				FF8C6971B4CD8C4A501D384B /* RemoteReadRouter.swift */,
@@ -684,6 +695,7 @@
 				CF6C5308E9E35B78AE0A3F93 /* PreviewImageResolverTests.swift */,
 				A06993915019DAD6549FC2CD /* QuickCaptureEntryTests.swift */,
 				83DE7DBED3F4C512ACABC46A /* RemoteReadBrowseFaceTests.swift */,
+				63FFEB386BA418046CE3B42D /* RemoteReadServerSupport.swift */,
 				80FB95F63EFC92E3331ADF0E /* RemoteReadTests.swift */,
 				B2021BC78E8DD71137E1F8AD /* RemoteReadWriteFaceTests.swift */,
 				23DE39AD9D6AAD4C88D5C35F /* ShareSubmissionTests.swift */,
@@ -749,6 +761,14 @@
 				6FE0DBD57A3A42EE9C99F898 /* WikiSidebarView.swift */,
 			);
 			path = Wiki;
+			sourceTree = "<group>";
+		};
+		B69F587475F40376A51BE35B /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				92F75F1AB598449852563105 /* remote-link */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 		B933A55834BAE07AF7DFE719 /* BatchImport */ = {
@@ -879,6 +899,8 @@
 				D4B52C6B2B81079D08EFA4B9 /* PulseUI */,
 				7B0E68C9D233F8E8F18E41A1 /* cmark-gfm */,
 				7CB781CA1F3DBEA1EB792982 /* cmark-gfm-extensions */,
+				58F960228C09A20AD65FC6AB /* RemoteLinkCore */,
+				6207CF03CA9A1F80FA6CBAB6 /* RemoteLinkHost */,
 			);
 			productName = Curator;
 			productReference = A0196D25CE77437CB439FF86 /* Curator.app */;
@@ -926,6 +948,7 @@
 				5AC9CA6BBEF4EA3ABB63319A /* XCRemoteSwiftPackageReference "Kingfisher" */,
 				5408BC3277E2F0A158B279EE /* XCRemoteSwiftPackageReference "Pulse" */,
 				2E3494666E1C5C1CE6EFDB37 /* XCRemoteSwiftPackageReference "swift-cmark" */,
+				C8CABDDBDE240DA0F82C7483 /* XCLocalSwiftPackageReference "../remote-link" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 091605DB38C2B2FD247D76F1 /* Products */;
@@ -1042,6 +1065,7 @@
 				F3191492323DF5F594EAD04B /* QuickCapturePanel.swift in Sources */,
 				B12D70F3B8EBC9BED2FB7738 /* RecollectViews.swift in Sources */,
 				B0DB3F17AFFB543DFCEBAE74 /* RemoteReadEngine.swift in Sources */,
+				7E7ED1C446C3F0C4D63F5BD0 /* RemoteReadListeners.swift in Sources */,
 				691418D17CE53C126057A828 /* RemoteReadModels.swift in Sources */,
 				0323C3A7FFB3FBC5B2F17271 /* RemoteReadPairing.swift in Sources */,
 				FD67CAD7AC2A41132085CE7A /* RemoteReadRouter.swift in Sources */,
@@ -1142,6 +1166,7 @@
 				2F167941BC6B565F182B4A79 /* PreviewImageResolverTests.swift in Sources */,
 				777AEDD8BE2B9999E6C8D551 /* QuickCaptureEntryTests.swift in Sources */,
 				81FEE82869F0768F2E0F7511 /* RemoteReadBrowseFaceTests.swift in Sources */,
+				A8FCCDA32F8D565E38BAC071 /* RemoteReadServerSupport.swift in Sources */,
 				48743FA3C91CC8C353AF0FEA /* RemoteReadTests.swift in Sources */,
 				0C9C8A7610E0FBCCEBC11D27 /* RemoteReadWriteFaceTests.swift in Sources */,
 				94F1AE8CC9A86143B458C287 /* ShareSubmissionTests.swift in Sources */,
@@ -1452,6 +1477,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		C8CABDDBDE240DA0F82C7483 /* XCLocalSwiftPackageReference "../remote-link" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../remote-link";
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		2E3494666E1C5C1CE6EFDB37 /* XCRemoteSwiftPackageReference "swift-cmark" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -1480,6 +1512,14 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		58F960228C09A20AD65FC6AB /* RemoteLinkCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RemoteLinkCore;
+		};
+		6207CF03CA9A1F80FA6CBAB6 /* RemoteLinkHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RemoteLinkHost;
+		};
 		7B0E68C9D233F8E8F18E41A1 /* cmark-gfm */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 2E3494666E1C5C1CE6EFDB37 /* XCRemoteSwiftPackageReference "swift-cmark" */;

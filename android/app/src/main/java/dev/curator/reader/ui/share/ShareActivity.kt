@@ -19,9 +19,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.curator.reader.MainActivity
 import dev.curator.reader.ReaderApplication
-import dev.curator.reader.data.ApiFactory
-import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.LibraryRepository
+import dev.curator.reader.data.PairedRoute
 import dev.curator.reader.data.ShareContentMapper
 import dev.curator.reader.data.ThemeMode
 import dev.curator.reader.data.TreeNode
@@ -171,7 +170,7 @@ sealed interface ShareSubmitResult {
 class ShareViewModel(app: Application) : AndroidViewModel(app) {
     private val store = (app as ReaderApplication).connectionStore
     private val themeStore = (app as ReaderApplication).themeStore
-    private var connection: ConnectionPayload? = null
+    private var repository: LibraryRepository? = null
 
     var panelState by mutableStateOf<SharePanelState>(SharePanelState.Checking)
         private set
@@ -197,9 +196,10 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
                 panelState = SharePanelState.NeedsPairing
                 return@launch
             }
-            connection = saved
+            val library = LibraryRepository(PairedRoute(saved, onMoved = store::saveMove))
+            repository = library
             // 目录树现读（A4：不缓存）；失败回退一键收——不选目录落 _inbox（FR3.2）
-            LibraryRepository(ApiFactory.create(saved)).tree().fold(
+            library.tree().fold(
                 onSuccess = { panelState = SharePanelState.Ready(it.nodes, dirLoadFailed = false) },
                 onFailure = { panelState = SharePanelState.Ready(emptyList(), dirLoadFailed = true) },
             )
@@ -213,7 +213,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
     /** 单次提交（零队列零缓存零重试，FR1.5/NFR3）；结果就地反馈 */
     fun submit(content: ShareContentMapper.SharedContent, imageOversize: Boolean) {
         if (submitting) return
-        val saved = connection ?: run {
+        val library = repository ?: run {
             panelState = SharePanelState.NeedsPairing
             return
         }
@@ -230,7 +230,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         }
         submitting = true
         viewModelScope.launch {
-            LibraryRepository(ApiFactory.create(saved)).submitCapture(mapped).fold(
+            library.submitCapture(mapped).fold(
                 onSuccess = { outcome ->
                     submitting = false
                     result = ShareSubmitResult.Success(existing = outcome.isExisting, destDir = selectedDir)
@@ -238,7 +238,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
                 onFailure = { error ->
                     submitting = false
                     result = ShareSubmitResult.Failure(
-                        error.message ?: "提交失败——请确认 Mac 在线且两台设备都在 Tailscale 网络",
+                        error.message ?: "提交失败——请确认 Mac 在线，且两台设备在同一个网络里",
                     )
                 },
             )

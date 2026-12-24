@@ -6,31 +6,36 @@ agent（MCP）可代为整理。本地发布流水线 `./build.sh`（门 C/D 格
 
 ## Android 只读客户端（Curator Reader）
 
-在 Android 手机 / pad 上经 Tailscale 私网直连 Mac 上运行的 Curator，远程浏览资料库
+在 Android 手机 / pad 上经 Tailscale、飞连或局域网直连 Mac 上运行的 Curator，远程浏览资料库
 （只读预览，无离线副本、无任何写操作）。工程在 `android/`（Kotlin + Jetpack Compose，
 `:app` 单模块，applicationId `dev.curator.reader`，minSdk 26 / target 36，debug-only 自用 sideload）。
 
 ### 前置条件（两台设备）
 
-1. Mac 与 Android 都安装并登录同一个 [Tailscale](https://tailscale.com) 账号（同一 tailnet）。
-2. Mac 端 Curator 正在运行，且 Tailscale 接口存在（100.x.x.x 地址）。
+1. 两台设备在同一种网里，三选一：同一个 [Tailscale](https://tailscale.com) 账号、同一个飞连这类 VPN、同一个局域网。
+2. Mac 端 Curator 正在运行。
 
 ### 开启远程只读（Mac 端）
 
 系统设置风格：Curator → 设置 → 远程只读：
 
-1. 打开「允许远程只读访问」——服务只监听 Tailscale 接口（100.64.0.0/10），不绑公网/局域网地址。
-2. 页面会显示配对二维码（内含 `host + port + token`；`http://<tailnet-ip>:43181`）。
+1. 打开「允许远程访问」——连着哪种网就在哪种网的地址上监听（端口 43181），换了地址自动跟上，不绑公网地址。
+   局域网里传的是明文，不放心的网络里请关掉。
+2. 页面会显示配对二维码，内含每种网的地址和 token。
 3. 「再生成」会吊销旧 token（已配对设备需重新扫码）。
 
 ### 扫码连接（Android 端）
 
 安装 Curator Reader 后打开 → 扫 Mac 设置页的二维码 → 自动试连（GET 目录树）→ 成功即保存。
 也可手动粘贴配对 JSON。Mac 睡眠/关机/不在网时显示明确错误态与重试（无缓存内容）。
-配对 host 仅接受 Tailscale 网段地址（100.64.0.0–100.127.255.255 的 IPv4）——范围外
-给出「仅允许 Tailscale 网段地址」提示（明文 http 只经配对准入锁死在 tailnet）。
+配对只接受 Tailscale 网段（100.64.0.0/10）和私网 IPv4，公网地址和域名会被拒绝（明文 http 只许去私网）。
+Mac 有几个地址时手机记下全部，现在这个连不上就换一个。以前配对过的手机不用重新扫码也能照常用，
+但只记着 Tailscale 那一个地址；重新扫一次码，才会记下飞连和局域网的。
 
 ### 构建 debug APK
+
+连接部分在公共库 [remote-link](https://github.com/GaoZimeng0425/remote-link)（私有）里，Mac 端和 Android 端都用它。
+构建前先把它的仓库放在本仓库旁边，两个在同一个目录下。
 
 JDK 用 Homebrew OpenJDK 17（`/usr/libexec/java_home` 找不到它，须先注入 JAVA_HOME）：
 

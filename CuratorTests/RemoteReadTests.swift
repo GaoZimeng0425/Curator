@@ -1,4 +1,5 @@
 @testable import Curator
+import RemoteLinkCore
 import XCTest
 
 // MARK: - 远程只读面契约用例（261122-android-viewer，FR1.1-FR1.5/NFR1/NFR2）
@@ -24,12 +25,12 @@ final class RemoteReadTests: XCTestCase {
             proposalStore: PendingProposalStore(fileURL: baseDir.appending(path: "pending.jsonl"))
         )
         tokenStore = RemoteReadTokenStore(baseURL: baseDir.appending(path: "tokens"))
-        // hostProvider 注入回环：tailnet 发现依赖真机 Tailscale，测试必须封闭
+        // 只听回环：真实的网依赖这台机器连着什么，测试必须封闭
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
-            portProvider: { 0 }
+            networks: [LoopbackNetwork()],
+            port: 0
         )
         session = URLSession(configuration: .ephemeral)
     }
@@ -44,14 +45,10 @@ final class RemoteReadTests: XCTestCase {
 
     /// 真实起服（回环随机端口）并返回生效 token。
     @discardableResult
-    private func startServer() throws -> String {
-        let token = tokenStore.loadOrCreate()
-        let result = server.start()
-        guard case let .running(_, port) = result else {
-            throw XCTSkip("回环端口不可绑（极端环境），留待空闲环境: \(result)")
-        }
-        baseURL = URL(string: "http://127.0.0.1:\(port)")!
-        return token
+    private func startServer() async throws -> String {
+        let started = try await server.startForTest()
+        baseURL = started.baseURL
+        return started.token
     }
 
     /// GET 请求小工厂：path 含查询串原样拼接；token nil = 不带准入头。
@@ -94,38 +91,30 @@ final class RemoteReadTests: XCTestCase {
 
     // MARK: Step 1 · token 存储（FR1.4/NFR1）
 
-    /// 生成长度与字符集：64 位小写 hex（256bit 熵）——QR 载荷与准入头的稳定形状。
-    func testTokenGenerationLengthAndCharset() {
-        let token = RemoteReadToken.generate()
+    /// 存得下、读得回、覆盖得掉，权限位 0600（NFR1）
+    func testTokenStoreRoundTripIsOwnerOnly() throws {
+        XCTAssertNil(tokenStore.currentToken(), "没生成过")
+        try tokenStore.save("first")
+        try tokenStore.save("second")
 
-        XCTAssertEqual(token.count, 64, "32 字节 hex 编码 = 64 字符")
-        XCTAssertTrue(
-            token.allSatisfy { $0.isHexDigit && !$0.isUppercase },
-            "只允许小写 hex 字符"
-        )
-        XCTAssertNotEqual(token, RemoteReadToken.generate(), "每次生成全新熵")
-    }
-
-    /// 吊销语义（FR1.4）：regenerate 覆写落盘——旧值失效、新值可读，且新旧恒定时间比较为否。
-    func testTokenRegenerateRevokesOldValue() throws {
-        let first = tokenStore.loadOrCreate()
-        XCTAssertEqual(tokenStore.currentToken(), first, "未再生成时盘上值稳定")
-
-        let second = tokenStore.regenerate()
-
-        XCTAssertNotEqual(second, first, "再生成必须换新值")
-        XCTAssertEqual(tokenStore.currentToken(), second, "盘上即新值——旧 token 不再被读到")
-        XCTAssertFalse(
-            TokenComparison.constantTimeEquals(first, second),
-            "旧 token 对新值比较必须失败（吊销生效）"
-        )
-        // 0600 权限位（NFR1）：token 文件只许属主读写
+        XCTAssertEqual(tokenStore.currentToken(), "second", "盘上即新值——旧 token 不再被读到")
         let attributes = try FileManager.default.attributesOfItem(atPath: tokenStore.fileURL.path)
         let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? -1
-        XCTAssertEqual(
-            permissions & 0o777, 0o600,
-            "token 文件权限必须 0600"
-        )
+        XCTAssertEqual(permissions & 0o777, 0o600, "token 文件权限必须 0600")
+    }
+
+    /// 换成 remote-link 之前配对过的手机不用重新扫码：盘上的旧 token（64 位 hex）照用
+    func testExistingTokenSurvivesTheUpgrade() async throws {
+        let old = String(repeating: "0a", count: 32)
+        let folder = tokenStore.fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"v":1,"token":"\#(old)"}"#.utf8).write(to: tokenStore.fileURL)
+
+        let token = try await startServer()
+
+        XCTAssertEqual(token, old)
+        let (_, response) = try await send("/api/v1/tree", token: old)
+        XCTAssertEqual(response.statusCode, 200)
     }
 
     // MARK: Step 2 · 纯函数层（FR1.2/FR1.3/NFR1）
@@ -194,7 +183,7 @@ final class RemoteReadTests: XCTestCase {
 
     /// 同一个参数出现多次：端到端回 400、正文说明是哪个参数；进程不退出，之后的请求照常
     func testDuplicateQueryParameterResponds400() async throws {
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/items?tag=a&tag=b", token: token)
 
@@ -280,24 +269,53 @@ final class RemoteReadTests: XCTestCase {
         )
     }
 
-    // MARK: Step 3 · tailnet 发现与服务准入（FR1.1/NFR1）
+    // MARK: Step 3 · 监听与服务准入（FR1.1/NFR1）
 
-    /// 100.64.0.0/10 判定纯函数：段内边界、段外邻居、非 IPv4 形状。
-    func testTailnetAddressDetection() {
-        XCTAssertTrue(TailnetInterface.isTailnetIPv4("100.64.0.1"), "段首起点")
-        XCTAssertTrue(TailnetInterface.isTailnetIPv4("100.127.255.255"), "段尾边界")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.128.0.0"), "段尾+1 出段")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.63.255.255"), "段首-1 出段")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("192.168.1.1"), "局域网地址不入")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("127.0.0.1"), "回环不入")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("not-an-ip"), "非 IPv4 形状")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.64.1"), "缺段同样非形状")
+    /// 配对码里是正在听的地址和生效的 token；固定端口不变，配对过的手机照样找得到
+    func testPairingCodeCarriesTheRunningAddress() async throws {
+        let token = try await startServer()
+
+        let code = try XCTUnwrap(server.pairingCode)
+        guard case let .ok(pairing) = PairingCode.decode(code) else { return XCTFail("配对码读不回来：\(code)") }
+        XCTAssertEqual(pairing.token, token)
+        XCTAssertEqual(pairing.endpoints.map(\.port), [server.runningPort])
+        XCTAssertEqual(RemoteReadServer.fixedPort, 43181)
+    }
+
+    /// 几种网用的是同一个端口：一个进程要能在几个地址上同时听它
+    func testListensOnSeveralAddressesWithOnePort() async throws {
+        let listeners = RemoteReadListeners(handler: { _, _ in }, onCapture: nil, onMove: nil)
+        let gate = Gate(token: "t", policy: LoopbackNetwork())
+        let first = try await listeners.listen(on: XCTUnwrap(NetAddress("127.0.0.1")), port: 0, gate: gate)
+        do {
+            let second = try await listeners.listen(on: XCTUnwrap(NetAddress("::1")), port: first.port, gate: gate)
+            XCTAssertEqual(second.port, first.port)
+            await second.stop()
+        } catch {
+            XCTFail("第二个地址听不上：\(error)")
+        }
+        await first.stop()
+    }
+
+    /// 关掉再打开还在；连点几下以最后一下为准
+    func testTogglingEndsInTheLastRequestedState() async throws {
+        try await startServer()
+        server.stop()
+        server.start()
+        server.stop()
+        XCTAssertFalse(server.isRunning)
+        server.start()
+
+        let restarted = try await server.listeningForTest()
+        baseURL = restarted.baseURL
+        let (_, response) = try await send("/api/v1/tree", token: restarted.token)
+        XCTAssertEqual(response.statusCode, 200)
     }
 
     /// token 三态准入（NFR1）：无 token / 错 token → 401，对 token → 200。
     func testTokenAdmissionThreeStates() async throws {
         try makeItem(id: "a1b2c3d4", title: "准入三态样例")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (_, missing) = try await send("/api/v1/tree", token: nil)
         XCTAssertEqual(missing.statusCode, 401, "无 token 拒绝")
@@ -314,7 +332,7 @@ final class RemoteReadTests: XCTestCase {
     /// 401 同构（NFR1 防探测）：无 token 与错 token 的响应字节级一致。
     func testUnauthorizedResponsesAreByteIdentical() async throws {
         try makeItem(id: "a1b2c3d4", title: "同构 401 样例")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (missingBody, missingResponse) = try await send("/api/v1/tree", token: nil)
         let (wrongBody, wrongResponse) = try await send("/api/v1/tree", token: "deadbeef")
@@ -332,9 +350,12 @@ final class RemoteReadTests: XCTestCase {
     /// 再生成即吊销的端到端（FR1.4）：refreshToken 后旧 token 下一请求即 401、新 token 放行。
     func testRefreshTokenRevokesOldTokenEndToEnd() async throws {
         try makeItem(id: "a1b2c3d4", title: "吊销样例")
-        let oldToken = try startServer()
+        let oldToken = try await startServer()
 
-        let newToken = server.refreshToken()
+        await server.refreshToken().value
+        let renewed = try await server.listeningForTest(staleToken: oldToken)
+        baseURL = renewed.baseURL
+        let newToken = renewed.token
 
         let (_, revoked) = try await send("/api/v1/tree", token: oldToken)
         XCTAssertEqual(revoked.statusCode, 401, "旧 token 吊销后必须 401")
@@ -350,7 +371,7 @@ final class RemoteReadTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "条目一", dir: "开发/工具")
         try makeItem(id: "b2c3d4e5", title: "条目二", dir: "开发")
         try makeItem(id: "c3d4e5f6", title: "条目三", dir: "_inbox")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (data, response) = try await send("/api/v1/tree", token: token)
 
@@ -373,7 +394,7 @@ final class RemoteReadTests: XCTestCase {
         for index in 0 ..< 5 {
             try makeItem(id: String(format: "%08x", UInt32(index)), title: "分页条目 \(index)")
         }
-        let token = try startServer()
+        let token = try await startServer()
 
         let first = try await itemsPage(page: 1, pageSize: 2, token: token)
         XCTAssertEqual(first.items.count, 2)
@@ -393,7 +414,7 @@ final class RemoteReadTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "工具条目", dir: "开发/工具")
         try makeItem(id: "b2c3d4e5", title: "开发条目", dir: "开发")
         try makeItem(id: "c3d4e5f6", title: "收件箱条目", dir: "_inbox")
-        let token = try startServer()
+        let token = try await startServer()
 
         let page = try await itemsPage(
             path: "/api/v1/items?dir=%E5%BC%80%E5%8F%91&page=1&pageSize=50",
@@ -413,7 +434,7 @@ final class RemoteReadTests: XCTestCase {
             url: "https://example.com/detail",
             status: .using
         )
-        let token = try startServer()
+        let token = try await startServer()
 
         let (data, response) = try await send("/api/v1/items/a1b2c3d4", token: token)
         XCTAssertEqual(response.statusCode, 200)
@@ -434,7 +455,7 @@ final class RemoteReadTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "普通笔记", dir: "_inbox", body: "提到 rust 的正文")
         try makeItem(id: "b2c3d4e5", title: "rust 入门", dir: "_inbox", body: "别的词")
         try makeItem(id: "c3d4e5f6", title: "第三条", dir: "_inbox", body: "无关内容")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (data, response) = try await send("/api/v1/search?q=rust", token: token)
 
@@ -453,7 +474,7 @@ final class RemoteReadTests: XCTestCase {
         try imageBytes.write(to: imagesDir.appending(path: "shot-a1b2c3d4.png"))
         try makeItem(id: "a1b2c3d4", title: "有图条目", image: "images/shot-a1b2c3d4.png")
         try makeItem(id: "b2c3d4e5", title: "无图条目")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (bytes, hitResponse) = try await send("/api/v1/images/a1b2c3d4?kind=cover", token: token)
         XCTAssertEqual(hitResponse.statusCode, 200)

@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.curator.reader.ReaderApplication
-import dev.curator.reader.data.ApiFactory
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.data.ItemsResponse
@@ -22,6 +21,8 @@ import dev.curator.reader.data.ItemSummary
 import dev.curator.reader.data.LibraryError
 import dev.curator.reader.data.LibraryRepository
 import dev.curator.reader.data.Pagination
+import dev.curator.reader.data.PairedRoute
+import dev.curator.reader.data.PairingInput
 import dev.curator.reader.data.SidebarResponse
 import dev.curator.reader.data.ThemeMode
 import dev.curator.reader.data.ThemeStore
@@ -220,6 +221,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // 直到不再有失败的部分；retryFailed 只动失败的部分，已经好了的不会被重拉
             reconnectJob?.cancel()
             reconnectJob = viewModelScope.launch {
+                // 从家里的 Wi‑Fi 换到外面，原来的地址多半连不上了
+                repository?.recheck()
                 for (wait in RECONNECT_BACKOFF_MS) {
                     delay(wait)
                     if (!hasFailure()) break
@@ -254,7 +257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val saved = store.current()
             if (saved != null) {
                 connection = saved
-                repository = LibraryRepository(ApiFactory.create(saved))
+                repository = LibraryRepository(PairedRoute(saved, onMoved = ::connectionMoved))
                 openLibrary()
             }
         }
@@ -267,30 +270,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         connectJob = viewModelScope.launch {
             connecting = true
             connectError = null
-            val payload = ConnectionPayload.parse(raw)
-            if (payload == null) {
-                connecting = false
-                // FR6.2 明文收紧：host 出尾网段给定点文案（其余走通用容错文案）
-                connectError = ConnectionPayload.hostOutsideTailnet(raw)
-                    ?.let { "仅允许 Tailscale 网段地址（host 须为 100.x 的 tailnet IP）——收到：$it" }
-                    ?: "内容不是有效的 Curator 配对信息——请重扫或手动检查"
-                return@launch
+            val payload = when (val input = ConnectionPayload.read(raw)) {
+                is PairingInput.Ready -> input.payload
+                is PairingInput.ForeignHost -> return@launch failConnecting(
+                    // FR6.2 明文收紧：只连私网
+                    "仅允许 Tailscale、飞连或局域网里的地址——收到：${input.host}",
+                )
+                PairingInput.NewerVersion -> return@launch failConnecting("Mac 端的 Curator 比手机 App 新，请更新手机 App")
+                PairingInput.Unreadable -> return@launch failConnecting("内容不是有效的 Curator 配对信息——请重扫或手动检查")
             }
-            val probe = LibraryRepository(ApiFactory.create(payload))
+            val route = PairedRoute(payload, onMoved = ::connectionMoved)
+            val probe = LibraryRepository(route)
             probe.tree().fold(
                 onSuccess = {
-                    store.save(payload)
-                    connection = payload
+                    store.save(route.payload)
+                    connection = route.payload
                     repository = probe
                     connecting = false
                     openLibrary(sessionId = UUID.randomUUID().toString())
                 },
-                onFailure = { error ->
-                    connecting = false
-                    connectError = error.message
-                },
+                onFailure = { error -> failConnecting(error.message) },
             )
         }
+    }
+
+    private fun failConnecting(reason: String?) {
+        connecting = false
+        connectError = reason
+    }
+
+    /** 同一份配对换到了另一个地址：图片网址跟着换，存下来下次先试它 */
+    private suspend fun connectionMoved(payload: ConnectionPayload) {
+        if (!payload.isSamePairing(connection)) return
+        connection = payload
+        store.saveMove(payload)
     }
 
     fun resetConnection() {
