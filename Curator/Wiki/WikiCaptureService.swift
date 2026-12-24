@@ -4,7 +4,7 @@ import Observation
 // MARK: - 收录编排（文件树版；替代 SwiftData 时代的 CaptureService）
 
 //
-// 零字段一键收下：识别 → 判重 →（url）抓元数据 → 写 _inbox。
+// 零字段一键收下：识别 → 判重 →（url）抓元数据 → 写 _inbox（公众号文章例外：直接进「微信文章」，见 CaptureRouting）。
 // 应用内不内置 AI；AI 归位经 MCP（见 Requirements §6），不走这里。
 
 enum WikiCaptureOutcome {
@@ -130,7 +130,13 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         // 落盘目的地（FR1.6 · 2026-11-23 编排裁定）：可选 destDir 直达（手机分享面板
         // 的目录选择，语义与 move 一致——FileStore 建目录/拒 `..`）；缺省 `_inbox/`
         // 与既有通道完全一致。判重命中（existing 提前返回）不改既有条目位置。
-        let saved = try library.create(item, preferredDirectory: payload.destDir ?? "_inbox")
+        // 缺省多一条规则（2026-12-02 用户裁决）：公众号文章直接进顶级目录「微信文章」、不进待整理；
+        // 那个目录不在了就照旧进待整理，不替人重建（CaptureRouting）
+        let saved = try library.create(item, preferredDirectory: CaptureRouting.destination(
+            explicit: payload.destDir,
+            url: item.url,
+            weixinDirectoryExists: CaptureRouting.hasWeixinDirectory(under: library.root)
+        ))
         // 正文提取 = 落库后的后台增强：不拖住 submit 返回（面板即收、toast 即显）。
         // 提取完成经 enrichBody patch 回填；条目其间被删/正文被手改时静默让位。
         if schedulesBackgroundExtraction, let url = pendingExtractionURL, articleExtractor != nil {

@@ -258,14 +258,16 @@ extension RemoteReadBrowseFaceTests {
         )
     }
 
-    /// sidebar 响应与 Mac 侧栏自上而下同序：scopes 五项的 id / title / 次序与各项计数；
-    /// 「目录」组 = tree 同口径（_inbox 不入树，count 含子目录）；「标签」组 = topTags。
+    /// sidebar 响应与 Mac 侧栏自上而下同序：scopes 各行的 id / title / 次序与各项计数（微信文章在来源目录之后，
+    /// 与 Mac 侧栏顶部一排同序）；「目录」组 = tree 同口径（_inbox 不入树，count 含子目录；「微信文章」不在这里给——
+    /// 它在 scopes 里）；「标签」组 = topTags。
     func testSidebarResponseMirrorsMacSidebar() async throws {
         try makeItem(id: "a1b2c3d4", title: "收藏夹视频", dir: "AI", tags: ["B站收藏夹/默认收藏夹"])
         try makeItem(id: "b2c3d4e5", title: "稍后再看视频", dir: "AI", tags: ["稍后再看"])
         try makeItem(id: "c3d4e5f6", title: "Dia 书签", dir: "AI/子目录", tags: ["书签/Develop"])
         try makeItem(id: "d4e5f6a7", title: "星标笔记", dir: "AI", tags: ["rust"], starred: true)
         try makeItem(id: "e5f6a7b8", title: "待整理笔记", tags: ["rust"])
+        try makeItem(id: "f6a7b8c9", title: "公众号文章", dir: "微信文章")
         let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/sidebar", token: token)
@@ -275,14 +277,14 @@ extension RemoteReadBrowseFaceTests {
 
         XCTAssertEqual(
             sidebar.scopes.map(\.id),
-            ["all", "starred", "inbox", "wiki", "source:bilibili", "source:dia"],
-            "顺序固定：all / starred / inbox / wiki（2026-12-01，同 Mac 侧栏），其后来源按 SourceSection.allCases"
+            ["all", "starred", "inbox", "wiki", "source:bilibili", "source:dia", "source:github", "weixin"],
+            "顺序固定：all / starred / inbox / wiki（2026-12-01，同 Mac 侧栏），其后来源按 SourceSection.allCases，最后微信文章"
         )
-        XCTAssertEqual(sidebar.scopes.map(\.title), ["全部", "星标", "待整理", "Wiki", "B 站", "Dia"])
+        XCTAssertEqual(sidebar.scopes.map(\.title), ["全部", "星标", "待整理", "Wiki", "B 站", "Dia", "GitHub", "微信文章"])
         XCTAssertEqual(
             sidebar.scopes.map(\.count),
-            [5, 1, 1, 0, 0, 0],
-            "全部 / 星标 / 待整理 / Wiki 页数；来源目录那两行不带计数（同 Mac 侧栏）"
+            [6, 1, 1, 0, 0, 0, 0, 1],
+            "全部 / 星标 / 待整理 / Wiki 页数；来源目录那几行不带计数（同 Mac 侧栏）；微信文章 = 那个目录里的条数"
         )
 
         XCTAssertEqual(sidebar.directories.title, "目录")
@@ -298,7 +300,7 @@ extension RemoteReadBrowseFaceTests {
                     ]
                 ),
             ],
-            "与 tree 端点同一形状：_inbox 不入树，count 含子目录"
+            "与 tree 端点同一形状：_inbox 不入树，count 含子目录；「微信文章」也不在这里（它钉在 scopes 里）"
         )
 
         XCTAssertEqual(sidebar.tags.title, "标签")
@@ -314,18 +316,19 @@ extension RemoteReadBrowseFaceTests {
         )
     }
 
-    /// sources：两个来源都列；没同步过的那个 synced=false、没有清单，同步过的列出各页与条数
-    func testSourcesResponseListsBothSources() async throws {
+    /// sources：每个来源都列；没同步过的那个 synced=false、没有清单，同步过的列出各页与条数
+    func testSourcesResponseListsEverySource() async throws {
         let token = try await startServer(saving: [.dia: diaSnapshot()])
 
         let (body, response) = try await send("/api/v1/sources", token: token)
 
         XCTAssertEqual(response.statusCode, 200)
         let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
-        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia"])
-        XCTAssertEqual(sources.sources.map(\.title), ["B 站", "Dia"])
-        XCTAssertEqual(sources.sources.map(\.synced), [false, true])
+        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia", "github"])
+        XCTAssertEqual(sources.sources.map(\.title), ["B 站", "Dia", "GitHub"])
+        XCTAssertEqual(sources.sources.map(\.synced), [false, true, false])
         XCTAssertEqual(sources.sources[0].shelves, [])
+        XCTAssertEqual(sources.sources[2].shelves, [], "GitHub 没同步过，同样没有清单")
         XCTAssertEqual(
             sources.sources[1].shelves,
             [
@@ -382,6 +385,8 @@ extension RemoteReadBrowseFaceTests {
             states: [
                 .bilibili: .init(loginRequired: true, syncFailure: "B 站未登录或登录已过期"),
                 .dia: .init(loginRequired: false, syncFailure: "Dia 的书签文件读不出来"),
+                // GitHub 不走登录入口：没有可用的登录是同步失败的原因（2026-12-02）
+                .github: .init(loginRequired: false, syncFailure: "还没有登录 GitHub：在终端运行 gh auth login 后再同步"),
             ]
         )
 
@@ -389,13 +394,17 @@ extension RemoteReadBrowseFaceTests {
 
         XCTAssertEqual(response.statusCode, 200)
         let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
-        XCTAssertEqual(sources.sources.map(\.loginRequired), [true, false])
+        XCTAssertEqual(sources.sources.map(\.loginRequired), [true, false, false])
         XCTAssertEqual(sources.sources[0].shelves, [], "登录过期：Mac 换成登录入口，手机也不列清单")
         XCTAssertEqual(sources.sources[1].shelves.count, 2, "Dia 没事：保存的列表照常列")
-        XCTAssertEqual(sources.sources.map(\.syncFailure), ["B 站未登录或登录已过期", "Dia 的书签文件读不出来"])
+        XCTAssertEqual(sources.sources[2].shelves, [], "GitHub 没同步过：没有清单，原因照给")
+        XCTAssertEqual(
+            sources.sources.map(\.syncFailure),
+            ["B 站未登录或登录已过期", "Dia 的书签文件读不出来", "还没有登录 GitHub：在终端运行 gh auth login 后再同步"]
+        )
     }
 
-    /// 谁都没同步过：sources 照常 200，两个来源都是 synced=false、没有清单
+    /// 谁都没同步过：sources 照常 200，每个来源都是 synced=false、没有清单
     func testSourcesAreListedEvenWhenNothingWasEverSynced() async throws {
         let token = try await startServer()
 
@@ -403,26 +412,34 @@ extension RemoteReadBrowseFaceTests {
 
         XCTAssertEqual(response.statusCode, 200)
         let sources = try JSONDecoder().decode(RemoteReadModels.SourcesResponse.self, from: body)
-        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia"], "目录在，哪怕一条都没有")
-        XCTAssertEqual(sources.sources.map(\.synced), [false, false])
-        XCTAssertEqual(sources.sources.map(\.shelves.count), [0, 0])
-        XCTAssertEqual(sources.sources.map(\.loginRequired), [false, false])
-        XCTAssertEqual(sources.sources.map(\.syncFailure), [nil, nil])
+        XCTAssertEqual(sources.sources.map(\.id), ["bilibili", "dia", "github"], "目录在，哪怕一条都没有")
+        XCTAssertEqual(sources.sources.map(\.synced), [false, false, false])
+        XCTAssertEqual(sources.sources.map(\.shelves.count), [0, 0, 0])
+        XCTAssertEqual(sources.sources.map(\.loginRequired), [false, false, false])
+        XCTAssertEqual(sources.sources.map(\.syncFailure), [nil, nil, nil])
     }
 
-    /// 纯函数直测：scopes 顺序固定、0 照给、来源目录那两行不带计数
+    /// 纯函数直测：scopes 顺序固定、0 照给、来源目录那几行不带计数；微信文章的计数照给
     func testScopeEntriesOrderAndCounts() {
+        let expected = [
+            RemoteReadModels.SidebarScopeEntry(id: "all", title: "全部", count: 1295),
+            RemoteReadModels.SidebarScopeEntry(id: "starred", title: "星标", count: 0),
+            RemoteReadModels.SidebarScopeEntry(id: "inbox", title: "待整理", count: 46),
+            // Wiki 紧跟待整理，与 Mac 侧栏同序（2026-12-01：Mac 能看的手机也要能看）
+            RemoteReadModels.SidebarScopeEntry(id: "wiki", title: "Wiki", count: 1),
+            RemoteReadModels.SidebarScopeEntry(id: "source:bilibili", title: "B 站", count: 0),
+            RemoteReadModels.SidebarScopeEntry(id: "source:dia", title: "Dia", count: 0),
+            RemoteReadModels.SidebarScopeEntry(id: "source:github", title: "GitHub", count: 0),
+            // 微信文章在来源目录之后（2026-12-02 用户：「和 github 同级」）
+            RemoteReadModels.SidebarScopeEntry(id: "weixin", title: "微信文章", count: 0),
+        ]
         XCTAssertEqual(
             RemoteReadModels.sidebarScopeEntries(totalCount: 1295, starredCount: 0, inboxCount: 46, wikiPageCount: 1),
-            [
-                RemoteReadModels.SidebarScopeEntry(id: "all", title: "全部", count: 1295),
-                RemoteReadModels.SidebarScopeEntry(id: "starred", title: "星标", count: 0),
-                RemoteReadModels.SidebarScopeEntry(id: "inbox", title: "待整理", count: 46),
-                // Wiki 紧跟待整理，与 Mac 侧栏同序（2026-12-01：Mac 能看的手机也要能看）
-                RemoteReadModels.SidebarScopeEntry(id: "wiki", title: "Wiki", count: 1),
-                RemoteReadModels.SidebarScopeEntry(id: "source:bilibili", title: "B 站", count: 0),
-                RemoteReadModels.SidebarScopeEntry(id: "source:dia", title: "Dia", count: 0),
-            ]
+            expected
+        )
+        XCTAssertEqual(
+            RemoteReadModels.sidebarScopeEntries(totalCount: 1295, starredCount: 0, inboxCount: 46, wikiPageCount: 1, weixinCount: 58).last,
+            RemoteReadModels.SidebarScopeEntry(id: "weixin", title: "微信文章", count: 58)
         )
     }
 }

@@ -38,7 +38,8 @@ struct CapturePayload {
     /// C2 增补（261122-android-share-capture，FR1.6 · 2026-11-23 编排裁定）：
     /// 可选目的地目录——手机分享面板的目录选择直达落盘点。目录语义与 move 一致
     /// （相对根/不存在则创建=唯一建目录口子/拒绝绝对路径与 `..`）。
-    /// 回环通道（ShareExtension/MCP）从不携带：nil = 落 `_inbox/`，既有路径零变化。
+    /// 回环通道（ShareExtension/MCP）从不携带：nil = 缺省落点——公众号文章进「微信文章」、其余落 `_inbox/`
+    /// （2026-12-02 起，规则在 CaptureRouting）。显式给了就以它为准，公众号文章也一样
     var destDir: String?
     /// C2 增补（261127-batch-import，2026-11-27 用户裁决「先只收元数据」）：
     /// true = 落库后不派后台正文提取（批量收录口径；正文之后经「重新收集」按需补）。

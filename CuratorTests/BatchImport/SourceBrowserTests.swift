@@ -1,16 +1,16 @@
 @testable import Curator
 import XCTest
 
-// MARK: - 来源浏览器（保存的列表 / 同步 / 多选 / 收藏；Dia 与 B 站全程桩回放）
+// MARK: - 来源浏览器（保存的列表 / 同步 / 多选 / 收藏；Dia、B 站、GitHub 全程桩回放）
 
 //
 // 2026-11-28 用户改主意：侧栏「B 站」「Dia」两个目录，逐条看、多选收藏，取代「勾来源 → 整夹同步」的清单。
 // 2026-11-29 用户纠正（原话）：「我点同步, 是把列表同步成最新的, 不是进收藏, 同步和现在的刷新是同一个功能. 应该删除一个.
 // 同步以后, 把最新列表落库, 不是进收藏, 这样我在手机上也能看, 有列表就够了!」「收藏需要我自己一个一个点击!」
 // 所以这里钉两件事：① 同步只把清单与条目存成快照，库里一条不多；② 收藏是用户自己点的动作，照旧进「待整理」。
-// 真实来源都要环境：读 Dia 的 tab 要 Dia 在运行 + 自动化授权，B 站要登录态，收条目要出网抓元数据。
-// 这里三样都换成桩——Dia 两个来源经闭包回放、B 站经传输层桩、元数据经抓取桩。一个请求都不出网。
-// B 站返回的形状取真实数据（2026-11-28 公开收藏夹实测；稍后再看取接口文档与 BiliSail 的读法）。
+// 真实来源都要环境：读 Dia 的 tab 要 Dia 在运行 + 自动化授权，B 站要登录态，GitHub 要本机的 gh 登录，收条目要出网抓元数据。
+// 这里都换成桩——Dia 两个来源经闭包回放、B 站与 GitHub 经传输层桩（GitHub 的令牌也不问真实的 gh）、元数据经抓取桩。一个请求都不出网。
+// B 站返回的形状取真实数据（2026-11-28 公开收藏夹实测；稍后再看取接口文档与 BiliSail 的读法）；GitHub 的样本见 GitHubStarsClientTests。
 
 /// 书签夹具里 Develop 这一页的清单 id（节点 id 只在单份文件内唯一，前面冠了 profile 目录名防撞）
 private let developShelfID = "dia:bookmarks:Profile 1#10"
@@ -76,6 +76,14 @@ private final class DiaReplay {
     var bookmarks = DiaBookmarkLibrary(roots: [], unreadable: [])
 }
 
+/// GitHub 的回放数据（引用类型，同上）：error 非 nil = 取令牌就失败（没装 gh / 没登录）；
+/// 接口返回由 GitHubTransportStub 按游标回放（样本见 GitHubStarsClientTests）
+@MainActor
+private final class GitHubReplay {
+    var token = "stub-token"
+    var error: (any Error)?
+}
+
 @MainActor
 final class SourceBrowserTests: XCTestCase {
     private var root: URL!
@@ -84,6 +92,8 @@ final class SourceBrowserTests: XCTestCase {
     private var replay: DiaReplay!
     private var transport: TransportStub!
     private var fetcher: FetcherStub!
+    private var githubTransport: GitHubTransportStub!
+    private var github: GitHubReplay!
     private var browser: SourceBrowser!
 
     /// 覆写的 setUp 继承基类的非隔离（标 @MainActor 是编译错误），而夹具属性是主线程隔离的：
@@ -98,6 +108,8 @@ final class SourceBrowserTests: XCTestCase {
             replay = DiaReplay()
             transport = TransportStub()
             fetcher = FetcherStub()
+            githubTransport = GitHubTransportStub()
+            github = GitHubReplay()
             browser = makeBrowser()
         }
     }
@@ -114,10 +126,168 @@ final class SourceBrowserTests: XCTestCase {
     func testSourceScopeIsNotALibraryScope() {
         XCTAssertEqual(WikiQuery.Scope.source(.bilibili).title, "B 站")
         XCTAssertEqual(WikiQuery.Scope.source(.dia).title, "Dia")
+        XCTAssertEqual(WikiQuery.Scope.source(.github).title, "GitHub")
+        XCTAssertEqual(SourceSection.allCases, [.bilibili, .dia, .github], "次序即侧栏次序（B 站、Dia 之后是 GitHub）")
         // 来源目录下列表恒为空：它的内容是来源浏览器，不是库里的条目
         let entry = WikiItem(id: "a", title: "a", url: "https://example.com/a", type: .article)
         XCTAssertEqual(WikiQuery.filtered([entry], scope: .source(.bilibili), query: ""), [])
         XCTAssertEqual(WikiQuery.filtered([entry], scope: .source(.dia), query: "a"), [])
+        XCTAssertEqual(WikiQuery.filtered([entry], scope: .source(.github), query: ""), [])
+    }
+
+    // MARK: GitHub（星标）
+
+    /// stars-page-1 末尾给的真实游标
+    private let githubPageOneCursor = "Y3Vyc29yOnYyOpK5MjAyNS0xMi0yMVQxMToyMTozNSswODowMM4mZyax"
+
+    /// 清单与来源标签的名字是固定的
+    func testGitHubShelfIsNamedStars() {
+        let shelf = SourceShelf(kind: .githubStars)
+        XCTAssertEqual(shelf.id, "github:stars")
+        XCTAssertEqual(shelf.title, "星标")
+        XCTAssertEqual(shelf.section, .github)
+    }
+
+    /// 同步 GitHub：全部星标成一页「星标」，最近星标的在前；只保存列表，库里一条不多
+    func testSyncGitHubSavesStarsAndCollectsNothing() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-1"))
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"), forCursor: githubPageOneCursor)
+
+        await browser.sync(section: .github)
+
+        XCTAssertNil(browser.syncFailure(in: .github))
+        XCTAssertEqual(browser.lastSyncOutcome(in: .github), .synced)
+        let shelves = browser.shelves(in: .github)
+        XCTAssertEqual(shelves.map(\.title), ["星标"])
+        XCTAssertEqual(shelves.map(\.count), [11], "条数是实际拉到的（两页接起来）")
+        XCTAssertEqual(githubTransport.requestedCursors, [nil, githubPageOneCursor], "按游标翻到没有下一页")
+        let stars = browser.items(in: shelves.first)
+        XCTAssertEqual(Array(stars.map(\.title).prefix(3)), ["stablebox/StableBar", "volcengine/OpenViking", "CopilotKit/OpenBot"])
+        let first = try element(stars, 0)
+        XCTAssertEqual(first.id, "github:stablebox/stablebar", "id 用小写全名，带来源前缀")
+        XCTAssertEqual(first.title, "stablebox/StableBar", "标题是 账号/仓库名")
+        XCTAssertEqual(first.url, "https://github.com/stablebox/StableBar")
+        XCTAssertEqual(first.sourceTag, "GitHub 星标")
+        XCTAssertEqual(first.author, "stablebox", "卡片脚行是所属账号")
+        XCTAssertEqual(first.origin, "★ \(365.formatted()) · Swift", "卡片第三行是星数与主语言")
+        XCTAssertEqual(first.cover, "https://repository-images.githubusercontent.com/1420501280/a4295a70-c60c-4d45-9512-bea4fbd8913d", "封面是仓库预览图")
+        XCTAssertFalse(first.isVideo)
+        XCTAssertEqual(browser.statusLine(in: .github), "", "有清单可列，tab 条位置上不出说明字")
+        XCTAssertTrue(library.items.isEmpty, "同步不收任何东西")
+        XCTAssertEqual(browser.runner.phase, .idle, "同步不起收藏的队列")
+        let saved = try XCTUnwrap(store.load(.github))
+        XCTAssertEqual(saved.itemCount, 11, "列表落了盘")
+        let remote = browser.remoteSyncState(for: .github)
+        XCTAssertFalse(remote.loginRequired)
+        XCTAssertNil(remote.syncFailure)
+    }
+
+    /// 没有可用的 GitHub 登录（没装 gh / 没登录 / 过期）：记成这个目录的同步失败，原因带下一步该做什么，
+    /// 一页都不请求；手机上说的与 Mac 一致
+    func testGitHubWithoutLoginIsReportedAsSyncFailure() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"))
+        github.error = GitHubStarsError.notLoggedIn("还没有登录 GitHub：在终端运行 gh auth login 后再同步")
+
+        await browser.sync(section: .github)
+
+        XCTAssertEqual(browser.syncFailure(in: .github), "还没有登录 GitHub：在终端运行 gh auth login 后再同步")
+        XCTAssertTrue(githubTransport.requestedCursors.isEmpty, "没登录就不出网")
+        XCTAssertFalse(browser.hasSnapshot(.github))
+        XCTAssertTrue(browser.shelves(in: .github).isEmpty)
+        XCTAssertEqual(browser.statusLine(in: .github), "GitHub 读不出来")
+        XCTAssertEqual(browser.remoteSyncState(for: .github).syncFailure, "还没有登录 GitHub：在终端运行 gh auth login 后再同步")
+        XCTAssertFalse(browser.remoteSyncState(for: .github).loginRequired, "「没登录」走同步失败的原因说，不是 B 站那种登录入口")
+        XCTAssertNil(browser.syncFailure(in: .dia), "GitHub 的失败不出在别的目录下")
+    }
+
+    /// 先同步成功、后来没做成（限流）：旧列表照常可看，原因留着
+    func testGitHubKeepsTheSavedListWhenALaterSyncFails() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"))
+        await browser.sync(section: .github)
+        github.error = GitHubStarsError.rateLimited("limit")
+
+        await browser.sync(section: .github)
+
+        XCTAssertEqual(browser.shelves(in: .github).map(\.count), [8], "旧列表照常可看")
+        XCTAssertEqual(browser.syncFailure(in: .github), "GitHub 限流了（limit）——过一会儿再同步")
+    }
+
+    /// 一个星标都没有：算同步过（整栏说明据此说「还没有星标」而不是「还没有同步过」），但没有清单
+    func testGitHubWithNoStarsSavesAnEmptyList() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-empty"))
+
+        await browser.sync(section: .github)
+
+        XCTAssertNil(browser.syncFailure(in: .github))
+        XCTAssertTrue(browser.hasSnapshot(.github))
+        XCTAssertTrue(browser.shelves(in: .github).isEmpty)
+        XCTAssertEqual(browser.statusLine(in: .github), "")
+    }
+
+    /// 收藏一个星标仓库是用户自己点的动作：进库、来源标签是「GitHub 星标」，收完卡片上标「已在库」
+    func testCollectStarredRepository() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"))
+        await browser.sync(section: .github)
+        let stars = browser.items(in: browser.shelves(in: .github).first)
+        let repo = try element(stars, 0)
+        XCTAssertFalse(browser.isInLibrary(repo))
+
+        browser.collect([repo])
+        await waitUntil { self.browser.runner.phase == .finished }
+
+        XCTAssertEqual(browser.lastReport, SourceBrowser.CollectReport(created: 1))
+        let collected = try XCTUnwrap(browser.libraryItem(for: repo))
+        XCTAssertEqual(collected.title, "ustbhuangyi/better-scroll", "清单自带的标题（账号/仓库名）")
+        XCTAssertEqual(collected.tags, ["GitHub 星标"])
+        XCTAssertEqual(collected.source, .sync)
+        XCTAssertTrue(browser.isInLibrary(repo), "收完卡片上标「已在库」")
+    }
+
+    func testStarsLineShowsCountAndLanguage() {
+        XCTAssertEqual(SourceItem.starsLine(count: 365, language: "Swift"), "★ \(365.formatted()) · Swift")
+        XCTAssertEqual(SourceItem.starsLine(count: 1, language: nil), "★ \(1.formatted())", "没有主语言就只有星数")
+        XCTAssertEqual(SourceItem.starsLine(count: 1, language: ""), "★ \(1.formatted())")
+    }
+
+    /// 来源目录的搜索只筛网格里显示的条目：查标题 / 简介 / 作者 / 链接 / 第三行，多词 AND、不分大小写；保存的列表不动
+    func testSearchFiltersWhatTheGridShows() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-1"))
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"), forCursor: githubPageOneCursor)
+        await browser.sync(section: .github)
+        let shelf = browser.shelves(in: .github).first
+        XCTAssertEqual(browser.visibleItems(in: shelf).count, 11, "没有搜索词 = 全部")
+
+        browser.query = "swift"
+        XCTAssertEqual(browser.visibleItems(in: shelf).map(\.title), ["stablebox/StableBar"], "第三行的主语言也搜得到")
+        XCTAssertEqual(browser.items(in: shelf).count, 11, "保存的列表不动")
+
+        browser.query = "better iscroll"
+        XCTAssertEqual(browser.visibleItems(in: shelf).map(\.title), ["ustbhuangyi/better-scroll"], "多词 AND：一个在标题、一个在简介")
+
+        browser.query = "OPENVIKING"
+        XCTAssertEqual(browser.visibleItems(in: shelf).map(\.title), ["volcengine/OpenViking"], "不分大小写")
+
+        browser.query = "没有这个词"
+        XCTAssertTrue(browser.visibleItems(in: shelf).isEmpty)
+
+        browser.query = "   "
+        XCTAssertEqual(browser.visibleItems(in: shelf).count, 11, "只有空白 = 没有搜索词")
+    }
+
+    /// 「全选 / 收藏」只对筛出来的条目生效
+    func testPickAllOnlyPicksWhatTheSearchLeft() async throws {
+        try githubTransport.register(GitHubStarsFixtures.data("stars-page-last"))
+        await browser.sync(section: .github)
+        let shelf = browser.shelves(in: .github).first
+        browser.query = "vue"
+
+        let visible = browser.visibleItems(in: shelf)
+        XCTAssertEqual(visible.map(\.title), ["vuetifyjs/vuetify", "vuejs/vue"])
+        browser.isSelecting = true
+        browser.pickAll(in: visible)
+
+        XCTAssertTrue(browser.areAllPicked(in: visible))
+        XCTAssertEqual(browser.pickedItems(in: browser.items(in: shelf)).count, 2, "没筛出来的不被勾上")
     }
 
     // MARK: 没同步过
@@ -607,6 +777,8 @@ extension SourceBrowserTests {
         let fetch: FetcherStub = fetcher
         let saved: SourceSnapshotStore = store
         let credentialRoot: URL = root
+        let ghTransport: GitHubTransportStub = githubTransport
+        let gh: GitHubReplay = github
         return SourceBrowser(
             library: library,
             capture: WikiCaptureService(library: library, fetcher: fetch, defaultSource: .sync),
@@ -614,6 +786,13 @@ extension SourceBrowserTests {
             bilibiliTransport: stub,
             // 会话用临时目录里的凭证文件：测试绝不碰真实登录态
             bilibiliSession: BilibiliSession(store: BilibiliCredentialStore(baseURL: credentialRoot)),
+            // GitHub 同理：令牌不问真实的 gh，接口按游标回放
+            github: GitHubStarsClient(transport: ghTransport, tokenProvider: {
+                if let error = gh.error {
+                    throw error
+                }
+                return gh.token
+            }),
             readDiaTabs: {
                 if let error = dia.tabError {
                     throw error

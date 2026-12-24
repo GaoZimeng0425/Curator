@@ -51,25 +51,50 @@ struct WikiDetailView: View {
     /// 预览时写库的动作（星标 / 状态 / 编辑 / 重新收集 / 面包屑跳转）不出现；页头右缘（库里放星标的位置）
     /// 放调用方给的动作（「收藏」等）。
     private let previewItem: WikiItem?
+    /// 指定查看库里某一条（图谱浮层用：仍是完整的库条目详情，可星标/改状态，不依赖列表选中项）
+    private let inspectedItemID: String?
+    /// 只读查看一页 Wiki（2026-12-02 用户：「为什么 wiki 详情没有复用收藏的? 我觉得是可以复用的啊」——
+    /// 此前 Wiki 页另写了一套只有标题和正文的阅读视图）：把页投影成一条只读条目，走和条目、收藏同一套页头与正文
+    private var previewPage: WikiPage?
+    /// Wiki 页正文里点条目链接 / 页互链的去向；nil = 回到「全部」并选中那一条 / 进 Wiki 读那一页
+    private var pageLinkHandlers: PageLinkHandlers?
     private let previewActions: AnyView?
 
     init() {
         previewItem = nil
+        inspectedItemID = nil
         previewActions = nil
     }
 
     init(previewing item: WikiItem, @ViewBuilder actions: () -> some View) {
         previewItem = item
+        inspectedItemID = nil
         previewActions = AnyView(actions())
     }
 
-    /// 此刻显示的条目：预览的那条，否则是库里选中的那条
-    private var displayedItem: WikiItem? {
-        previewItem ?? library.selection
+    init(inspecting itemID: String, @ViewBuilder actions: () -> some View) {
+        previewItem = nil
+        inspectedItemID = itemID
+        previewActions = AnyView(actions())
     }
 
+    /// 此刻显示的条目：Wiki 页的投影 → 预览的那条 → 指定查看的库条目 → 库里选中的那条
+    private var displayedItem: WikiItem? {
+        if let previewPage {
+            return pageProjection(previewPage)
+        }
+        if let previewItem {
+            return previewItem
+        }
+        if let inspectedItemID {
+            return library.item(id: inspectedItemID)
+        }
+        return library.selection
+    }
+
+    /// 只读模式（来源目录的预览、Wiki 页）：不出现写库的动作，也不会把草稿写回库
     private var isPreview: Bool {
-        previewItem != nil
+        previewItem != nil || previewPage != nil
     }
 
     private var editingBinding: Binding<Bool> {
@@ -348,7 +373,8 @@ struct WikiDetailView: View {
         }
     }
 
-    /// 页头右缘：库里选中的条目放星标；预览的条目不在库里、没有星标可打，那个位置放调用方给的动作
+    /// 页头右缘：库里选中的条目放「在图谱中查看」与星标；图谱浮层里同时追加调用方动作；
+    /// 预览的条目不在库里、没有星标可打，那个位置放调用方给的动作
     @ViewBuilder
     private func trailingControls(_ item: WikiItem) -> some View {
         if isPreview {
@@ -356,7 +382,13 @@ struct WikiDetailView: View {
                 previewActions
             }
         } else {
-            headerStarButton(item)
+            HStack(spacing: Design.Spacing.xs) {
+                if let previewActions {
+                    previewActions
+                }
+                DetailGraphButton(itemID: item.id)
+                headerStarButton(item)
+            }
         }
     }
 
@@ -464,6 +496,12 @@ struct WikiDetailView: View {
     }
 }
 
+/// Wiki 页正文里点条目链接 / 页互链的去向（调用方不传 = 库里的默认去向）
+private struct PageLinkHandlers {
+    var openItem: ((String) -> Void)?
+    var openPage: ((String) -> Void)?
+}
+
 // MARK: - meta 行视频段（US5.2：段模型带样式归属，非裸字符串）
 
 /// 详情 meta 行的可选视频段：author（UP 主）/ duration（时长标签）。
@@ -492,13 +530,60 @@ nonisolated enum MetaSegment: Equatable, Hashable {
 // MARK: - 预览 / 编辑（同文件扩展，保持类型体精简）
 
 extension WikiDetailView {
+    // MARK: Wiki 页（与条目、来源目录的收藏是同一个组件）
+
+    /// 只读查看一页 Wiki：页头右缘放调用方给的动作；正文里的条目链接与页互链可点，去向可由调用方指定
+    /// （图谱浮层里就地换成那一条，别处回到「全部」并选中）
+    init(
+        wikiPage page: WikiPage,
+        onOpenItem: ((String) -> Void)? = nil,
+        onOpenWikiPage: ((String) -> Void)? = nil,
+        @ViewBuilder actions: () -> some View
+    ) {
+        previewItem = nil
+        inspectedItemID = nil
+        previewPage = page
+        pageLinkHandlers = PageLinkHandlers(openItem: onOpenItem, openPage: onOpenWikiPage)
+        previewActions = AnyView(actions())
+    }
+
+    /// 把一页 Wiki 投影成详情视图吃的只读条目：正文是渲染后的 markdown（条目引用 / 页互链已换成链接），
+    /// 摘要作一句话描述（正文列顶部的导语），收录日期 = 更新时间；编号带 wiki: 前缀，不会和库条目混
+    private func pageProjection(_ page: WikiPage) -> WikiItem {
+        WikiItem(
+            id: "wiki:\(page.slug)",
+            title: page.title,
+            type: .article,
+            created: page.updated,
+            description: page.summary.isEmpty ? nil : page.summary,
+            body: WikiPageRender.markdown(
+                page.body,
+                title: { library.item(id: $0)?.title },
+                pageTitle: { library.page(slug: $0)?.title }
+            ),
+            path: "_wiki/\(page.slug).md"
+        )
+    }
+
+    /// Wiki 页正文里的条目链接点了去哪；不是 Wiki 页 = nil（条目正文里的同名链接一律不响应）
+    private var pageItemLink: ((String) -> Void)? {
+        guard previewPage != nil else { return nil }
+        return pageLinkHandlers?.openItem ?? { library.revealItem(id: $0) }
+    }
+
+    private var pageWikiLink: ((String) -> Void)? {
+        guard previewPage != nil else { return nil }
+        return pageLinkHandlers?.openPage ?? { library.openPage(slug: $0) }
+    }
+
     // MARK: 预览
 
     /// 方向 3（2026-11-26）：规格格 → 字段列表 → 播放区 → 封面 → 其余正文 → 笔记（区块定义见 DetailSpecSections.swift）
     private func previewSection(_ item: WikiItem) -> some View {
         let parsed = ItemBodyFields.parse(item.body)
         let spec = DetailSpecRow.cells(item: item, parsed: parsed)
-        let showsSpec = DetailSpecRow.isWorthShowing(spec)
+        // Wiki 页没有「收录」可言，不出规格格
+        let showsSpec = previewPage == nil && DetailSpecRow.isWorthShowing(spec)
         // 定价已在规格格里出大字时，字段列表不再重复这一行
         let fields = showsSpec && parsed.pricing != nil ? parsed.fields.filter { $0.label != "定价" } : parsed.fields
         let cover = PreviewSource.forItem(image: localImageURL(for: item), cover: item.cover, page: nil)
@@ -542,7 +627,7 @@ extension WikiDetailView {
                         .foregroundStyle(Design.Palette.inkTertiary)
                 }
             } else if !remainder.isEmpty {
-                MarkdownBodyView(markdown: remainder, sourceURL: item.url)
+                MarkdownBodyView(markdown: remainder, sourceURL: item.url, onOpenItem: pageItemLink, onOpenWikiPage: pageWikiLink)
                     // 只有这段 Markdown 正文限宽并居中；规格格 / 字段 / 封面与页头一样占满详情栏
                     // （2026-11-26 用户：「我说了只有正文！亮点什么的不要改」）。
                     // 文字区宽 = WebView 宽 − 两侧 quoteHang（CSS body 内缩，引用竖线挂进这段空白），
@@ -699,67 +784,25 @@ extension WikiDetailView {
     }
 }
 
-// MARK: - 面包屑（系统字、次级灰；各段可点，末段主色；› 分隔）
-
-private struct BreadcrumbPath: View {
+/// 页头星标旁的「在图谱中查看」按钮：点一下跳图谱 Tab 2 并以当前条目为中心展开
+private struct DetailGraphButton: View {
     @Environment(WikiLibrary.self) private var library
-    let item: WikiItem
-
-    private var directory: String {
-        (item.path as NSString).deletingLastPathComponent
-    }
-
-    private var components: [String] {
-        directory.split(separator: "/").map(String.init)
-    }
+    let itemID: String
 
     var body: some View {
-        HStack(spacing: Design.Spacing.xs) {
-            segmentButton("全部", scope: .all, isLast: isRoot || isInbox == false && components.isEmpty)
-            if isInbox {
-                separator
-                segmentButton("待整理", scope: .inbox, isLast: true)
-            } else if !components.isEmpty {
-                ForEach(Array(components.enumerated()), id: \.offset) { index, component in
-                    separator
-                    segmentButton(
-                        component,
-                        scope: .directory(components[...index].joined(separator: "/")),
-                        isLast: index == components.count - 1
-                    )
-                }
-            }
-        }
-        .lineLimit(1)
-        .accessibilityIdentifier("wiki-breadcrumb")
-    }
-
-    private var isInbox: Bool {
-        directory == "_inbox"
-    }
-
-    private var isRoot: Bool {
-        directory.isEmpty
-    }
-
-    private var separator: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: Design.Metrics.chevronSize, weight: .semibold))
-            .foregroundStyle(Design.Palette.inkTertiary)
-    }
-
-    private func segmentButton(_ label: String, scope: WikiQuery.Scope, isLast: Bool) -> some View {
         Button {
-            library.scope = scope
+            library.openInGraph(.item(itemID))
         } label: {
-            Text(label)
-                .foregroundStyle(isLast ? Design.Palette.ink : Design.Palette.inkSecondary)
-                .padding(.vertical, Design.Spacing.xs)
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .font(Design.Font.star)
+                .foregroundStyle(Design.Palette.inkTertiary)
+                .frame(width: Design.Metrics.starHitSize, height: Design.Metrics.starHitSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("筛选 \(label)")
-        .accessibilityIdentifier("wiki-breadcrumb-\(label)")
+        .help("在图谱中查看关联")
+        .accessibilityLabel("在图谱中查看关联")
+        .accessibilityIdentifier("wiki-detail-open-graph")
     }
 }
 
@@ -876,35 +919,48 @@ extension WikiDetailView {
     /// meta 一行、整行贴左（§5.0 P1/P2）：面包屑 · 类型 · 站点 · 日期 [· UP 主 · 时长]；放不下从尾部截断
     private func metaLine(_ item: WikiItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.sm) {
-            if isPreview {
-                // 预览（来源目录里还没收藏的条目）：面包屑的位置写它来自哪个目录（此刻的范围），也没有收录日期
-                Text(library.scope.title)
+            if let page = previewPage {
+                // Wiki 页：面包屑的位置写「Wiki」，类型的位置写引用条数，日期是这页的更新时间
+                Text("Wiki")
                     .foregroundStyle(Design.Palette.ink)
-            } else {
-                BreadcrumbPath(item: item)
-                    .layoutPriority(1)
-            }
-            metaSeparator
-            Text(item.type.title)
-                .foregroundStyle(Design.Palette.inkTertiary)
-            if let site = detailHost(for: item) ?? item.site {
                 metaSeparator
-                Text(site)
+                Text("引用 \(page.itemRefs.count) 条")
                     .foregroundStyle(Design.Palette.inkTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            if !isPreview {
                 metaSeparator
-                Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
+                Text(page.updated, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
                     .foregroundStyle(Design.Palette.inkTertiary)
                     .fixedSize()
-            }
-            // 视频 meta 段（US5.2）：author/时长独立缺席独立隐藏（AC5.2.1）；
-            // 列表模式与网格浮层共用本详情视图，行为天然一致（AC5.2.2）
-            ForEach(MetaSegment.metaSegments(item: item), id: \.self) { segment in
+            } else {
+                if isPreview {
+                    // 预览（来源目录里还没收藏的条目）：面包屑的位置写它来自哪个目录（此刻的范围），也没有收录日期
+                    Text(library.scope.title)
+                        .foregroundStyle(Design.Palette.ink)
+                } else {
+                    BreadcrumbPath(item: item)
+                        .layoutPriority(1)
+                }
                 metaSeparator
-                metaSegmentText(segment)
+                Text(item.type.title)
+                    .foregroundStyle(Design.Palette.inkTertiary)
+                if let site = detailHost(for: item) ?? item.site {
+                    metaSeparator
+                    Text(site)
+                        .foregroundStyle(Design.Palette.inkTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if !isPreview {
+                    metaSeparator
+                    Text(item.created, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
+                        .foregroundStyle(Design.Palette.inkTertiary)
+                        .fixedSize()
+                }
+                // 视频 meta 段（US5.2）：author/时长独立缺席独立隐藏（AC5.2.1）；
+                // 列表模式与网格浮层共用本详情视图，行为天然一致（AC5.2.2）
+                ForEach(MetaSegment.metaSegments(item: item), id: \.self) { segment in
+                    metaSeparator
+                    metaSegmentText(segment)
+                }
             }
             Spacer(minLength: 0)
         }

@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 查询谓词（纯函数；UI 只消费结果，不各自过滤）
 
 nonisolated enum WikiQuery {
-    /// 侧栏 scope：全部 / 星标 / 待整理 / 某目录 / 某标签 / 来源目录（B 站、Dia）。
+    /// 侧栏 scope：全部 / 星标 / 待整理 / 某目录 / 某标签 / 来源目录（B 站、Dia、GitHub）/ 微信文章。
     /// 来源目录下列表恒为空——它的内容是来源浏览器（SourceBrowserView），不是库里的条目。
     enum Scope: Equatable, Hashable {
         case all
@@ -14,6 +14,11 @@ nonisolated enum WikiQuery {
         case source(SourceSection)
         /// Wiki 页（agent 写的综述）——中栏列页、右栏读页，不列条目
         case wiki
+        /// 知识图谱（2026-12-02）：两栏骨架（侧栏 | 全宽画布 + 680pt 浮层详情），三 Tab 切换
+        case graph
+        /// 微信文章（2026-12-02 用户裁决：「增加一个目录, 和 github 同级, weixin 文章」）：列的是库目录「微信文章」
+        /// 里的条目；入口钉在侧栏顶部一排、紧跟来源目录，「目录」树里不再重复列它
+        case weixin
 
         /// 展示名：窗口标题与中栏左缘的范围名共用；目录只取最后一段
         var title: String {
@@ -25,6 +30,8 @@ nonisolated enum WikiQuery {
             case let .tag(tag): "#\(tag)"
             case let .source(section): section.title
             case .wiki: "Wiki"
+            case .graph: "图谱"
+            case .weixin: CaptureRouting.weixinArticleDirectory
             }
         }
     }
@@ -125,7 +132,8 @@ nonisolated enum WikiQuery {
             case .inbox: item.path.hasPrefix("_inbox/") || item.path == "_inbox"
             case let .directory(dir): directoryMatches(item.path, directory: dir)
             case let .tag(tag): item.tags.contains(tag)
-            case .source, .wiki: false
+            case .weixin: directoryMatches(item.path, directory: CaptureRouting.weixinArticleDirectory)
+            case .source, .wiki, .graph: false
             }
         }
         let scoped = items.filter(inScope)
@@ -192,6 +200,11 @@ nonisolated enum WikiQuery {
 
     static func starredCount(_ items: [WikiItem]) -> Int {
         items.filter(\.starred).count
+    }
+
+    /// 「微信文章」目录里的条数（侧栏顶部那一行的计数；目录不在了就是 0）
+    static func weixinCount(_ items: [WikiItem]) -> Int {
+        items.filter { directoryMatches($0.path, directory: CaptureRouting.weixinArticleDirectory) }.count
     }
 
     // MARK: 时间分节（中栏日期分组，「备忘录」同款）

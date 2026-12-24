@@ -1,0 +1,144 @@
+{
+  "data": {
+    "viewer": {
+      "login": "GaoZimeng0425",
+      "starredRepositories": {
+        "totalCount": 408,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpK5MjAxNi0wNS0xMlQyMzo1NDozMiswODowMM4DgnY4"
+        },
+        "edges": [
+          {
+            "starredAt": "2017-07-10T07:24:37Z",
+            "node": {
+              "nameWithOwner": "ustbhuangyi/better-scroll",
+              "description": ":scroll: inspired by iscroll, and it supports more features and has a better scroll perfermance",
+              "url": "https://github.com/ustbhuangyi/better-scroll",
+              "stargazerCount": 16423,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/e000f9cc600de5fe1bdbc3f003599a9aed4923ff4f8bc36f2439ad39c1002e06/ustbhuangyi/better-scroll",
+              "primaryLanguage": {
+                "name": "TypeScript"
+              },
+              "owner": {
+                "login": "ustbhuangyi"
+              }
+            }
+          },
+          {
+            "starredAt": "2017-07-07T02:44:31Z",
+            "node": {
+              "nameWithOwner": "fatedier/frp",
+              "description": "A fast reverse proxy to help you expose a local server behind a NAT or firewall to the internet.",
+              "url": "https://github.com/fatedier/frp",
+              "stargazerCount": 110929,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/381924a04ccc8c0d873f3a918205306e11992c801b2cc0778fbd86b5c95462fc/fatedier/frp",
+              "primaryLanguage": {
+                "name": "Go"
+              },
+              "owner": {
+                "login": "fatedier"
+              }
+            }
+          },
+          {
+            "starredAt": "2017-07-06T07:50:28Z",
+            "node": {
+              "nameWithOwner": "vuetifyjs/vuetify",
+              "description": "🐉 Vue Component Framework",
+              "url": "https://github.com/vuetifyjs/vuetify",
+              "stargazerCount": 41048,
+              "openGraphImageUrl": "https://repository-images.githubusercontent.com/67962648/07226cea-10e0-4c94-9909-03e77f4f5966",
+              "primaryLanguage": {
+                "name": "TypeScript"
+              },
+              "owner": {
+                "login": "vuetifyjs"
+              }
+            }
+          },
+          {
+            "starredAt": "2017-07-04T07:23:59Z",
+            "node": {
+              "nameWithOwner": "aheckmann/gm",
+              "description": "GraphicsMagick for node",
+              "url": "https://github.com/aheckmann/gm",
+              "stargazerCount": 6975,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/192fad129ae8c3911298e1cdba36e822091211afafb3f700fab1991703ef38bd/aheckmann/gm",
+              "primaryLanguage": {
+                "name": "JavaScript"
+              },
+              "owner": {
+                "login": "aheckmann"
+              }
+            }
+          },
+          {
+            "starredAt": "2017-07-04T07:22:11Z",
+            "node": {
+              "nameWithOwner": "tesseract-ocr/tesseract",
+              "description": "Tesseract Open Source OCR Engine (main repository)",
+              "url": "https://github.com/tesseract-ocr/tesseract",
+              "stargazerCount": 77751,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/88773dcfb091d550aedd75f3d710daaedcf0d7467249d3ed4ca3076597279e5f/tesseract-ocr/tesseract",
+              "primaryLanguage": {
+                "name": "C++"
+              },
+              "owner": {
+                "login": "tesseract-ocr"
+              }
+            }
+          },
+          {
+            "starredAt": "2017-05-11T08:22:27Z",
+            "node": {
+              "nameWithOwner": "goldfire/howler.js",
+              "description": "Javascript audio library for the modern web.",
+              "url": "https://github.com/goldfire/howler.js",
+              "stargazerCount": 25477,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/c45dcac30e3d1e59c118fd137f7c409f63d8e6743ec2b2ccac127175c2c54001/goldfire/howler.js",
+              "primaryLanguage": {
+                "name": "JavaScript"
+              },
+              "owner": {
+                "login": "goldfire"
+              }
+            }
+          },
+          {
+            "starredAt": "2016-08-17T09:04:44Z",
+            "node": {
+              "nameWithOwner": "vuejs/vue",
+              "description": "This is the repo for Vue 2. For Vue 3, go to https://github.com/vuejs/core",
+              "url": "https://github.com/vuejs/vue",
+              "stargazerCount": 212558,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/987a47e359d1784cf07c5c309979be7d4a7c808934889a4ea98177fb04e48c8b/vuejs/vue",
+              "primaryLanguage": {
+                "name": "TypeScript"
+              },
+              "owner": {
+                "login": "vuejs"
+              }
+            }
+          },
+          {
+            "starredAt": "2016-05-12T15:54:32Z",
+            "node": {
+              "nameWithOwner": "nodejs/node",
+              "description": "Node.js JavaScript runtime ✨🐢🚀✨",
+              "url": "https://github.com/nodejs/node",
+              "stargazerCount": 124144,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/7eef65f263d5b024cff2e129661f6bc84f51986ef7fd4fc4d784a7231f0b24bb/nodejs/node",
+              "primaryLanguage": {
+                "name": "JavaScript"
+              },
+              "owner": {
+                "login": "nodejs"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

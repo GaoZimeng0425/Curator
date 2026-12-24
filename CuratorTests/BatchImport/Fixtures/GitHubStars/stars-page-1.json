@@ -1,0 +1,64 @@
+{
+  "data": {
+    "viewer": {
+      "login": "GaoZimeng0425",
+      "starredRepositories": {
+        "totalCount": 408,
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK5MjAyNS0xMi0yMVQxMToyMTozNSswODowMM4mZyax"
+        },
+        "edges": [
+          {
+            "starredAt": "2026-11-13T03:24:19Z",
+            "node": {
+              "nameWithOwner": "stablebox/StableBar",
+              "description": "A native, customizable menu bar for macOS, with themes, widgets, popups and AeroSpace, yabai, OmniWM, Rift or KiwiDesk workspaces. A free, open-source alternative to SketchyBar.",
+              "url": "https://github.com/stablebox/StableBar",
+              "stargazerCount": 365,
+              "openGraphImageUrl": "https://repository-images.githubusercontent.com/1420501280/a4295a70-c60c-4d45-9512-bea4fbd8913d",
+              "primaryLanguage": {
+                "name": "Swift"
+              },
+              "owner": {
+                "login": "stablebox"
+              }
+            }
+          },
+          {
+            "starredAt": "2026-11-11T09:45:35Z",
+            "node": {
+              "nameWithOwner": "volcengine/OpenViking",
+              "description": "Self-evolving Context Database for AI Agents. Unify Agent Memory, Knowledge RAG and Skills.",
+              "url": "https://github.com/volcengine/OpenViking",
+              "stargazerCount": 43110,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/74e12b363e3b668d0be4768b1530d0c0098a54dbd237d810b461b6130e90b249/volcengine/OpenViking",
+              "primaryLanguage": {
+                "name": "Python"
+              },
+              "owner": {
+                "login": "volcengine"
+              }
+            }
+          },
+          {
+            "starredAt": "2026-11-11T09:45:03Z",
+            "node": {
+              "nameWithOwner": "CopilotKit/OpenBot",
+              "description": "The open, self-hostable alternative to closed AI bots. Production-ready, fully customizable, and plugs into every stack: any agent, any model, any tool.",
+              "url": "https://github.com/CopilotKit/OpenBot",
+              "stargazerCount": 14406,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/8d9472691674755d0865ba67a72531048c96463231c74d7a0e754e43f400278a/CopilotKit/OpenBot",
+              "primaryLanguage": {
+                "name": "TypeScript"
+              },
+              "owner": {
+                "login": "CopilotKit"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

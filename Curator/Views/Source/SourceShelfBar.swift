@@ -53,7 +53,7 @@ struct SourceShelfBar: View {
             Design.GlassButton(browser.isSelecting ? "完成" : "选择", prominent: browser.isSelecting) {
                 browser.isSelecting.toggle()
             }
-            .disabled(browser.isBusy || browser.items(in: activeShelf).isEmpty)
+            .disabled(browser.isBusy || browser.visibleItems(in: activeShelf).isEmpty)
             .help(browser.isSelecting ? "退出多选" : "多选，一次收多条")
             .accessibilityIdentifier(browser.isSelecting ? "source-select-done" : "source-select")
         }

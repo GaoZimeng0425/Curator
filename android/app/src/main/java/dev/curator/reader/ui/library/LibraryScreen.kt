@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Menu
@@ -125,6 +126,8 @@ fun LibraryScreen(
                             ScopeAction.All -> vm.selectDirectory(null)
                             ScopeAction.Inbox -> vm.selectDirectory("_inbox")
                             ScopeAction.Starred -> vm.selectStarred()
+                            // 2026-12-02：「微信文章」= 库目录「微信文章」的过滤（公众号文章收录时直接进这里），同 Mac 侧栏顶部那一排
+                            ScopeAction.Weixin -> vm.selectDirectory(WEIXIN_DIRECTORY)
                             // 修订 14：来源行进来源列表页（读 Mac 上保存下来的清单，只读），不再是库过滤
                             is ScopeAction.Source -> onOpenSource(action.raw)
                             ScopeAction.Wiki -> onOpenWiki()
@@ -376,7 +379,7 @@ private fun SkeletonRow() {
 // MARK: 抽屉侧栏段（修订 13：与 Mac 侧栏同构——scopes 行 → 目录组 → 标签组；结构由 GET /api/v1/sidebar 给；
 // Grok 风：无分割线，选中=Surf2 抬升底）
 
-/** scopes 行 id → 端侧分派（契约取值：all / starred / inbox / source:<raw>）；不认识的 id 为 null = 不渲染 */
+/** scopes 行 id → 端侧分派（契约取值：all / starred / inbox / wiki / source:<raw> / weixin）；不认识的 id 为 null = 不渲染 */
 internal sealed interface ScopeAction {
     data object All : ScopeAction
     data object Starred : ScopeAction
@@ -385,7 +388,12 @@ internal sealed interface ScopeAction {
     data class Source(val raw: String) : ScopeAction
     /** Wiki（2026-12-01：Mac 能看的手机也要能看）：进 Wiki 页列表，不是库过滤 */
     data object Wiki : ScopeAction
+    /** 微信文章（2026-12-02）：库目录 [WEIXIN_DIRECTORY] 的过滤，做法同「待整理」；Mac 侧栏把它钉在顶部一排 */
+    data object Weixin : ScopeAction
 }
+
+/** 公众号文章所在的库目录（与 Mac 端 CaptureRouting.weixinArticleDirectory 同名） */
+internal const val WEIXIN_DIRECTORY = "微信文章"
 
 /** 一行 scopes 的渲染输入：接口给的行 + 端侧分派出的点击目标 */
 private data class ScopeItem(val entry: ScopeEntry, val action: ScopeAction)
@@ -395,6 +403,7 @@ private fun scopeActionOf(id: String): ScopeAction? = when {
     id == "starred" -> ScopeAction.Starred
     id == "inbox" -> ScopeAction.Inbox
     id == "wiki" -> ScopeAction.Wiki
+    id == "weixin" -> ScopeAction.Weixin
     // source:<raw>：raw 即来源 id；前缀后为空视为不认识
     id.startsWith("source:") -> id.removePrefix("source:").takeIf { it.isNotEmpty() }?.let { ScopeAction.Source(it) }
     else -> null
@@ -407,6 +416,7 @@ private fun isScopeSelected(filter: BrowseFilter?, action: ScopeAction, activeSo
     ScopeAction.All -> filter is BrowseFilter.Directory && filter.dir == null
     ScopeAction.Inbox -> filter is BrowseFilter.Directory && filter.dir == "_inbox"
     ScopeAction.Starred -> filter is BrowseFilter.Starred
+    ScopeAction.Weixin -> filter is BrowseFilter.Directory && filter.dir == WEIXIN_DIRECTORY
     is ScopeAction.Source -> action.raw == activeSourceId
     ScopeAction.Wiki -> activeWiki
 }
@@ -417,6 +427,7 @@ private fun scopeIconOf(action: ScopeAction): ImageVector = when (action) {
     ScopeAction.Starred -> Icons.Filled.Star
     ScopeAction.Inbox -> Icons.Filled.MoveToInbox
     ScopeAction.Wiki -> Icons.Filled.AutoStories
+    ScopeAction.Weixin -> Icons.Filled.Article
     is ScopeAction.Source -> when (action.raw) {
         "bilibili" -> Icons.Filled.PersonalVideo
         else -> Icons.Filled.Public

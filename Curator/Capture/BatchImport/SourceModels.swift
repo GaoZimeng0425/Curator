@@ -8,16 +8,20 @@ import Foundation
 // 右上角有选择收藏, 开启形态, 可以多选, 多选状态底部出现一个胶囊, 里面有"全选/收藏/取消"按钮」。
 // 取代 2026-11-27/28 的同步清单（勾来源 → 整夹同步）：现在是逐条看、单条或多选着收。
 // 收进来的仍进「待整理」、只收元数据、来源只留标签——这三条口径不变。
+// 2026-12-02 用户：「加一个需求, github 星标, 我 github 上有很多我 star 的项目, 也要列出来」——
+// 加第三个来源目录 GitHub：清单是「星标」一页（最近星标的在前），口径与 B 站 / Dia 相同（同步只存列表）。
 
-/// 侧栏里按来源分的两个目录
+/// 侧栏里按来源分的目录：B 站、Dia、GitHub（次序即侧栏次序）
 nonisolated enum SourceSection: String, Hashable, Sendable, CaseIterable {
     case bilibili
     case dia
+    case github
 
     var title: String {
         switch self {
         case .bilibili: "B 站"
         case .dia: "Dia"
+        case .github: "GitHub"
         }
     }
 }
@@ -33,6 +37,8 @@ nonisolated struct SourceShelf: Identifiable, Equatable, Hashable, Codable, Send
         case diaLooseBookmarks
         /// Dia 此刻开着、但不在书签里的网址
         case diaOpenTabs
+        /// GitHub 上星标过的全部仓库
+        case githubStars
     }
 
     let kind: Kind
@@ -56,6 +62,7 @@ nonisolated struct SourceShelf: Identifiable, Equatable, Hashable, Codable, Send
         switch kind {
         case .bilibiliFolder, .bilibiliWatchLater: .bilibili
         case .diaBookmarks, .diaLooseBookmarks, .diaOpenTabs: .dia
+        case .githubStars: .github
         }
     }
 }
@@ -69,6 +76,7 @@ extension SourceShelf.Kind {
         case let .diaBookmarks(folderID): "dia:bookmarks:\(folderID)"
         case .diaLooseBookmarks: "dia:bookmarks:loose"
         case .diaOpenTabs: "dia:tabs:open"
+        case .githubStars: "github:stars"
         }
     }
 
@@ -77,6 +85,7 @@ extension SourceShelf.Kind {
         .bilibiliWatchLater: "稍后再看",
         .diaLooseBookmarks: "书签栏",
         .diaOpenTabs: "打开的网址",
+        .githubStars: "星标",
     ]
 }
 
@@ -90,13 +99,14 @@ nonisolated struct SourceItem: Identifiable, Equatable, Codable, Sendable {
     let isVideo: Bool
     var summary: String?
     var cover: String?
-    /// 视频：UP 主
+    /// 视频：UP 主；GitHub 仓库：所属账号（卡片脚行，没有就用域名）
     var author: String?
     /// 视频：秒
     var duration: Int?
     /// 落 frontmatter tags 的来源标签
     var sourceTag: String
-    /// 收藏夹里的子文件夹路径 / 打开的网址所在的 Space
+    /// 来源侧的归属说明，卡片的第三行：收藏夹里的子文件夹路径 / 打开的网址所在的 Space /
+    /// GitHub 仓库的星数与主语言（「★ 365 · Swift」）
     var origin: String?
 
     var host: String? {
@@ -150,5 +160,53 @@ nonisolated struct SourceItem: Identifiable, Equatable, Codable, Sendable {
         isVideo = false
         sourceTag = ImportSourceTag.diaProfile(tab.profile)
         origin = tab.profile
+    }
+
+    /// 星标的一个仓库：标题 = 账号/仓库名（光「core」「utils」这种仓库名不唯一），封面 = 仓库预览图，
+    /// 脚行 = 所属账号，第三行 = 星数与主语言。id 用小写全名——同一个仓库不管哪条路列出来都一样
+    init(starred repo: GitHubStarredRepo) {
+        id = "github:\(repo.nameWithOwner.lowercased())"
+        title = repo.nameWithOwner
+        url = repo.url
+        isVideo = false
+        summary = repo.description
+        cover = repo.openGraphImageUrl
+        author = repo.owner.login
+        sourceTag = ImportSourceTag.githubStars
+        origin = Self.starsLine(count: repo.stargazerCount, language: repo.primaryLanguage?.name)
+    }
+
+    /// 「★ 365 · Swift」；没有主语言（纯文档仓库等）就只有星数
+    nonisolated static func starsLine(count: Int, language: String?) -> String {
+        var line = "★ \(count.formatted())"
+        if let language, !language.isEmpty {
+            line += " · \(language)"
+        }
+        return line
+    }
+}
+
+// MARK: - 来源目录里的搜索（只筛网格里显示的条目，不动保存的列表）
+
+//
+// 2026-12-02 用户：「加个快捷键, cmd+f 聚焦搜索框」。库里的搜索框早就有 ⌘F（菜单「编辑 › 搜索」），
+// 三个来源目录却没有搜索框——按了没反应。补一个筛当前清单的搜索：与库里的搜索同口径（按空白拆词、多词 AND、不分大小写），
+// 查标题 / 简介 / 作者 / 链接 / 归属说明（GitHub 仓库的第三行带主语言，搜「Swift」能搜到）。
+
+nonisolated enum SourceSearch {
+    static func matches(_ item: SourceItem, terms: [String]) -> Bool {
+        terms.allSatisfy { term in
+            item.title.localizedCaseInsensitiveContains(term)
+                || (item.summary?.localizedCaseInsensitiveContains(term) ?? false)
+                || (item.author?.localizedCaseInsensitiveContains(term) ?? false)
+                || item.url.localizedCaseInsensitiveContains(term)
+                || (item.origin?.localizedCaseInsensitiveContains(term) ?? false)
+        }
+    }
+
+    static func filter(_ items: [SourceItem], query: String) -> [SourceItem] {
+        let terms = WikiQuery.terms(of: query)
+        guard !terms.isEmpty else { return items }
+        return items.filter { matches($0, terms: terms) }
     }
 }

@@ -143,8 +143,9 @@ fun detailFactsOf(item: SourceItemDto): DetailFacts = DetailFacts(
 private val PageMargin = 20.dp
 
 /**
- * 详情正文：标题 → 来源行 → 图条（封面和正文里的图）→ 就地反馈（[feedback]：库 = 移动失败，来源 = 收藏结果）
+ * 详情正文：来源行 → 图条（封面和正文里的图）→ 就地反馈（[feedback]：库 = 移动失败，来源 = 收藏结果）
  * → B 站内嵌播放（BV 形态）→ meta 区 → 笔记 → markdown 正文（图换成一行小图）→ 底部 24dp。
+ * 标题在顶栏单行展示，正文不再重复（2026-12-01）。
  * 整页的滚动 [scroll] 由调用方持有；大小、层叠经 [modifier] 给。
  */
 @Composable
@@ -171,17 +172,18 @@ fun DetailBody(
             .padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(facts.title, fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
-            // 来源行（v1.2 修订 12：「打开原链接」= 标题下方一行 `↗ 域名`，全详情页只此一处）
-            link?.let { url -> SourceLink(url = url, onOpen = { openError = !openSource(context, url) }) }
-            if (openError) {
-                Text(
-                    "没有能打开这个链接的应用",
-                    fontSize = 12.sp,
-                    color = colors.Err,
-                    modifier = Modifier.testTag("detail-open-error"),
-                )
+        // 来源行（v1.2 修订 12：「打开原链接」= 顶栏标题下方一行 `↗ 域名`，全详情页只此一处；无链接时不留空槽）
+        if (link != null || openError) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                link?.let { url -> SourceLink(url = url, onOpen = { openError = !openSource(context, url) }) }
+                if (openError) {
+                    Text(
+                        "没有能打开这个链接的应用",
+                        fontSize = 12.sp,
+                        color = colors.Err,
+                        modifier = Modifier.testTag("detail-open-error"),
+                    )
+                }
             }
         }
 

@@ -54,6 +54,7 @@ import dev.curator.reader.ui.gallery.ImageViewer
 import dev.curator.reader.ui.gallery.LocalGallery
 import dev.curator.reader.ui.library.LibraryScreen
 import dev.curator.reader.ui.library.ScopeAction
+import dev.curator.reader.ui.library.WEIXIN_DIRECTORY
 import dev.curator.reader.ui.pad.PadLayoutMode
 import dev.curator.reader.ui.pad.PadLibraryPane
 import dev.curator.reader.ui.pad.PadPane
@@ -417,6 +418,11 @@ private fun padScopeHandler(vm: AppViewModel, pad: PadState): (ScopeAction) -> U
         is ScopeAction.Source -> pad.showSource(action.raw)
         // 2026-12-01：Wiki 页列表（Mac 能看的手机也要能看）
         ScopeAction.Wiki -> pad.showWiki()
+        // 2026-12-02：「微信文章」= 库目录「微信文章」的过滤，左栏换成库列表（同 Mac 侧栏顶部那一排）
+        ScopeAction.Weixin -> {
+            vm.selectDirectory(WEIXIN_DIRECTORY)
+            pad.showLibrary()
+        }
     }
 }
 

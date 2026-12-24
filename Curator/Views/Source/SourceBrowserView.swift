@@ -40,7 +40,7 @@ struct SourceBrowserView: View {
         })
         .background(Design.Palette.surfaceList)
         .overlay(alignment: .bottom) {
-            SourceBottomBar(section: section, items: browser.items(in: activeShelf), notice: notice)
+            SourceBottomBar(section: section, items: browser.visibleItems(in: activeShelf), notice: notice)
         }
         .animation(Design.Motion.detailPanel, value: browser.isSelecting)
         // 工具栏左缘：范围名（「B 站」/「Dia」）＋ 第二行是当前清单与条数（配方见 TagScopeMenu.swift）
@@ -54,6 +54,18 @@ struct SourceBrowserView: View {
                 ToolbarItem(placement: .navigation) {
                     ScopeTitleLabel(band: subtitle)
                 }
+            }
+            // 搜索框贴工具栏右缘（2026-12-02 用户：「加个快捷键, cmd+f 聚焦搜索框」）：与库里同一个 ToolbarSearchField，
+            // 筛的是当前清单；弹性间隔把它推到栏右缘（配方同列表模式的详情栏）。⌘F 走同一个通知
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarSearchField(
+                    text: Binding(get: { browser.query }, set: { browser.query = $0 }),
+                    placeholder: "搜索这个清单",
+                    accessibilityID: "source-search-field"
+                )
             }
         }
         .task(id: section) {
@@ -93,10 +105,15 @@ struct SourceBrowserView: View {
         .accessibilityIdentifier("source-browser")
     }
 
-    /// 工具栏左缘标题的第二行：「Develop · 248 条」
+    /// 工具栏左缘标题的第二行：「Develop · 248 条」（GitHub 是「星标 · 408 条」）；
+    /// 搜索时写成「星标 · 12 / 408 条」（筛剩的 / 这页一共的）
     private var subtitle: String? {
         guard let shelf = activeShelf else { return nil }
-        return "\(shelf.title) · \(browser.items(in: shelf).count.formatted()) 条"
+        let total = browser.items(in: shelf).count
+        guard !browser.query.isEmpty else {
+            return "\(shelf.title) · \(total.formatted()) 条"
+        }
+        return "\(shelf.title) · \(browser.visibleItems(in: shelf).count.formatted()) / \(total.formatted()) 条"
     }
 
     /// 进目录：详情与多选都不带过来，然后读保存下来的列表（不联网）
@@ -158,9 +175,19 @@ struct SourceBrowserView: View {
             if let note = shelfNote {
                 noteRow(note)
             }
-            let items = browser.items(in: shelf)
+            let saved = browser.items(in: shelf)
+            let items = browser.visibleItems(in: shelf)
             if items.isEmpty {
-                emptyState(shelf)
+                if saved.isEmpty {
+                    emptyState(shelf)
+                } else {
+                    // 这页有东西，只是搜索词把它们全筛掉了
+                    EmptyStateView(
+                        symbol: "magnifyingglass",
+                        title: "没有匹配的条目",
+                        reason: "「\(browser.query)」没有出现在标题、简介、作者或链接里。"
+                    )
+                }
             } else {
                 grid(items)
             }
@@ -292,6 +319,27 @@ struct SourceBrowserView: View {
                     handler: sync
                 )
             }
+        case .github:
+            // GitHub 不自己管登录态：没装 gh / 没登录 / 令牌过期都是同步失败，原因在失败里带着下一步该做什么
+            if browser.hasSnapshot(.github) {
+                stateView(
+                    title: "GitHub 里还没有星标",
+                    symbol: "star",
+                    message: "在 GitHub 上星标过仓库之后，再点「同步」。",
+                    action: "同步",
+                    handler: sync
+                )
+            } else if let failure = browser.syncFailure(in: .github) {
+                stateView(
+                    title: "GitHub 读不出来",
+                    symbol: "exclamationmark.triangle",
+                    message: failure,
+                    action: "重试",
+                    handler: sync
+                )
+            } else {
+                neverSyncedView
+            }
         }
     }
 
@@ -316,6 +364,7 @@ struct SourceBrowserView: View {
         case .bilibiliFolder: "这个收藏夹是空的"
         case .diaBookmarks, .diaLooseBookmarks: "这一页没有书签"
         case .diaOpenTabs: "没有开着、又不在收藏里的网址"
+        case .githubStars: "还没有星标仓库"
         }
         return EmptyStateView(symbol: "tray", title: title, reason: "换个清单看看。")
     }

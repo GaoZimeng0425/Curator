@@ -41,14 +41,19 @@ extension Design.Metrics {
 }
 
 extension Design.Palette.PairValues {
-    /// 侧栏来源目录入口的图标色：低饱和，与「全部 / 待整理」同一明度档（取自目录色板的灰玫 / 灰青两色）
+    /// 侧栏来源目录入口的图标色：低饱和，与「全部 / 待整理」同一明度档（取自目录色板的灰玫 / 灰青 / 灰靛三色）
     nonisolated static let scopeBilibili = Design.Palette.Pair(light: 0x86646E, dark: 0xA5838D)
     nonisolated static let scopeDia = Design.Palette.Pair(light: 0x527C77, dark: 0x719A95)
+    nonisolated static let scopeGitHub = Design.Palette.Pair(light: 0x66689A, dark: 0x8587B0)
+    /// 侧栏顶部「微信文章」入口的图标色（库目录钉在来源目录后面）：取目录色板的灰绿，与来源目录同一明度档
+    nonisolated static let scopeWeixin = Design.Palette.Pair(light: 0x5E7B60, dark: 0x7F9A80)
 }
 
 extension Design.Palette {
     nonisolated static let scopeBilibili = PairValues.scopeBilibili.color
     nonisolated static let scopeDia = PairValues.scopeDia.color
+    nonisolated static let scopeGitHub = PairValues.scopeGitHub.color
+    nonisolated static let scopeWeixin = PairValues.scopeWeixin.color
     /// 多选时压在封面上的空心选择圈（任意封面上都要看得清；浅深两态同值）
     nonisolated static let sourceSelectionRing = SwiftUI.Color.white
 }

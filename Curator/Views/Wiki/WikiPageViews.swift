@@ -139,53 +139,25 @@ struct WikiPageDetailView: View {
     var body: some View {
         Group {
             if let slug = library.selectedPageSlug, let page = library.page(slug: slug) {
-                ScrollView {
-                    content(page)
-                        .padding(.horizontal, Design.Spacing.xl)
-                        .padding(.vertical, Design.Spacing.lg)
+                // 与库里的条目、来源目录的收藏是同一个详情组件（2026-12-02 用户：「为什么 wiki 详情没有复用收藏的」）；
+                // Wiki 范围里不出条目动作工具栏（打开 / 更多 / 收录 / 搜索）
+                WikiDetailView(wikiPage: page) {
+                    Design.GlassButton("在图谱中查看") {
+                        library.openInGraph(.wiki(page.slug))
+                    }
+                    .help("以这页为中心在图谱里查看关联条目与互链")
+                    .accessibilityIdentifier("wiki-page-open-graph")
                 }
                 .id(page.slug)
+                .environment(\.showsCaptureButton, false)
             } else {
                 EmptyStateView(symbol: "book.pages", title: "选择一页查看", hint: "中间是 agent 写的 Wiki 页。")
+                    .background(DetailBackdrop(isFloating: false))
                     .accessibilityIdentifier("wiki-page-empty")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DetailBackdrop(isFloating: false))
         .modifier(ToolbarBandBar(fill: Design.Palette.surfaceDetail))
-    }
-
-    private func content(_ page: WikiPage) -> some View {
-        VStack(alignment: .leading, spacing: Design.Spacing.lg) {
-            VStack(alignment: .leading, spacing: Design.Spacing.sm) {
-                Text(page.title)
-                    .font(Design.Font.detailTitle)
-                    .foregroundStyle(Design.Palette.ink)
-                    .textSelection(.enabled)
-                Text(WikiPageViews.metaText(page))
-                    .font(Design.Font.caption)
-                    .foregroundStyle(Design.Palette.inkTertiary)
-                if !page.summary.isEmpty {
-                    Text(page.summary)
-                        .font(Design.Font.body)
-                        .foregroundStyle(Design.Palette.inkSecondary)
-                        .textSelection(.enabled)
-                }
-            }
-            Divider()
-            DetailImageScope {
-                MarkdownBodyView(
-                    markdown: WikiPageRender.markdown(page.body) { library.item(id: $0)?.title },
-                    sourceURL: nil,
-                    onOpenItem: { library.revealItem(id: $0) }
-                )
-            }
-            // 与条目正文同一个读宽：文字区封顶 detailMaxWidth、居中
-            .frame(maxWidth: Design.Metrics.detailMaxWidth + Design.Metrics.quoteHang * 2)
-            .padding(.horizontal, -Design.Metrics.quoteHang)
-            .frame(maxWidth: .infinity)
-        }
-        .accessibilityIdentifier("wiki-page-detail")
     }
 }
 
@@ -207,13 +179,5 @@ struct WikiBacklinksRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wiki-backlinks")
-    }
-}
-
-enum WikiPageViews {
-    /// 「更新于 12月1日 · 引用 14 条」
-    static func metaText(_ page: WikiPage) -> String {
-        let day = page.updated.formatted(.dateTime.month(.defaultDigits).day())
-        return "更新于 \(day) · 引用 \(page.itemRefs.count) 条"
     }
 }

@@ -104,12 +104,12 @@ final class WikiMCPServerTests: XCTestCase {
         XCTAssertEqual(error?["code"] as? Int, -32602)
     }
 
-    func testToolsListIsDeterministicFifteenTools() async {
+    func testToolsListIsDeterministicSixteenTools() async {
         let legacy = await rpc("tools/list", id: 11)
         let names = (resultDict(legacy)["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
             "search", "tree", "list_inbox", "get", "create", "update", "move", "delete", "propose_move", "about", "move_many",
-            "wiki_list", "wiki_read", "wiki_write", "wiki_delete",
+            "wiki_list", "wiki_read", "wiki_write", "wiki_delete", "wiki_audit",
         ])
         let modern = await rpc("tools/list", params: modernMeta(), id: 12)
         XCTAssertEqual(resultDict(modern)["resultType"] as? String, "complete")
@@ -133,7 +133,7 @@ final class WikiMCPServerTests: XCTestCase {
         let sessionOnly: [String: Any] = ["_meta": ["ai.opencode/sessionID": "ses_test"]]
         let list = await rpc("tools/list", params: sessionOnly, id: 33)
         XCTAssertNil(list["error"])
-        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 15, "11 个整理工具 + 4 个 Wiki 工具（2026-12-01）")
+        XCTAssertEqual((resultDict(list)["tools"] as? [[String: Any]])?.count, 16, "11 个整理工具 + 5 个 Wiki 工具（2026-12-02 增 wiki_audit）")
 
         let call = await rpc("tools/call", params: [
             "name": "tree",
@@ -153,7 +153,7 @@ final class WikiMCPServerTests: XCTestCase {
         let modernResult = resultDict(modern)
         XCTAssertEqual(modernResult["cacheScope"] as? String, "public")
         XCTAssertEqual(modernResult["ttlMs"] as? Int, 3_600_000)
-        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 15, "11 个整理工具 + 4 个 Wiki 工具（2026-12-01）")
+        XCTAssertEqual((modernResult["tools"] as? [[String: Any]])?.count, 16, "11 个整理工具 + 5 个 Wiki 工具（2026-12-02 增 wiki_audit）")
 
         let legacy = await rpc("tools/list", id: 15)
         let legacyResult = resultDict(legacy)

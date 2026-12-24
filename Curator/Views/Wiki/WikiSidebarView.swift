@@ -56,6 +56,15 @@ struct WikiSidebarView: View {
                     scope: .wiki,
                     count: library.pages.count
                 )
+                // 知识图谱（2026-12-02）：全局版图 / 关联探索 / 盲区发现；视图入口不带计数
+                SidebarRowLabel(
+                    title: "图谱",
+                    symbol: "point.3.connected.trianglepath.dotted",
+                    tint: Design.Palette.scopeGraph
+                )
+                .tag(WikiQuery.Scope.graph)
+                .accessibilityLabel("图谱")
+                .accessibilityIdentifier("wiki-scope-图谱")
                 // 来源目录（2026-11-28 用户改主意）：B 站 / Dia 各一个目录，取代原来的「同步」一行——
                 // 进去是网格 + 详情，可多选收藏（SourceBrowserView）
                 ForEach(SourceSection.allCases, id: \.self) { section in
@@ -64,6 +73,15 @@ struct WikiSidebarView: View {
                         .accessibilityLabel(section.title)
                         .accessibilityIdentifier("wiki-scope-source-\(section.rawValue)")
                 }
+                // 微信文章（2026-12-02 用户裁决，原话「增加一个目录, 和 github 同级, weixin 文章」）：
+                // 公众号文章所在的库目录，入口钉在来源目录后面、与它们同级；「目录」树里不再重复列它
+                scopeRow(
+                    CaptureRouting.weixinArticleDirectory,
+                    symbol: "newspaper",
+                    tint: Design.Palette.scopeWeixin,
+                    scope: .weixin,
+                    count: library.weixinCount
+                )
                 if !library.pendingProposals.isEmpty {
                     pendingRow(count: library.pendingProposals.count)
                 }
@@ -247,7 +265,9 @@ struct WikiSidebarView: View {
                 }
             }
         }
-        for (index, node) in library.tree.enumerated() {
+        // 「微信文章」不在树里列（入口在顶部一排，与来源目录同级）；标识色按列出来的次序取
+        let shown = library.tree.filter { $0.path != CaptureRouting.weixinArticleDirectory }
+        for (index, node) in shown.enumerated() {
             walk(node, depth: 0, rootTint: Design.Palette.directoryTint(index))
         }
         return result
@@ -356,11 +376,13 @@ struct SidebarRowLabel: View {
 // MARK: - 来源目录入口的图标与颜色
 
 private extension SourceSection {
-    /// 图标：B 站是电视、Dia 是浏览器——SF Symbol 里没有两家的品牌标记，取语义最近的
+    /// 图标：B 站是电视、Dia 是浏览器、GitHub 是代码（`</>`)——SF Symbol 里没有三家的品牌标记，取语义最近的。
+    /// GitHub 不用 star：星形留给库自己的「星标」那一行
     nonisolated var symbol: String {
         switch self {
         case .bilibili: "tv"
         case .dia: "globe"
+        case .github: "chevron.left.forwardslash.chevron.right"
         }
     }
 
@@ -368,6 +390,7 @@ private extension SourceSection {
         switch self {
         case .bilibili: Design.Palette.scopeBilibili
         case .dia: Design.Palette.scopeDia
+        case .github: Design.Palette.scopeGitHub
         }
     }
 }
