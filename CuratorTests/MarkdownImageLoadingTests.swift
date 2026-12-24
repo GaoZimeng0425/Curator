@@ -145,6 +145,22 @@ final class MarkdownImageLoadingTests: XCTestCase {
         XCTAssertEqual(page.clicks.first?.clicked.displaySize, CGSize(width: 400, height: 100), "加载好了才能放大")
     }
 
+    /// 直接拨动画的时间线看，不靠真等
+    func testSpinnerStaysHiddenForTheFirst120Milliseconds() async throws {
+        let page = try await page("![单独一张]($/held.png)")
+        let sizes = await page.run("""
+        ((img) => {
+          const [appearing] = img.getAnimations();
+          appearing.pause();
+          return [0, 119, 120].map((time) => {
+            appearing.currentTime = time;
+            return parseFloat(getComputedStyle(img).backgroundSize);
+          });
+        })(document.images[0])
+        """) as? [Double]
+        XCTAssertEqual(sizes, [0, 0, 16])
+    }
+
     // MARK: 失败 → 重试
 
     func testClickingAFailedImageLoadsItAgain() async throws {

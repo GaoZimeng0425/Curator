@@ -70,6 +70,37 @@ final class LoadingImageTests: XCTestCase {
         }
     }
 
+    /// 断网时滚过的缩略图，网好了滚回来要能出图：缩略图没有重试入口
+    func testFailedPictureLoadsAgainWhenItScrollsBack() async throws {
+        server = try ImageStubServer(["/a.png": [.status(503), .picture(width: 40, height: 20)]])
+        let probe = showInScroll(.image(server.url("/a.png")))
+        await wait { probe.phases.last == .failed }
+        await scrollAwayAndBack(probe)
+        await wait { probe.phases.last == .loaded(aspect: 2) }
+        XCTAssertEqual(server.requestCount("/a.png"), 2)
+    }
+
+    func testBrokenAddressIsNotAskedAgainWhenItScrollsBack() async throws {
+        server = try ImageStubServer(["/404.png": [.status(404)], "/page.png": [.text("<html>登录</html>")]])
+        for path in ["/404.png", "/page.png"] {
+            let probe = showInScroll(.image(server.url(path)))
+            await wait { probe.phases.last == .unavailable }
+            await scrollAwayAndBack(probe)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(probe.phases.last, .unavailable, path)
+            XCTAssertEqual(server.requestCount(path), 1, path)
+        }
+    }
+
+    func testSpinnerStaysHiddenForTheFirst120Milliseconds() async {
+        let clock = ContinuousClock()
+        let start = clock.now
+        present(LoadingSpinner())
+        XCTAssertEqual(spinnerOpacity, 0)
+        await wait { self.spinnerOpacity == 1 }
+        XCTAssertGreaterThanOrEqual(clock.now - start, .milliseconds(120))
+    }
+
     func testNoSourceGoesStraightToTheFallback() async {
         let probe = show(nil)
         await wait { probe.retry != nil }
@@ -134,23 +165,78 @@ final class LoadingImageTests: XCTestCase {
         var phases: [ImagePhase] = []
         var pictures: [URL?] = []
         var retry: (() -> Void)?
+        var appearances = 0
+        var disappearances = 0
     }
 
     private func show(_ source: PreviewSource?, resolver: PreviewImageResolver? = nil) -> Probe {
         let probe = Probe()
-        let image = LoadingImage(
-            source: source,
-            fitting: CGSize(width: 100, height: 100),
-            onPicture: { probe.pictures.append($0.url) },
-            onPhase: { probe.phases.append($0) },
-            fallback: { retry in Color.clear.onAppear { probe.retry = retry } }
-        )
+        let image = image(source, probe)
         if let resolver {
             present(image.environment(\.previewImageResolver, resolver))
         } else {
             present(image)
         }
         return probe
+    }
+
+    private func image(_ source: PreviewSource?, _ probe: Probe) -> some View {
+        LoadingImage(
+            source: source,
+            fitting: CGSize(width: 100, height: 100),
+            onPicture: { probe.pictures.append($0.url) },
+            onPhase: { probe.phases.append($0) },
+            fallback: { retry in Color.clear.onAppear { probe.retry = retry } }
+        )
+    }
+
+    /// 放在懒加载长列表的第一行（网格、列表都是这样：滚走后状态还留着）
+    private func showInScroll(_ source: PreviewSource) -> Probe {
+        let probe = Probe()
+        present(ScrollView {
+            LazyVStack(spacing: 0) {
+                image(source, probe)
+                    .frame(height: 100)
+                    .onAppear { probe.appearances += 1 }
+                    .onDisappear { probe.disappearances += 1 }
+                ForEach(0 ..< 100, id: \.self) { _ in
+                    Color.clear.frame(height: 100)
+                }
+            }
+        })
+        return probe
+    }
+
+    private func scrollAwayAndBack(_ probe: Probe) async {
+        scroll(to: 5000)
+        await wait { probe.disappearances == 1 }
+        scroll(to: 0)
+        await wait { probe.appearances == 2 }
+    }
+
+    private func scroll(to y: CGFloat) {
+        guard let scrollView: NSScrollView = descendant() else { return XCTFail("没有滚动区") }
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// 转圈此刻看得见多少（连同外层的透明度）
+    private var spinnerOpacity: CGFloat {
+        let spinner: NSProgressIndicator? = descendant()
+        return sequence(first: spinner as NSView?, next: { $0?.superview })
+            .prefix { $0 != nil }
+            .reduce(spinner == nil ? 0 : 1) { $0 * ($1?.alphaValue ?? 1) }
+    }
+
+    private func descendant<View: NSView>() -> View? {
+        var queue = [window.contentView].compactMap(\.self)
+        while let view = queue.popLast() {
+            if let found = view as? View {
+                return found
+            }
+            queue += view.subviews
+        }
+        return nil
     }
 
     /// 封面贴着顶，下面隔 24 有一块 10 高的内容

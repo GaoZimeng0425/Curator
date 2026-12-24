@@ -49,7 +49,7 @@ nonisolated enum ImagePhase: Equatable {
         }
     }
 
-    /// 点了重试：只有失败的重新取
+    /// 点了重试，或重新出现在屏幕上：只有失败的重新取
     var afterRetry: ImagePhase {
         self == .failed ? .loading : self
     }

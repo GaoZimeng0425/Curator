@@ -60,6 +60,8 @@ private struct LoadingImageContent<Fallback: View>: View {
             .overlay { picture }
             .clipped()
             .overlay { status.offset(y: configuration.statusOffset) }
+            // 滚走再滚回来（懒加载列表留着状态）：上次没取回来的再取一次，断网时滚过的缩略图才恢复得了；坏地址不重取
+            .onAppear { phase = phase.afterRetry }
             .task { await findAddress() }
             .onChange(of: phase, initial: true) { _, phase in
                 configuration.onPhase(phase)
