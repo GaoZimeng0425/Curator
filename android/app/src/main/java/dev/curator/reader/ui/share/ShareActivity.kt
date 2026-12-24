@@ -230,7 +230,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
         }
         submitting = true
         viewModelScope.launch {
-            LibraryRepository(ApiFactory.create(saved)).submitCapture(mapped).fold(
+            LibraryRepository(ApiFactory.create(saved), saved.unreachableMessage).submitCapture(mapped).fold(
                 onSuccess = { outcome ->
                     submitting = false
                     result = ShareSubmitResult.Success(existing = outcome.isExisting, destDir = selectedDir)
@@ -238,7 +238,7 @@ class ShareViewModel(app: Application) : AndroidViewModel(app) {
                 onFailure = { error ->
                     submitting = false
                     result = ShareSubmitResult.Failure(
-                        error.message ?: "提交失败——请确认 Mac 在线且两台设备都在 Tailscale 网络",
+                        error.message ?: "提交失败——请确认 Mac 在线，且手机能连到它",
                     )
                 },
             )

@@ -88,8 +88,8 @@ fun SourceDetailScreen(vm: SourceViewModel, onBack: (() -> Unit)?) {
 private fun SourceDetailTopBar(vm: SourceViewModel, item: SourceItemDto?, onBack: (() -> Unit)?) {
     val colors = LocalReaderColors.current
     ScreenHeader(
-        // 标题只在正文开头出一次（2026-12-01，同库详情、同 Mac）
-        title = "",
+        // 标题放顶栏（单行截断，只出一次；正文不再重复，2026-12-01 同库详情）
+        title = item?.title ?: if (onBack != null) "条目" else "",
         leading = onBack?.let { back -> {
             IconButton(onClick = back) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)

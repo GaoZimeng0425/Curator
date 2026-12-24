@@ -36,13 +36,13 @@ struct WikiEmptyState: View {
         .accessibilityIdentifier(accessibilityID)
     }
 
-    /// 检索 / 目录 / 标签 → 清筛选回全部；待整理 / 星标 → 浏览全部条目；资料库空 → 收录第一条
+    /// 检索 / 目录 / 标签 → 清筛选回全部；待整理 / 星标 / 微信文章 → 浏览全部条目；资料库空 → 收录第一条
     private func perform(_ kind: WikiEmptyKind) {
         switch kind {
         case .search, .directory, .tag:
             library.query = ""
             library.scope = .all
-        case .inbox, .starred:
+        case .inbox, .starred, .weixin:
             library.scope = .all
         case .library:
             quickCapture.requestBegin()
@@ -59,6 +59,8 @@ enum WikiEmptyKind: Equatable {
     case directory(String)
     case tag(String)
     case library
+    /// 侧栏顶部「微信文章」那一行为空（库目录「微信文章」里没有条目，或目录已不在）
+    case weixin
 
     /// 此刻该出哪一种：有搜索词先说检索无命中，否则看范围
     static func current(scope: WikiQuery.Scope, query: String) -> WikiEmptyKind {
@@ -72,12 +74,14 @@ enum WikiEmptyKind: Equatable {
             return .starred
         case .inbox:
             return .inbox
+        case .weixin:
+            return .weixin
         case let .directory(path):
             return .directory(path)
         case let .tag(tag):
             return .tag(tag)
-        case .source, .wiki:
-            // 来源目录不走这两张视图（场景层换成来源浏览器），到不了这里
+        case .source, .wiki, .graph:
+            // 来源目录 / Wiki / 图谱不走这两张视图（场景层换成各自专用视图），到不了这里
             return .library
         }
     }
@@ -90,6 +94,7 @@ enum WikiEmptyKind: Equatable {
         case .directory: "folder"
         case .tag: "tag"
         case .library: "tray.and.arrow.down"
+        case .weixin: "newspaper"
         }
     }
 
@@ -101,6 +106,7 @@ enum WikiEmptyKind: Equatable {
         case .directory: "这个目录还没有条目"
         case .tag: "这个标签还没有条目"
         case .library: "资料库还没有条目"
+        case .weixin: "微信文章里还没有文章"
         }
     }
 
@@ -112,6 +118,7 @@ enum WikiEmptyKind: Equatable {
         case .directory: "agent 归位后，条目会按真实文件层级出现在这里。"
         case .tag: "给条目补上这个标签后，这里会按真实计数出现。"
         case .library: "按 ⌘⇧C 收下第一条链接或名称。"
+        case .weixin: "收录的公众号文章会直接落在这里，不进待整理。"
         }
     }
 
@@ -121,13 +128,14 @@ enum WikiEmptyKind: Equatable {
         case .inbox: "按 ⌘⇧C 收录下一条，再让 agent 归位。"
         case .starred: "星标独立于目录，不会移动文件。"
         case .library: "收录会先进入待整理。"
+        case .weixin: "从手机或浏览器分享一篇公众号文章，它就会出现在这里。"
         }
     }
 
     var action: String {
         switch self {
         case .search, .directory, .tag: "清除搜索与目录筛选"
-        case .inbox, .starred: "浏览全部条目"
+        case .inbox, .starred, .weixin: "浏览全部条目"
         case .library: "收录第一条"
         }
     }

@@ -38,6 +38,7 @@ struct AppearanceSettingsPane: View {
 
 struct LibrarySettingsPane: View {
     @Environment(WikiLibrary.self) private var library
+    @Environment(GitHubMirror.self) private var githubMirror
 
     var body: some View {
         Form {
@@ -61,8 +62,72 @@ struct LibrarySettingsPane: View {
             } footer: {
                 SettingsFooter("Markdown 文件树是事实来源；移动文件、归位都在这里生效。")
             }
+            githubSection
+            if githubMirror.isSwitchedOn {
+                githubStatusSection
+            }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: GitHub 同步（2026-12-07 用户：「我希望能把我本地收藏都同步到 github 上」）
+
+    /// 开关：一打开就验证登录、建私有仓库、推第一次；没接成开关弹回关，原因留在下面
+    private var githubSection: some View {
+        Section {
+            Toggle("同步到 GitHub", isOn: Binding(
+                get: { githubMirror.isSwitchedOn },
+                set: { on in Task { await githubMirror.setEnabled(on) } }
+            ))
+            .accessibilityIdentifier("settings-github-sync-toggle")
+            // 连接的那一两秒里不许再拨：拨回去再拨回来会被「正在连接」挡掉，开关就停在关了
+            .disabled(githubMirror.phase == .connecting)
+
+            if let error = githubMirror.lastError {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(Design.Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-github-sync-error")
+            }
+        } footer: {
+            SettingsFooter("把资料库（目录、条目、Wiki 页）和来源快照推到你的 GitHub 私有仓库。改动停下后自动推送；GitHub 上只是镜像，不拉回。")
+        }
+    }
+
+    private var githubStatusSection: some View {
+        Section {
+            if let url = githubMirror.repositoryURL {
+                LabeledContent("仓库") {
+                    Link(githubMirror.repositoryLabel ?? url.absoluteString, destination: url)
+                }
+            }
+            LabeledContent("状态") {
+                Text(githubStatusText)
+                    .accessibilityIdentifier("settings-github-sync-status")
+            }
+            HStack(spacing: Design.Spacing.sm) {
+                Spacer(minLength: 0)
+                Button("立即同步") { Task { await githubMirror.syncNow() } }
+                    .disabled(!githubMirror.canSyncNow)
+                    .accessibilityIdentifier("settings-github-sync-now")
+            }
+        } header: {
+            Text("GitHub 同步")
+        } footer: {
+            SettingsFooter("第一次打开会在你的 GitHub 上新建私有仓库 \(GitHubMirror.repositoryName)（已有同名的就沿用）。登录用的是本机 gh，令牌不会存盘。")
+        }
+    }
+
+    private var githubStatusText: String {
+        let synced = githubMirror.lastSyncedAt.map { "上次同步 \(GitHubMirror.timestamp($0))" }
+        return switch githubMirror.phase {
+        case .connecting: "正在连接 GitHub…"
+        case .syncing: "正在推送…"
+        case .pending: synced.map { "有改动，稍后自动推送（\($0)）" } ?? "有改动，稍后自动推送"
+        case .failed: synced.map { "\($0)，之后的没推成功" } ?? "还没推送成功过"
+        case .idle: synced ?? "还没有推送过"
+        }
     }
 
     private func chooseWikiRoot() {
@@ -197,12 +262,14 @@ struct MCPSettingsPane: View {
     }
 }
 
-// MARK: 远程访问（FR1.4/FR8 前置：扫码配对 + tailnet 监听开关；261122-android-share-capture 起涵盖浏览 / 收录 / 移动）
+// MARK: 远程访问（扫码配对 + 可开关的监听；FR1.4/FR8 前置，261122-android-share-capture 起涵盖浏览 / 收录 / 移动；连接方式 2026-12-19 起可选 Tailscale / 飞连——方案照 remotesync：每台设备各选一种网，接收端按来源地址准入）
 
 struct RemoteReadSettingsPane: View {
     @Environment(RemoteReadServer.self) private var server
     /// 开关持久化口径：未存过 = 默认关（远程访问面不随启动默认暴露）
     @AppStorage("remoteRead.enabled") private var enabled = false
+    /// 连接方式：未存过 = Tailscale（与 remotesync 同一缺省）
+    @AppStorage(RemoteReadConnectionMode.defaultsKey) private var modeRaw = RemoteReadConnectionMode.tailscale.rawValue
 
     var body: some View {
         Form {
@@ -210,21 +277,31 @@ struct RemoteReadSettingsPane: View {
                 Toggle("允许远程访问", isOn: enabledBinding)
                     .accessibilityIdentifier("settings-remote-read-toggle")
             } footer: {
-                SettingsFooter("经 Tailscale 私网向手机/pad 开放浏览、分享收录与移动归位（同一 token）；关闭即停止监听，不影响本机收录。")
+                SettingsFooter("向手机/pad 开放浏览、分享收录与移动归位（同一 token）；走哪种网络由下面的「连接方式」定。关闭即停止监听，不影响本机收录。")
             }
 
             if enabled {
+                networkSection
                 statusSection
-                if server.isRunning {
+                if server.isRunning, server.advertisedHost != nil {
                     qrSection
                 }
                 tokenSection
             }
         }
         .formStyle(.grouped)
+        // 这种网此刻有没有地址是会变的（Tailscale / 飞连连上或断开）：设置页开着时每 3 秒重算一次，
+        // 地址行与二维码跟着出没
+        .task(id: enabled) {
+            guard enabled else { return }
+            while !Task.isCancelled {
+                server.refreshAddress()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
-    /// 开关 → 服务生命周期（FR1.1 绑定面可在设置中开关）。
+    /// 开关 → 服务生命周期（绑定面可在设置中开关）。
     private var enabledBinding: Binding<Bool> {
         Binding(
             get: { enabled },
@@ -239,24 +316,63 @@ struct RemoteReadSettingsPane: View {
         )
     }
 
-    /// 运行态与降级原因（NFR3：状态可见、原因可读）。
+    /// 连接方式（2026-12-19）：这台 Mac 用哪种网络见手机，每台设备各选各的。换了立刻生效——
+    /// 准入与地址都是现读的，监听不用重启。控件同「列表密度」「全局热键」：系统分段 Picker
+    private var networkSection: some View {
+        Section {
+            Picker("连接方式", selection: modeBinding) {
+                ForEach(RemoteReadConnectionMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("settings-remote-read-network-picker")
+        } header: {
+            Text("网络")
+        } footer: {
+            SettingsFooter(
+                "Tailscale：只接受 Tailscale 网络里的连接，手机与这台 Mac 登录同一个 Tailscale 网络即可。"
+                    + "飞连：只接受私网地址的连接，两台设备都连着飞连、或者在同一个局域网里就能用；"
+                    + "同一个局域网里直连时不加密。换过来以后手机要重新扫码。"
+            )
+        }
+    }
+
+    private var modeBinding: Binding<RemoteReadConnectionMode> {
+        Binding(
+            get: { RemoteReadConnectionMode.fromStored(modeRaw) },
+            set: { mode in
+                modeRaw = mode.rawValue
+                server.refreshAddress()
+            }
+        )
+    }
+
+    /// 运行态与地址（NFR3：状态可见、原因可读）。地址是这台 Mac 在当前连接方式下对外报的那个，
+    /// 二维码里放的也是它；那种网此刻没连上时说的是链路给的原因
     private var statusSection: some View {
         Section {
             if server.isRunning {
-                LabeledContent("监听地址") {
-                    Text("http://\(server.runningHost ?? ""):\(server.runningPort ?? 0)")
-                        .font(Design.Font.settingsCommand)
-                        .textSelection(.enabled)
+                if let host = server.advertisedHost {
+                    LabeledContent("这台 Mac 的地址") {
+                        Text("http://\(host):\(server.runningPort ?? 0)")
+                            .font(Design.Font.settingsCommand)
+                            .textSelection(.enabled)
+                    }
+                } else {
+                    LabeledContent("状态") {
+                        Text(server.link.noAddressReason).foregroundStyle(Design.Palette.danger)
+                    }
+                    if server.mode == .tailscale {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Link("了解 Tailscale…", destination: URL(string: "https://tailscale.com")!)
+                        }
+                    }
                 }
             } else if let reason = server.lastDegradedReason {
                 LabeledContent("状态") {
                     Text(reason).foregroundStyle(Design.Palette.danger)
-                }
-                if reason.contains("Tailscale") {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Link("了解 Tailscale…", destination: URL(string: "https://tailscale.com")!)
-                    }
                 }
             } else {
                 LabeledContent("状态") { Text("未运行") }
@@ -264,7 +380,7 @@ struct RemoteReadSettingsPane: View {
         } header: {
             Text("服务状态")
         } footer: {
-            SettingsFooter("只监听 Tailscale 接口（100.x 地址），不绑定公网或局域网地址；手机与这台 Mac 需登录同一 Tailscale 网络。")
+            SettingsFooter(server.link.admissionNote)
         }
     }
 
@@ -285,13 +401,13 @@ struct RemoteReadSettingsPane: View {
         } header: {
             Text("手机配对")
         } footer: {
-            SettingsFooter("在 Android 端 Curator Reader 里扫码即可连接；二维码包含访问 token，请勿截图外传。")
+            SettingsFooter("在 Android 端 Curator Reader 里扫码即可连接；二维码包含访问 token，请勿截图外传。Mac 的地址变了要重新扫一次（飞连每次重连都会换地址）。")
         }
     }
 
     private var qrCGImage: CGImage? {
         guard
-            let host = server.runningHost,
+            let host = server.advertisedHost,
             let port = server.runningPort,
             let token = server.pairingToken
         else { return nil }

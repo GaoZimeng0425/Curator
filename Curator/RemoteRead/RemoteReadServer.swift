@@ -4,7 +4,9 @@ import Observation
 // MARK: - 启动结果（两态显式承载，与 CaptureServerStartResult 同形）
 
 enum RemoteReadStartResult {
-    case running(host: String, port: Int)
+    /// host = 这台 Mac 在当前连接方式下对外报的地址（二维码里放的那个）。那种网此刻没连上时是 nil——
+    /// 监听已经起来了，连上以后设置页重算一次就出得来
+    case running(host: String?, port: Int)
     case degraded(reason: String)
 }
 
@@ -15,7 +17,9 @@ enum RemoteReadStartResult {
 /// 单写者：capture 经共享收录管线（WikiCaptureService 同一份编排，FR1.7），
 /// move 经 `WikiLibrary.move`（与 MCP move 逐字同径）。token 读写两端共用一份
 /// （A1 裁决）——「再生成」一次吊销手机浏览与手机写（FR2.3）。
-/// @Observable：设置页实时反映 running/degraded 态（FR8 前置）。
+/// 网络走 Tailscale 还是飞连由设置里的连接方式定（RemoteReadNetwork.swift）：监听绑全部网卡、
+/// 不随网络起落重启；谁能连进来由引擎按来源地址问准入，这台 Mac 报什么地址由链路现读。
+/// @Observable：设置页实时反映 running/degraded 态与当前地址（FR8 前置）。
 @Observable
 @MainActor
 final class RemoteReadServer {
@@ -25,8 +29,14 @@ final class RemoteReadServer {
 
     private let library: WikiLibrary
     private let tokenStore: RemoteReadTokenStore
-    private let hostProvider: () -> String?
+    /// 绑定面：nil = 全部网卡（生产；谁能连进来由准入按来源地址判）；测试注入 127.0.0.1 只绑回环保持封闭
+    private let bindHost: () -> String?
     private let portProvider: () -> UInt16
+    /// 此刻的连接方式（设置页写 UserDefaults，这里现读）：准入在连接建立时问它，换了方式立刻生效
+    private let connectionMode: @Sendable () -> RemoteReadConnectionMode
+    /// 本机网卡上的 IPv4 与当前默认网卡——算这台 Mac 在当前网上的地址用。测试注入定死的
+    private let addresses: @Sendable () -> [InterfaceAddress]
+    private let defaultInterface: @Sendable () -> String?
     private let engine = RemoteReadEngine()
     /// 手机写面 capture 的收录编排（FR1.7 复用不重写）：生产注入 WikiCaptureService；
     /// nil = 只读语义（现役只读用例与测试不触达写路由，行为零变化）
@@ -38,8 +48,10 @@ final class RemoteReadServer {
     /// 各来源此刻的同步状态（登录过期 / 上次同步没做成），手机据此说的与 Mac 上一致；不传 = 都没事
     private let sourceStates: @MainActor (SourceSection) -> RemoteReadModels.SourceSyncState
 
-    private(set) var runningHost: String?
     private(set) var runningPort: Int?
+    /// 这台 Mac 在当前连接方式下对外报的地址（二维码与设置页用）；那种网此刻没连上、或没在监听时是 nil。
+    /// 每次重算都现读网卡——飞连重连一次地址就变
+    private(set) var advertisedHost: String?
     /// 最近一次 degraded 原因（设置页展示；running 后清除）
     private(set) var lastDegradedReason: String?
 
@@ -47,20 +59,32 @@ final class RemoteReadServer {
         runningPort != nil
     }
 
+    /// 当前连接方式与它选中的链路（设置页问链路要文案）
+    var mode: RemoteReadConnectionMode { connectionMode() }
+
+    var link: any RemoteReadNetworkLink {
+        connectionMode().link(addresses: addresses, defaultInterface: defaultInterface)
+    }
+
     /// 当前生效 token（QR 载荷用）：盘上现读——再生成后即新值。
     var pairingToken: String? {
         tokenStore.currentToken()
     }
 
-    /// hostProvider 注入位：生产取首个 tailnet 地址（未装 Tailscale 返 nil → degraded）；
-    /// 测试注入 127.0.0.1 绑回环保持封闭（与 CaptureServerTests 同口径）。
+    /// 注入位：生产 bindHost = nil（全部网卡）、connectionMode 读 UserDefaults、网卡与默认网卡真读系统；
+    /// 测试注入回环绑定、定死的连接方式与地址表（与 CaptureServerTests 同口径）。
     /// submitter 同为注入位：写面契约用例注入桩（created/existing/落点可控），
     /// 生产由组合根（CuratorApp）注入与回环通道同一实例。
     init(
         library: WikiLibrary,
         tokenStore: RemoteReadTokenStore,
-        hostProvider: @escaping () -> String? = { TailnetInterface.tailnetIPv4Addresses().first },
+        bindHost: @escaping () -> String? = { nil },
         portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort },
+        connectionMode: @escaping @Sendable () -> RemoteReadConnectionMode = {
+            RemoteReadConnectionMode.fromStored(UserDefaults.standard.string(forKey: RemoteReadConnectionMode.defaultsKey))
+        },
+        addresses: @escaping @Sendable () -> [InterfaceAddress] = { LocalAddresses.systemAddresses() },
+        defaultInterface: @escaping @Sendable () -> String? = { LocalAddresses.defaultInterfaceName() },
         submitter: (any WikiCaptureSubmitting)? = nil,
         logger: any CaptureLogging = PulseCaptureLog(),
         sourceSnapshots: @escaping @MainActor (SourceSection) -> SourceSnapshot? = { _ in nil },
@@ -68,8 +92,11 @@ final class RemoteReadServer {
     ) {
         self.library = library
         self.tokenStore = tokenStore
-        self.hostProvider = hostProvider
+        self.bindHost = bindHost
         self.portProvider = portProvider
+        self.connectionMode = connectionMode
+        self.addresses = addresses
+        self.defaultInterface = defaultInterface
         self.submitter = submitter
         self.logger = logger
         self.sourceSnapshots = sourceSnapshots
@@ -78,18 +105,16 @@ final class RemoteReadServer {
 
     // MARK: 生命周期（幂等）
 
+    /// 监听不依赖当前网连没连上：那种网还没连上时照样 running，只是此刻没有可报的地址（host 为 nil）。
+    /// 这样开机先起 Curator、后连 Tailscale / 飞连也不用回来重开开关。
     func start() -> RemoteReadStartResult {
         stop() // 幂等清场：旧监听不跨 start 存活
-        guard let host = hostProvider() else {
-            let reason = "未检测到 Tailscale 接口（100.64.0.0/10）"
-            lastDegradedReason = reason
-            return .degraded(reason: reason)
-        }
         let token = tokenStore.loadOrCreate()
         for _ in 0 ..< Self.portRetryLimit {
-            guard let port = engine.bind(host: host, port: portProvider()) else { continue }
+            guard let port = engine.bind(host: bindHost(), port: portProvider()) else { continue }
             engine.activate(
                 token: token,
+                admission: { [connectionMode] in connectionMode().network },
                 handler: { [weak self] route, respond in
                     Task { @MainActor in
                         self?.handleRoute(route, respond: respond)
@@ -106,10 +131,10 @@ final class RemoteReadServer {
                     }
                 }
             )
-            runningHost = host
             runningPort = Int(port)
             lastDegradedReason = nil
-            return .running(host: host, port: Int(port))
+            refreshAddress()
+            return .running(host: advertisedHost, port: Int(port))
         }
         let reason = "端口绑定重试耗尽（\(Self.portRetryLimit) 次）"
         lastDegradedReason = reason
@@ -118,8 +143,18 @@ final class RemoteReadServer {
 
     func stop() {
         engine.shutdown()
-        runningHost = nil
         runningPort = nil
+        advertisedHost = nil
+    }
+
+    /// 重算这台 Mac 在当前网上的地址。换了连接方式、那种网连上或断开之后都要重算——
+    /// 设置页开着时定时调它，二维码与地址行跟着出没
+    func refreshAddress() {
+        guard isRunning else {
+            advertisedHost = nil
+            return
+        }
+        advertisedHost = link.ownAddress()
     }
 
     /// token 再生成即吊销（FR1.4/FR2.3）：运行中换入新值；未运行只落盘（下次 start 用新值）。

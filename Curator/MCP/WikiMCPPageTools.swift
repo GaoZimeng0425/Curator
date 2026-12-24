@@ -59,6 +59,10 @@ extension WikiMCPTools {
             if !missing.isEmpty {
                 lines.append("注意：这些编号不在库里，页上会显示为「已不在库」：" + missing.map { "`\($0)`" }.joined(separator: "、"))
             }
+            let missingPages = page.pageRefs.filter { library.page(slug: $0) == nil }
+            if !missingPages.isEmpty {
+                lines.append("注意：这些 Wiki 页互链还不存在：" + missingPages.map { "`\($0)`" }.joined(separator: "、"))
+            }
             return (lines.joined(separator: "\n"), false)
         } catch let error as WikiPageError {
             return ("invalid_params: \(error.localizedDescription)", true)
@@ -81,6 +85,16 @@ extension WikiMCPTools {
         } catch {
             return ("io_error: 删除失败 — \(error.localizedDescription)", true)
         }
+    }
+
+    // MARK: wiki_audit
+
+    /// 巡检已有 Wiki 页（断链 / 新进未收录条目）+ 找出缺综述的跨目录主题聚集点（与 App 图谱 Tab 3 同一套算法）
+    static func wikiAudit(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+        let limit = min(max(1, (args["limit"] as? Int) ?? 18), 40)
+        let report = WikiGraphAudit.build(items: library.items, pages: library.pages, maxGaps: limit)
+        let itemsByID = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+        return (report.markdownReport(itemsByID: itemsByID), false)
     }
 
     // MARK: 内部
@@ -142,6 +156,18 @@ extension WikiMCPToolDefinitions {
                 "slug": ["type": "string", "description": "页名（见 wiki_list）"],
             ],
             required: ["slug"]
+        ),
+    ]
+
+    static let wikiAuditDefinition: [String: Any] = [
+        "name": "wiki_audit",
+        "title": "Wiki 巡检与图谱盲区",
+        "description": "巡检已有 Wiki 页的失效条目引用、失效页互链与新进未收录的相关条目，并列出跨目录高密度但尚无综述页的主题聚集点（与 App 图谱「盲区发现」同一份结果）。",
+        "inputSchema": objectSchema(
+            properties: [
+                "limit": ["type": "integer", "description": "最多返回多少个缺综述盲区，默认 18，上限 40", "minimum": 1, "maximum": 40],
+            ],
+            required: []
         ),
     ]
 }

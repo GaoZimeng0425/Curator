@@ -2,13 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- NFR4：只直连 tailnet host（明文 http——100.x 地址属私网段，Tailscale 本身加密）；
-         FR6 原文 WebView 直访原站。无其它出网点。 -->
-    <!-- FR6.2 明文收紧（2026-11-23 编排裁定）：networkSecurityConfig 不支持 CIDR 网段，
-         静态 XML 白名单做不到「只放行 100.64.0.0/10」——改代码级强制（ConnectionPayload
-         .parse 校验 host ∈ CGNAT 段，范围外拒绝配对）。全局 usesCleartextTraffic 因此
-         保留：配对准入已把明文 http 锁死在 tailnet host；若改全局禁明文会误伤其它 http
-         直访（原文页多为 https，但存量 http 站点仍在 FR6 契约内）。取舍见 code-summary。 -->
+    <!-- NFR4：只直连配对时记下的 Mac（明文 http——走 Tailscale 时由 Tailscale 加密，走飞连时由飞连的
+         网络加密；两台设备在同一个局域网里直连时不加密）；FR6 原文 WebView 直访原站。无其它出网点。 -->
+    <!-- FR6.2 明文收紧（2026-11-23 编排裁定；2026-12-19 随远程访问的网络放宽）：networkSecurityConfig
+         不支持 CIDR 网段，静态 XML 白名单做不到按网段放行——改代码级强制（ConnectionPayload.parse
+         校验 host ∈ Tailscale 段 100.64.0.0/10 或私网段 10/8、172.16/12、192.168/16——Mac 的「连接方式」
+         选哪种，配对地址就落在哪一段；范围外拒绝配对）。全局 usesCleartextTraffic 因此保留：配对准入
+         已把明文 http 锁在这两种网的地址上；若改全局禁明文会误伤其它 http 直访（原文页多为 https，
+         但存量 http 站点仍在 FR6 契约内）。取舍见 code-summary。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 网络恢复时自动重取失败的内容（2026-12-01） -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

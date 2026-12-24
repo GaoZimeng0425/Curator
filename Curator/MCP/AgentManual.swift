@@ -36,9 +36,12 @@ nonisolated enum AgentManual {
 
     ## 常用路径范式
 
-    - 顶层分组：如 `开发/`、`应用/{macOS,Android}/`、`AI/`、`阅读写作/`、`_inbox/`。
+    - 顶层分组：如 `开发/`、`应用/{macOS,Android}/`、`AI/`、`阅读写作/`、`_inbox/`、`微信文章/`（公众号文章）。
     - 组内子层由你提议（最好先问用户要不要建），如 `开发/数据库`。
-    - 未分类新条目一律落 `_inbox/`，只有归位时由人或 agent move 走。
+    - 未分类新条目落 `_inbox/`，只有归位时由人或 agent move 走。
+      **例外：公众号文章**（`mp.weixin.qq.com`）收录时直接落顶级目录 `微信文章/`，不进 `_inbox/`
+      （2026-12-02 用户裁决：「把 weixin 文章都收到这个目录里」）。它们默认不用再归位；用户要的话照常 move。
+      那个目录不在了（删掉 / 改名）公众号文章就照旧进 `_inbox/`。
 
     ## 修改/补字段的约定
 
@@ -54,7 +57,8 @@ nonisolated enum AgentManual {
     ## 从 B 站 / Dia 收进来的条目怎么整理
 
     1. 用户在 App 侧栏的「B 站」「Dia」目录里收藏视频 / 网址后，条目进入 `_inbox/`（frontmatter `source: sync`，
-       tags 里带来源标签，如 `稍后再看`、`B站收藏夹/<夹名>`、`书签/<路径>`、`Dia/<Space>`）。
+       tags 里带来源标签，如 `稍后再看`、`B站收藏夹/<夹名>`、`书签/<路径>`、`Dia/<Space>`）；
+       其中公众号文章直接进 `微信文章/`（见上面「常用路径范式」）。
     2. `list_inbox(offset)` 翻页读清单（每页最多 200 条），`get(id)` 看内容。归位会让清单变短：
        条目多于一页时，先把各页读完再 `move_many`，或者每次归位后从 offset 0 重读。
     3. **分类就是目录**：分析每条的内容，把它归进资料库现有的目录（AI / Web 服务 / 应用 / 开发 / 安全隐私 …），
@@ -82,10 +86,13 @@ nonisolated enum AgentManual {
          标出用户在用的（status 为 using）。答完用 `wiki_write` 存下来。
     2. **引用条目写 `[[8 位 id|短名]]`**，如 `[[e273e10f|mem0]]`（App 里显示成可点的「mem0」）；
        不写短名就显示条目标题（GitHub 条目缩成 owner/repo）。只引用库里真有的条目。
+       **引用其他 Wiki 页写 `[[wiki:slug|显示名]]`**（如 `[[wiki:agent-记忆库|Agent 记忆库]]`），
+       页间互链会直接长进图谱的知识骨架。
        表格的一格里只放短的东西；一组项目多时用列表，别把一串条目塞进一格。
     3. **分类只认目录**：Wiki 页不抄目录结构，只写目录表达不了的东西（综述、对比、跨目录的关联）。
     4. **归位新条目时顺手**：`wiki_list` 里有和它相关的页，就把它补进那一页。
-    5. Wiki 页由你直接写，不用 propose；每次写自动记日志。页不移动、不修改任何条目。
+    5. **巡检与补盲区**：用户问「看看缺什么 Wiki / 巡检一下」时调 `wiki_audit`，检查失效引用、待补充的新进条目，以及跨目录但尚无综述的主题聚集点。
+    6. Wiki 页由你直接写，不用 propose；每次写自动记日志。页不移动、不修改任何条目。
 
     **记住：你的建议，用户来拍板。**看不懂就 propose_move，不动手。
     去 `tree` 就完了，剩下留给 App 里的人。
@@ -95,6 +102,6 @@ nonisolated enum AgentManual {
 // MARK: - 精简版规矩（写进 tools/list 的每个关键工具 description，协议级冗余）
 
 nonisolated enum AgentHints {
-    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id|短名]]。分类只认目录，Wiki 页不抄目录。"
+    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id|短名]]，页互链写 [[wiki:slug|显示名]]，巡检与盲区调 `wiki_audit`。分类只认目录，Wiki 页不抄目录。"
     static let organizeRule = "\n整理约定：先 `list_inbox` 看未分类，再 `get` 读内容；拿不准的条目用 `propose_move(id, dest_dir, reason)`，不要直接 `move`；高置信才直接 `move`。详见 `about` 工具。"
 }

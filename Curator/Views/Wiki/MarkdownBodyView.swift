@@ -19,6 +19,8 @@ struct MarkdownBodyView: View {
     var sourceURL: String?
     /// Wiki 页里的条目链接（curator-item://<id>）点了交给它；nil = 条目正文，这类链接一律不响应
     var onOpenItem: ((String) -> Void)?
+    /// Wiki 页里的互链（curator-wiki://page/<slug>）点了交给它
+    var onOpenWikiPage: ((String) -> Void)?
 
     @Environment(\.linkOpener) private var linkOpener
     @State private var contentHeight: CGFloat = 0
@@ -33,6 +35,10 @@ struct MarkdownBodyView: View {
                     // 只有 Wiki 页渲染出来的条目链接才有处理者；条目正文里冒充的同名链接不响应
                     if let id = url.host {
                         onOpenItem?(id)
+                    }
+                } else if url.scheme == MarkdownHTML.wikiLinkScheme {
+                    if let slug = MarkdownHTML.wikiPageSlug(from: url) {
+                        onOpenWikiPage?(slug)
                     }
                 } else {
                     linkOpener.open(url)

@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 来源读取的错误转成给人看的一句话
 
 //
-// 授权被拒 / Dia 没开 / B 站没登录 / 风控……各有各的处理方式，界面上要说明白下一步做什么。
+// 授权被拒 / Dia 没开 / B 站没登录 / 风控 / 本机没有可用的 GitHub 登录……各有各的处理方式，界面上要说明白下一步做什么。
 // 单独成一个小类型：来源浏览器本身只留状态与动作。
 
 enum SourceMessage {
@@ -14,7 +14,21 @@ enum SourceMessage {
         if let error = error as? BilibiliAPIError {
             return describeBilibili(error)
         }
+        if let error = error as? GitHubStarsError {
+            return describeGitHub(error)
+        }
         return error.localizedDescription
+    }
+
+    /// GitHub 的「没有登录」已经带着该怎么办的那句话（没装 gh / 没登录 / 过期各说各的），原样给
+    static func describeGitHub(_ error: GitHubStarsError) -> String {
+        switch error {
+        case let .notLoggedIn(hint): hint
+        case let .rateLimited(message): "GitHub 限流了（\(message)）——过一会儿再同步"
+        case let .api(message): "GitHub 接口返回错误：\(message)"
+        case let .network(message): "连不上 GitHub：\(message)"
+        case .malformed: "GitHub 返回的内容看不懂（接口可能变了）"
+        }
     }
 
     static func describeDia(_ error: DiaTabReaderError) -> String {

@@ -33,6 +33,7 @@ enum WikiMCPTools {
         case "wiki_read": wikiRead(arguments, in: library)
         case "wiki_write": wikiWrite(arguments, in: library)
         case "wiki_delete": wikiDelete(arguments, in: library)
+        case "wiki_audit": wikiAudit(arguments, in: library)
         default:
             ("unknown tool: \(name)", true)
         }

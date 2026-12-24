@@ -26,6 +26,11 @@ nonisolated struct WikiPage: Equatable, Sendable, Identifiable {
     var itemRefs: [String] {
         WikiPageCodec.itemRefs(in: body)
     }
+
+    /// 正文里互链的其他 Wiki 页 slug（`[[wiki:slug]]` / `[[wiki:slug|显示名]]`，按出现顺序去重）
+    var pageRefs: [String] {
+        WikiPageCodec.pageRefs(in: body)
+    }
 }
 
 nonisolated enum WikiPageError: Error, Equatable {
@@ -117,6 +122,20 @@ nonisolated enum WikiPageCodec {
         return refs
     }
 
+    /// 正文里 `[[wiki:<slug>]]`（可带 `|显示名`）的 Wiki 页互链，按出现顺序去重
+    static func pageRefs(in body: String) -> [String] {
+        var seen = Set<String>()
+        var refs: [String] = []
+        for match in body.matches(of: pageRefPattern) {
+            let slug = String(match.output.1).trimmingCharacters(in: .whitespaces)
+            guard isValidSlug(slug) else { continue }
+            if seen.insert(slug).inserted {
+                refs.append(slug)
+            }
+        }
+        return refs
+    }
+
     /// 标题 → 页名：与条目文件名同一套规则（a-z0-9 与中文，其余折成 -）；避开 log 与空
     static func slug(for title: String) -> String {
         let made = WikiSlug.make(title)
@@ -157,6 +176,11 @@ nonisolated enum WikiPageCodec {
         /\[\[([0-9a-f]{8})(?:\|([^\]\n]+))?\]\]/
     }
 
+    /// `[[wiki:slug]]` 或带显示名的 `[[wiki:slug|显示名]]`
+    private static var pageRefPattern: Regex<(Substring, Substring, Substring?)> {
+        /\[\[wiki:([^\|\]\n]+)(?:\|([^\]\n]+))?\]\]/
+    }
+
     /// 值写成 JSON 字符串（YAML 认双引号字符串）：标题里有冒号、引号也不会把头部写坏
     private static func quoted(_ value: String) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .withoutEscapingSlashes]),
@@ -177,15 +201,35 @@ nonisolated enum WikiPageCodec {
 
 nonisolated enum WikiPageRender {
     /// `[[id|显示名]]` 换成 `[显示名](curator-item://id)`；没写显示名用条目标题（GitHub 的长标题缩成 owner/repo）；
-    /// 库里没有的换成删除线（有显示名时带上）加「已不在库」
-    static func markdown(_ body: String, title: (String) -> String?) -> String {
-        body.replacing(/\[\[([0-9a-f]{8})(?:\|([^\]\n]+))?\]\]/) { match in
+    /// 库里没有的换成删除线（有显示名时带上）加「已不在库」。
+    /// `[[wiki:slug|显示名]]` 换成 `[显示名](curator-wiki://page/<encoded-slug>)`；不存在的标「页已不存在」。
+    static func markdown(
+        _ body: String,
+        title: (String) -> String?,
+        pageTitle: ((String) -> String?)? = nil
+    ) -> String {
+        let withItems = body.replacing(/\[\[([0-9a-f]{8})(?:\|([^\]\n]+))?\]\]/) { match in
             let id = String(match.output.1)
-            let alias = match.output.2.map { String($0).trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
-            guard let title = title(id) else {
+            let alias = match.output.2
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            guard let resolved = title(id) else {
                 return "~~\(alias ?? id)~~（已不在库）"
             }
-            return "[\(escapedLinkText(alias ?? shortTitle(title)))](\(MarkdownHTML.itemLinkScheme)://\(id))"
+            return "[\(escapedLinkText(alias ?? shortTitle(resolved)))](\(MarkdownHTML.itemLinkScheme)://\(id))"
+        }
+        guard let pageTitle else { return withItems }
+        return withItems.replacing(/\[\[wiki:([^\|\]\n]+)(?:\|([^\]\n]+))?\]\]/) { match in
+            let slug = String(match.output.1).trimmingCharacters(in: .whitespaces)
+            let alias = match.output.2
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            guard WikiPageCodec.isValidSlug(slug), let resolved = pageTitle(slug),
+                  let url = MarkdownHTML.wikiPageURL(slug: slug)
+            else {
+                return "~~\(alias ?? slug)~~（页已不存在）"
+            }
+            return "[\(escapedLinkText(alias ?? resolved))](\(url.absoluteString))"
         }
     }
 

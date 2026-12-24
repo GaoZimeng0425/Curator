@@ -10,6 +10,8 @@ import Foundation
 // 它不产生任何库条目——收藏永远是用户自己在网格里一条条点。
 // 快照落在 App Support 下（不是资料库目录）：资料库里只有条目，这份列表不是条目，也不该被扫成条目。
 // 进来源目录读的就是这份快照；点「同步」才联网重拉并覆盖。手机端经远程读面读同一份。
+// 2026-12-07 起库根会多一个 _sources/：GitHub 同步推的是快照的副本，只为推送而放（SourceSnapshotMirror）；
+// App 读的仍然是 App Support 这一份，库扫描也碰不到它（只认 .md）。
 
 /// 一个来源（B 站 / Dia）某次同步保存下来的列表：几页清单，每页带自己的条目
 nonisolated struct SourceSnapshot: Codable, Equatable, Sendable {

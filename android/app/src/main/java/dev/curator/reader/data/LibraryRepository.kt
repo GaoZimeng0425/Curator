@@ -2,6 +2,9 @@ package dev.curator.reader.data
 
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -15,12 +18,33 @@ import java.io.IOException
  * 仓库错误分类（FR7.2/NFR3）：端侧唯一错误面——每类都对应可操作的用户路径。
  */
 sealed class LibraryError(message: String) : Exception(message) {
-    /** Mac 不可达（睡眠/关机/不在网）——错误屏 + 重试/改配置 */
-    class Unreachable(cause: Throwable? = null) :
-        LibraryError("无法连接 Curator——请确认 Mac 在线且两台设备都在 Tailscale 网络")
+    /**
+     * Mac 不可达（睡眠/关机/不在网）——错误屏 + 重试/改配置。
+     * [message] 跟配对的 Mac 在哪种网络上走（ConnectionPayload.unreachableMessage），没带就是通用句
+     */
+    class Unreachable(
+        cause: Throwable? = null,
+        message: String = DEFAULT_MESSAGE,
+    ) : LibraryError(message) {
+        companion object {
+            const val DEFAULT_MESSAGE = "无法连接 Curator——请确认 Mac 在线，且手机与 Mac 在同一种网络（Tailscale 或飞连）"
+        }
+    }
 
     /** token 吊销/服务重置——重新扫码 */
     class Unauthorized : LibraryError("访问被拒——token 已失效，请重新扫码配对")
+
+    /**
+     * Mac 不接受来自这个网络的连接（服务端 403 forbidden-network，2026-12-19）：Mac 设置里的「连接方式」
+     * 与手机此刻所在的网对不上。[reason] 是服务端那句（「只接受来自 Tailscale 网络的连接」这类），带不上是 null
+     */
+    class ForbiddenNetwork(val reason: String? = null) : LibraryError(
+        if (reason != null) {
+            "Mac 拒绝了连接——$reason。请在 Mac 的设置「远程访问」里核对连接方式，手机连上对应的网络后重试"
+        } else {
+            "Mac 拒绝了连接——请在 Mac 的设置「远程访问」里核对连接方式，手机连上对应的网络后重试"
+        },
+    )
 
     /** 条目/资源不存在（含已删除条目的图片） */
     class NotFound : LibraryError("条目不存在（可能已在 Mac 端移除）")
@@ -41,7 +65,11 @@ sealed class LibraryError(message: String) : Exception(message) {
  * LibraryError 分类（Result 值返回，UI 按类型分流错误屏）。
  * 测试注入 MockWebServer 下的 ReadApi（不 mock Retrofit 接口本身）。
  */
-class LibraryRepository(private val api: ReadApi) {
+class LibraryRepository(
+    private val api: ReadApi,
+    /** 连不上时说的话：跟配对的 Mac 在哪种网络上走；不带是通用句 */
+    private val unreachableMessage: String = LibraryError.Unreachable.DEFAULT_MESSAGE,
+) {
 
     suspend fun tree(): Result<TreeResponse> = catching { api.tree() }
 
@@ -112,24 +140,31 @@ class LibraryRepository(private val api: ReadApi) {
     companion object {
         /** 与服务端默认同值（FR1.3：50/页口径） */
         const val DEFAULT_PAGE_SIZE = 50
-
-        private inline fun <reified T> catching(block: () -> T): Result<T> = try {
-            Result.success(block())
-        } catch (e: HttpException) {
-            Result.failure(mapHttp(e))
-        } catch (e: IOException) {
-            Result.failure(LibraryError.Unreachable(e))
-        } catch (e: SerializationException) {
-            // 缺字段、类型不对、枚举值不认识：报错，不让异常一路抛到界面把 App 带崩
-            Result.failure(LibraryError.Incompatible(e))
-        }
-
-        private fun mapHttp(e: HttpException): LibraryError = when (e.code()) {
-            401 -> LibraryError.Unauthorized()
-            404 -> LibraryError.NotFound()
-            else -> LibraryError.Server(e.code())
-        }
     }
+
+    // 类里的 private inline：能读 unreachableMessage（public inline 才不许碰私有成员）
+    private inline fun <reified T> catching(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: HttpException) {
+        Result.failure(mapHttp(e))
+    } catch (e: IOException) {
+        Result.failure(LibraryError.Unreachable(cause = e, message = unreachableMessage))
+    } catch (e: SerializationException) {
+        // 缺字段、类型不对、枚举值不认识：报错，不让异常一路抛到界面把 App 带崩
+        Result.failure(LibraryError.Incompatible(e))
+    }
+
+    private fun mapHttp(e: HttpException): LibraryError = when (e.code()) {
+        401 -> LibraryError.Unauthorized()
+        403 -> LibraryError.ForbiddenNetwork(e.response()?.errorBody()?.string()?.let(::forbiddenReason))
+        404 -> LibraryError.NotFound()
+        else -> LibraryError.Server(e.code())
+    }
+
+    /** 403 正文 `{"error":"forbidden-network","message":"…"}` 里那句；解不出是 null */
+    private fun forbiddenReason(body: String): String? = runCatching {
+        Json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()
 }
 
 /**

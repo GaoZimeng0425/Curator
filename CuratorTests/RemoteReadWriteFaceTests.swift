@@ -29,12 +29,16 @@ final class RemoteReadWriteFaceTests: XCTestCase {
         )
         tokenStore = RemoteReadTokenStore(baseURL: baseDir.appending(path: "tokens"))
         submitter = ScriptedSubmitter(root: baseDir.appending(path: "wiki-capture"))
-        // hostProvider 注入回环：tailnet 发现依赖真机 Tailscale，测试必须封闭
+        // bindHost 注入回环：生产监听全部网卡、按来源地址准入，测试只绑回环保持封闭；
+        // 网卡地址表钉成空表（不读测试机的真网卡；带地址表与连接方式的用例在 RemoteReadNetworkTests）
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
+            bindHost: { "127.0.0.1" },
             portProvider: { 0 },
+            connectionMode: { .tailscale },
+            addresses: { [] },
+            defaultInterface: { nil },
             submitter: submitter
         )
         session = URLSession(configuration: .ephemeral)

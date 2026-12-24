@@ -203,11 +203,10 @@ private fun DetailTopBar(vm: AppViewModel, onBack: (() -> Unit)?, onMove: () -> 
     // 切换只换内容区，顶栏（标题、字重、颜色）零变化。
     // v1.2 修订 11（2026-11-24 用户裁决「打开原文为什么要放在 topbar 里」）：顶栏构成
     // 回到原型确认态 [返回][标题][📁][胶囊]——「打开原链接」不放顶栏；放哪待用户裁决。
-        // 标题：条目标题（单行截断），详情未就绪时手机上回退「条目」；pad 双栏的空右栏（onBack = null）
-        // 顶栏留空——保持高度，但不写一个并不存在的「条目」（修订 15）
+        // 标题放顶栏（单行截断，只出一次；正文不再重复，2026-12-01 用户：「pad 上详情里, 标题还是写在 topbar 上吧」）。
+        // 详情未就绪时手机回退「条目」；pad 双栏的空右栏（onBack = null）顶栏留空——保持高度，不写「条目」（修订 15）
         ScreenHeader(
-            // 标题只在正文开头出一次（2026-12-01 用户：「pad 上详情里有两个标题」；同 Mac）——顶栏只放返回与动作
-            title = "",
+            title = ready?.detail?.title ?: if (onBack != null) "条目" else "",
         leading = if (onBack != null) {
             {
                 // 手机态由 NavHost 进栈，需要返回；pad 双栏（onBack=null）不显示

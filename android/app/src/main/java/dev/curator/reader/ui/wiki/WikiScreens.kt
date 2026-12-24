@@ -109,8 +109,8 @@ fun WikiPageScreen(
     val ready = vm.pageState as? WikiPageState.Ready
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
-            // 标题只在正文开头出一次（同条目详情、同 Mac）
-            title = "",
+            // 标题放顶栏（单行截断，只出一次；正文不再重复，2026-12-01 同条目详情）
+            title = ready?.page?.title ?: "",
             leading = onBack?.let { back -> {
                 IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.T2)
@@ -150,8 +150,6 @@ private fun WikiPageBody(page: WikiPageDto, onOpenItem: (String) -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        Text(page.title, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, color = colors.T1)
-        Spacer(Modifier.height(6.dp))
         Text("更新于 ${dayLabel(page.updated)} · 引用 ${page.refs.size} 条", fontSize = 12.sp, color = colors.T3)
         if (page.summary.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

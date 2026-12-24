@@ -10,6 +10,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -193,6 +194,47 @@ class RepositoryTest {
             "连接失败必须是 LibraryError.Unreachable，实际 ${result.exceptionOrNull()}",
             result.exceptionOrNull() is LibraryError.Unreachable,
         )
+    }
+
+    /** 连不上时说的话跟配对的 Mac 在哪种网络上走（2026-12-19）：飞连地址的 Mac 要提示「重连后地址会变」 */
+    @Test
+    fun `connection failure carries the message of the paired network`() = runTest {
+        val deadServer = MockWebServer()
+        deadServer.start()
+        val deadPort = deadServer.port
+        deadServer.shutdown()
+        val feilian = ConnectionPayload(v = 1, host = "192.168.56.114", port = deadPort, token = "t")
+        val deadRepository = LibraryRepository(ApiFactory.create(feilian), feilian.unreachableMessage)
+
+        val result = deadRepository.tree()
+
+        assertEquals(feilian.unreachableMessage, (result.exceptionOrNull() as? LibraryError.Unreachable)?.message)
+    }
+
+    /** 403：Mac 的「连接方式」与手机此刻所在的网对不上（2026-12-19）——转述服务端那句，并指向该去哪里改 */
+    @Test
+    fun `http 403 maps to forbidden network with the server reason`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(403)
+                .setBody("""{"error":"forbidden-network","message":"只接受来自 Tailscale 网络的连接"}""")
+        )
+
+        val result = repository.tree()
+
+        val error = result.exceptionOrNull() as? LibraryError.ForbiddenNetwork
+        assertEquals("只接受来自 Tailscale 网络的连接", error?.reason)
+        assertTrue("要指向 Mac 设置里的连接方式", error?.message.orEmpty().contains("连接方式"))
+    }
+
+    @Test
+    fun `http 403 without a readable body still explains what to check`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("not json"))
+
+        val result = repository.tree()
+
+        val error = result.exceptionOrNull() as? LibraryError.ForbiddenNetwork
+        assertNull("正文解不出时 reason 为空", error?.reason)
+        assertTrue(error?.message.orEmpty().contains("连接方式"))
     }
 
     /** Mac 回的数据格式不认识（缺必填字段 / 类型不对）：报 Incompatible，不抛异常把 App 带崩 */

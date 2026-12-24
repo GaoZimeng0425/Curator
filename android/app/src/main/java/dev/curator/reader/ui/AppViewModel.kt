@@ -112,7 +112,7 @@ val BrowseFilter.title: String
         is BrowseFilter.Status -> statusTitleOf(raw)
     }
 
-/** 网络恢复后的重取间隔（累计约 2、5、10、20、40、60 秒）：等 Tailscale 重新连通 */
+/** 网络恢复后的重取间隔（累计约 2、5、10、20、40、60 秒）：等 VPN（Tailscale / 飞连）重新连通 */
 private val RECONNECT_BACKOFF_MS = listOf(2_000L, 3_000L, 5_000L, 10_000L, 20_000L, 20_000L)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -200,13 +200,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
 
-    // 监听物理网络（Wi‑Fi / 移动数据，默认请求即 NOT_VPN）：Tailscale 常开时「默认网络」一直是那个 VPN，
+    // 监听物理网络（Wi‑Fi / 移动数据，默认请求即 NOT_VPN）：VPN（Tailscale / 飞连）常开时「默认网络」一直是那个 VPN，
     // 断开 Wi‑Fi 再连上它也不变，只听默认网络收不到「恢复了」（2026-12-01 真机实测）
     private var reconnectJob: Job? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            // Wi‑Fi 回来后 Tailscale 要半分钟到一分钟才重新连通（2026-12-01 Pad 真机实测）：按退避间隔反复重取，
+            // Wi‑Fi 回来后 VPN 要半分钟到一分钟才重新连通（2026-12-01 Pad 真机实测）：按退避间隔反复重取，
             // 直到不再有失败的部分；retryFailed 只动失败的部分，已经好了的不会被重拉
             reconnectJob?.cancel()
             reconnectJob = viewModelScope.launch {
@@ -243,7 +243,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val saved = store.current()
             if (saved != null) {
                 connection = saved
-                repository = LibraryRepository(ApiFactory.create(saved))
+                repository = LibraryRepository(ApiFactory.create(saved), saved.unreachableMessage)
                 openLibrary()
             }
         }
@@ -259,13 +259,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val payload = ConnectionPayload.parse(raw)
             if (payload == null) {
                 connecting = false
-                // FR6.2 明文收紧：host 出尾网段给定点文案（其余走通用容错文案）
-                connectError = ConnectionPayload.hostOutsideTailnet(raw)
-                    ?.let { "仅允许 Tailscale 网段地址（host 须为 100.x 的 tailnet IP）——收到：$it" }
+                // FR6.2 明文收紧：host 出信任网段（Tailscale 段 / 私网段）给定点文案（其余走通用容错文案）
+                connectError = ConnectionPayload.hostOutsideTrustedNetworks(raw)
+                    ?.let {
+                        "仅允许 Tailscale 网段或私网地址（host 须为 100.x 的 tailnet IP，或 10.x / 172.16–31.x / 192.168.x 的私网 IP）——收到：$it"
+                    }
                     ?: "内容不是有效的 Curator 配对信息——请重扫或手动检查"
                 return@launch
             }
-            val probe = LibraryRepository(ApiFactory.create(payload))
+            val probe = LibraryRepository(ApiFactory.create(payload), payload.unreachableMessage)
             probe.tree().fold(
                 onSuccess = {
                     store.save(payload)

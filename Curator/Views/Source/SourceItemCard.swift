@@ -42,9 +42,9 @@ struct SourceItemCard: View, Equatable {
         PreviewSource.forItem(image: nil, cover: item.cover, page: pageURL)
     }
 
-    /// 脚行的说明：视频是 UP 主，网址是域名
+    /// 脚行的说明：视频是 UP 主，GitHub 仓库是所属账号，网址是域名
     private var footerText: String {
-        item.isVideo ? (item.author ?? item.host ?? "") : (item.host ?? "")
+        item.author ?? item.host ?? ""
     }
 
     private var cardShape: RoundedRectangle {
@@ -76,7 +76,8 @@ struct SourceItemCard: View, Equatable {
                         .lineLimit(2, reservesSpace: true)
                 }
                 if !item.isVideo {
-                    // 收藏夹里的子文件夹 / 标签页所在的 Space。这一行永远留着（没有就空着），同一行卡片才等高
+                    // 收藏夹里的子文件夹 / 标签页所在的 Space / GitHub 仓库的星数与主语言。
+                    // 这一行永远留着（没有就空着），同一行卡片才等高
                     Text(item.origin ?? "")
                         .font(Design.Font.cardSummary)
                         .foregroundStyle(Design.Palette.inkTertiary)

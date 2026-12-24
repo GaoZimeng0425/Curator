@@ -1,0 +1,15 @@
+{
+  "data": {
+    "viewer": {
+      "login": "GaoZimeng0425",
+      "starredRepositories": {
+        "totalCount": 0,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpK5MjAxNi0wNS0xMlQyMzo1NDozMiswODowMM4DgnY4"
+        },
+        "edges": []
+      }
+    }
+  }
+}

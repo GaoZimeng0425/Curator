@@ -24,12 +24,16 @@ final class RemoteReadTests: XCTestCase {
             proposalStore: PendingProposalStore(fileURL: baseDir.appending(path: "pending.jsonl"))
         )
         tokenStore = RemoteReadTokenStore(baseURL: baseDir.appending(path: "tokens"))
-        // hostProvider 注入回环：tailnet 发现依赖真机 Tailscale，测试必须封闭
+        // bindHost 注入回环：生产监听全部网卡、按来源地址准入，测试只绑回环保持封闭；
+        // 网卡地址表钉成空表（不读测试机的真网卡；带地址表与连接方式的用例在 RemoteReadNetworkTests）
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
-            portProvider: { 0 }
+            bindHost: { "127.0.0.1" },
+            portProvider: { 0 },
+            connectionMode: { .tailscale },
+            addresses: { [] },
+            defaultInterface: { nil }
         )
         session = URLSession(configuration: .ephemeral)
     }
@@ -280,19 +284,7 @@ final class RemoteReadTests: XCTestCase {
         )
     }
 
-    // MARK: Step 3 · tailnet 发现与服务准入（FR1.1/NFR1）
-
-    /// 100.64.0.0/10 判定纯函数：段内边界、段外邻居、非 IPv4 形状。
-    func testTailnetAddressDetection() {
-        XCTAssertTrue(TailnetInterface.isTailnetIPv4("100.64.0.1"), "段首起点")
-        XCTAssertTrue(TailnetInterface.isTailnetIPv4("100.127.255.255"), "段尾边界")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.128.0.0"), "段尾+1 出段")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.63.255.255"), "段首-1 出段")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("192.168.1.1"), "局域网地址不入")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("127.0.0.1"), "回环不入")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("not-an-ip"), "非 IPv4 形状")
-        XCTAssertFalse(TailnetInterface.isTailnetIPv4("100.64.1"), "缺段同样非形状")
-    }
+    // MARK: Step 3 · 服务准入（FR1.1/NFR1；来源网段与连接方式的用例在 RemoteReadNetworkTests）
 
     /// token 三态准入（NFR1）：无 token / 错 token → 401，对 token → 200。
     func testTokenAdmissionThreeStates() async throws {

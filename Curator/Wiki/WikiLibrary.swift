@@ -30,6 +30,12 @@ final class WikiLibrary {
     private(set) var pages: [WikiPage] = []
     /// Wiki 范围里选中的那一页
     var selectedPageSlug: String?
+    /// 知识图谱导航状态（2026-12-02）：当前 tab、Tab 2 中心节点与回退历史（永不自动替用户选中心）
+    var graphTab: WikiGraphTab = .overview
+    var graphFocus: WikiGraphFocus?
+    var graphFocusHistory: [WikiGraphFocus] = []
+    /// 图谱重算版本号：items 或 pages 任一变化即递增
+    private(set) var graphRevision: UInt64 = 0
 
     /// 浏览范围（侧栏 / 标签菜单）。换范围后选中项跟上列表（2026-11-26 用户裁决），
     /// 见 reconcileSelectionWithList
@@ -44,6 +50,10 @@ final class WikiLibrary {
     var selectedID: String?
 
     nonisolated static let rootDefaultsKey = "wikiRootPath"
+
+    /// 落盘之后的一声通知（GitHub 同步据此记「有改动要推」）。资料库不知道谁在听；
+    /// 只在下面六个写方法成功之后响（patch / toggleStar / setStatus / 采纳建议都走这六个）
+    var onDiskChange: (() -> Void)?
 
     nonisolated static var defaultRoot: URL {
         if let saved = UserDefaults.standard.string(forKey: rootDefaultsKey), !saved.isEmpty {
@@ -83,10 +93,12 @@ final class WikiLibrary {
         if result.items != items {
             items = result.items
             version &+= 1
+            graphRevision &+= 1
         }
         let pageResult = fileStore.scanPages()
         if pageResult.pages != pages {
             pages = pageResult.pages
+            graphRevision &+= 1
         }
         failures = result.failures + pageResult.failures
         if let selectedPageSlug, page(slug: selectedPageSlug) == nil {
@@ -105,6 +117,8 @@ final class WikiLibrary {
         try? fileStore.ensureLayout()
         selectedID = nil
         selectedPageSlug = nil
+        graphFocus = nil
+        graphFocusHistory = []
         refresh()
     }
 
@@ -213,6 +227,11 @@ final class WikiLibrary {
         WikiQuery.starredCount(items)
     }
 
+    /// 「微信文章」目录里的条数：侧栏顶部「微信文章」那一行的计数（目录不在了就是 0）
+    var weixinCount: Int {
+        WikiQuery.weixinCount(items)
+    }
+
     var totalCount: Int {
         items.count
     }
@@ -224,6 +243,8 @@ final class WikiLibrary {
         let saved = try fileStore.create(draft, preferredDirectory: dir)
         items.insert(saved, at: 0)
         version &+= 1
+        graphRevision &+= 1
+        onDiskChange?()
         return saved
     }
 
@@ -233,7 +254,9 @@ final class WikiLibrary {
         if let index = items.firstIndex(where: { $0.id == saved.id }) {
             items[index] = saved
             version &+= 1
+            graphRevision &+= 1
         }
+        onDiskChange?()
         return saved
     }
 
@@ -254,6 +277,8 @@ final class WikiLibrary {
             items[index] = moved
         }
         version &+= 1
+        graphRevision &+= 1
+        onDiskChange?()
         return moved
     }
 
@@ -271,7 +296,12 @@ final class WikiLibrary {
             selectedID = nil
         }
         items.removeAll { $0.id == id }
+        if graphFocus == .item(id) {
+            graphFocus = nil
+        }
         version &+= 1
+        graphRevision &+= 1
+        onDiskChange?()
     }
 
     /// 文本类字段整体替换（失焦自动保存走这条）。
@@ -346,7 +376,9 @@ final class WikiLibrary {
         try fileStore.writePage(page)
         pages.removeAll { $0.slug == slug }
         pages.insert(page, at: 0)
+        graphRevision &+= 1
         try fileStore.appendWikiLog(WikiPageCodec.logLine(action: created ? "新建" : "更新", page: page, at: now))
+        onDiskChange?()
         return PageWriteResult(page: page, created: created)
     }
 
@@ -358,7 +390,12 @@ final class WikiLibrary {
         if selectedPageSlug == slug {
             selectedPageSlug = nil
         }
+        if graphFocus == .wiki(slug) {
+            graphFocus = nil
+        }
+        graphRevision &+= 1
         try fileStore.appendWikiLog(WikiPageCodec.logLine(action: "删除", page: page, at: now))
+        onDiskChange?()
     }
 
     /// _wiki/log.md 全文（没有 = nil）
@@ -378,6 +415,26 @@ final class WikiLibrary {
         query = ""
         scope = .all
         selectedID = id
+    }
+
+    /// 跳进知识图谱的「关联探索」并以目标条目或 Wiki 页为中心展开
+    func openInGraph(_ focus: WikiGraphFocus) {
+        if let current = graphFocus, current != focus {
+            graphFocusHistory.append(current)
+            if graphFocusHistory.count > 20 {
+                graphFocusHistory.removeFirst()
+            }
+        }
+        graphFocus = focus
+        graphTab = .explore
+        scope = .graph
+    }
+
+    /// 图谱 Tab 2 顺藤摸瓜时退回上一个中心
+    func stepBackGraphFocus() {
+        guard let previous = graphFocusHistory.popLast() else { return }
+        graphFocus = previous
+        graphTab = .explore
     }
 
     /// 采纳一条建议：真 move + 从待确认移除

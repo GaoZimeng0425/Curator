@@ -72,11 +72,13 @@ struct WikiSceneView: View {
             } detail: {
                 WikiPageDetailView()
             }
-        } else if sourceSection != nil || layout == .grid {
+        } else if library.scope == .graph || sourceSection != nil || layout == .grid {
             NavigationSplitView {
                 WikiSidebarView()
             } detail: {
-                if let sourceSection {
+                if library.scope == .graph {
+                    WikiGraphView()
+                } else if let sourceSection {
                     sourceGrid(section: sourceSection)
                 } else {
                     libraryGrid

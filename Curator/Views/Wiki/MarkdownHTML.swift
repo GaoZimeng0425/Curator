@@ -100,6 +100,22 @@ nonisolated enum MarkdownHTML {
 
     /// Wiki 页里条目引用渲染成的链接：`curator-item://<8 位 id>`（WikiPageRender）
     static let itemLinkScheme = "curator-item"
+    /// Wiki 页互链渲染成的链接：`curator-wiki://page/<percent-encoded-slug>`（中文 slug 放 path 避开 host 编码坑）
+    static let wikiLinkScheme = "curator-wiki"
+
+    static func wikiPageURL(slug: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        guard let encoded = slug.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "\(wikiLinkScheme)://page/\(encoded)")
+    }
+
+    static func wikiPageSlug(from url: URL) -> String? {
+        guard url.scheme?.lowercased() == wikiLinkScheme else { return nil }
+        let slug = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        guard !slug.isEmpty, slug != "/" else { return nil }
+        return slug
+    }
 
     enum NavigationDecision: Equatable {
         case allow
@@ -117,9 +133,10 @@ nonisolated enum MarkdownHTML {
         base: URL?
     ) -> NavigationDecision {
         guard isLinkActivation else { return isPendingDocumentLoad ? .allow : .cancel }
+        let allowedSchemes = ["http", "https", "mailto", itemLinkScheme, wikiLinkScheme]
         guard
             let url,
-            let scheme = url.scheme?.lowercased(), ["http", "https", "mailto", itemLinkScheme].contains(scheme),
+            let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme),
             !isInPageAnchor(url, documentURL: documentURL)
         else { return .cancel }
         return .openExternally(browsableURL(for: url, base: base))

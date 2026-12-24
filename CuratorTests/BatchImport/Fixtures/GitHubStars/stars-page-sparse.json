@@ -1,0 +1,46 @@
+{
+  "data": {
+    "viewer": {
+      "login": "GaoZimeng0425",
+      "starredRepositories": {
+        "totalCount": 408,
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOnYyOpK5MjAxNi0wNS0xMlQyMzo1NDozMiswODowMM4DgnY4"
+        },
+        "edges": [
+          {
+            "starredAt": "2026-09-20T02:36:41Z",
+            "node": {
+              "nameWithOwner": "GaoZimeng0425/DynamicIsland",
+              "description": null,
+              "url": "https://github.com/GaoZimeng0425/DynamicIsland",
+              "stargazerCount": 1,
+              "openGraphImageUrl": "https://avatars.githubusercontent.com/u/16776282?s=400&v=4",
+              "primaryLanguage": {
+                "name": "Kotlin"
+              },
+              "owner": {
+                "login": "GaoZimeng0425"
+              }
+            }
+          },
+          {
+            "starredAt": "2026-11-01T07:45:51Z",
+            "node": {
+              "nameWithOwner": "CashewTeam/awesome-smartisanOS",
+              "description": "与 SmartisanOS 相关的优质 GitHub 项目、工具、资源和文章汇总。",
+              "url": "https://github.com/CashewTeam/awesome-smartisanOS",
+              "stargazerCount": 61,
+              "openGraphImageUrl": "https://opengraph.githubassets.com/40ee53fe6b8e11d94a2bb272e1506c569ea3452f5930451b07dd89f7d5e37f8e/CashewTeam/awesome-smartisanOS",
+              "primaryLanguage": null,
+              "owner": {
+                "login": "CashewTeam"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -151,13 +151,18 @@ nonisolated enum RemoteReadModels {
         "source:\(section.rawValue)"
     }
 
-    /// scopes 的唯一顺序（纯函数）：all、starred、inbox，其后来源按 SourceSection.allCases 依次。
-    /// 来源目录那两行不带计数（同 Mac 侧栏：它们是保存下来的列表，不是库条目），count 恒 0
+    /// 侧栏顶部「微信文章」那一行的 id（2026-12-02）：= 库目录「微信文章」的过滤，同 Mac 侧栏
+    static let weixinScopeID = "weixin"
+
+    /// scopes 的唯一顺序（纯函数）：all、starred、inbox、wiki，其后来源按 SourceSection.allCases 依次，最后是微信文章
+    /// （与 Mac 侧栏同序）。来源目录那几行不带计数（它们是保存下来的列表，不是库条目），count 恒 0；
+    /// 微信文章的 count = 库目录「微信文章」里的条数
     static func sidebarScopeEntries(
         totalCount: Int,
         starredCount: Int,
         inboxCount: Int,
-        wikiPageCount: Int = 0
+        wikiPageCount: Int = 0,
+        weixinCount: Int = 0
     ) -> [SidebarScopeEntry] {
         // Wiki 紧跟待整理（与 Mac 侧栏同序，2026-12-01）；count = 页数
         let fixed = [
@@ -169,11 +174,13 @@ nonisolated enum RemoteReadModels {
         let sources = SourceSection.allCases.map { section in
             SidebarScopeEntry(id: sourceScopeID(section), title: section.title, count: 0)
         }
-        return fixed + sources
+        let weixin = SidebarScopeEntry(id: weixinScopeID, title: CaptureRouting.weixinArticleDirectory, count: weixinCount)
+        return fixed + sources + [weixin]
     }
 
     /// 组装 sidebar 响应（纯函数）：全部 = items.count（即 WikiLibrary.totalCount）；目录树经
-    /// treeNode(from:)；标签取 topTags 原序。
+    /// treeNode(from:)，「微信文章」不在树里给（Mac 侧栏把它钉在顶部一排，这里同序给进 scopes）；
+    /// 标签取 topTags 原序。
     static func sidebarResponse(
         items: [WikiItem],
         tree: [WikiTree.Node],
@@ -187,9 +194,15 @@ nonisolated enum RemoteReadModels {
                 totalCount: items.count,
                 starredCount: starredCount,
                 inboxCount: inboxCount,
-                wikiPageCount: wikiPageCount
+                wikiPageCount: wikiPageCount,
+                weixinCount: WikiQuery.weixinCount(items)
             ),
-            directories: SidebarDirectorySection(title: "目录", items: tree.map(treeNode(from:))),
+            directories: SidebarDirectorySection(
+                title: "目录",
+                items: tree
+                    .filter { $0.path != CaptureRouting.weixinArticleDirectory }
+                    .map(treeNode(from:))
+            ),
             tags: SidebarTagSection(
                 title: "标签",
                 items: topTags.map { TagCount(tag: $0.tag, count: $0.count) }

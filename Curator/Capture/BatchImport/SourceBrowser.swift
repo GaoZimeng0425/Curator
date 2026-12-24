@@ -14,6 +14,9 @@ import Observation
 // - 收藏永远是用户自己点（详情里的「收藏」，或多选后「收藏」）；
 // - 清单（tab 条上的一项）：Dia = 各顶层收藏夹 + 书签栏 + 打开的网址；B 站 = 各收藏夹 + 稍后再看；
 // - 「打开的网址」= 同步那一刻开着、但不在书签里的网址（同一个网址开着多个算一次，本地文件等不成条目的不算）。
+// 2026-12-02 用户：「加一个需求, github 星标, 我 github 上有很多我 star 的项目, 也要列出来」——
+// 第三个来源目录 GitHub：清单只有「星标」一页（全部星标，最近星标的在前），同步 / 收藏 / 多选口径与上面相同。
+// 登录态不自己管：令牌每次同步现问本机的 gh（GitHubCLI），没有可用的登录就报成这个目录的同步失败。
 
 @Observable
 @MainActor
@@ -52,6 +55,8 @@ final class SourceBrowser {
     /// B 站登录会话（扫码登录 + 接口传输）
     let bilibiliSession: BilibiliSession
     let bilibili: BilibiliClient
+    /// GitHub 星标（GraphQL 分页；令牌问本机 gh）
+    let github: GitHubStarsClient
     private let readDiaTabs: () async throws -> [DiaTab]
     private let loadBookmarks: () -> DiaBookmarkLibrary
     let runner = BatchRunner()
@@ -74,9 +79,15 @@ final class SourceBrowser {
     /// 每同步完一次 +1：视图据此出提示
     private(set) var syncToken = 0
 
-    // 浏览
+    /// 保存了新的来源快照之后的一声通知（GitHub 同步据此把快照的副本推上去）。来源目录不知道谁在听
+    var onSnapshotSaved: (() -> Void)?
+
+    /// 浏览
     /// 每个目录此刻停在哪个清单（tab 条的选中项）
     private(set) var activeShelfIDs: [SourceSection: String] = [:]
+    /// 来源目录里的搜索词（工具栏搜索框；⌘F 聚焦）：只筛当前清单在网格里显示的条目，
+    /// 不动保存的列表、不影响「已在库」。各来源共用一个词，与库里的搜索跨范围保留同口径
+    var query = ""
     private var selecting = false
     /// 是否处于多选。收藏进行中退不出：进度与「停止」只在多选条里，退出了后台还在收、却停不了；
     /// 收完（停下来收尾也算）自动退出
@@ -121,6 +132,7 @@ final class SourceBrowser {
         store: SourceSnapshotStore = SourceSnapshotStore(),
         bilibiliTransport: (any BilibiliTransport)? = nil,
         bilibiliSession: BilibiliSession = BilibiliSession(),
+        github: GitHubStarsClient? = nil,
         readDiaTabs: @escaping () async throws -> [DiaTab] = { try await DiaTabReader.readTabs() },
         loadBookmarks: @escaping () -> DiaBookmarkLibrary = { DiaBookmarks.load() }
     ) {
@@ -129,6 +141,7 @@ final class SourceBrowser {
         self.store = store
         self.bilibiliSession = bilibiliSession
         bilibili = BilibiliClient(transport: bilibiliTransport ?? bilibiliSession)
+        self.github = github ?? GitHubStarsClient(transport: GitHubSession(), tokenProvider: GitHubCLI.authToken)
         self.readDiaTabs = readDiaTabs
         self.loadBookmarks = loadBookmarks
     }
@@ -149,13 +162,16 @@ final class SourceBrowser {
     }
 
     /// 没有清单可列时，tab 条位置上的一行字（整栏说明在内容区）。各来源说各的：
-    /// Dia 不要登录，没有清单只可能是还没同步过——不能拿 B 站的登录态去说 Dia
+    /// Dia 不要登录，没有清单只可能是还没同步过——不能拿 B 站的登录态去说 Dia；
+    /// GitHub 同理（它的登录问题记在自己的同步失败里）
     func statusLine(in section: SourceSection) -> String {
         switch section {
         case .bilibili:
             bilibiliStatusLine
         case .dia:
             hasSnapshot(.dia) ? "" : "还没有同步过"
+        case .github:
+            hasSnapshot(.github) ? "" : (syncFailures[.github] == nil ? "还没有同步过" : "GitHub 读不出来")
         }
     }
 
@@ -193,6 +209,11 @@ final class SourceBrowser {
     func items(in shelf: SourceShelf?) -> [SourceItem] {
         guard let shelf else { return [] }
         return snapshots[shelf.section]?.items(inShelf: shelf.id) ?? []
+    }
+
+    /// 一页清单的条目，按搜索词筛过——网格、「选择」与底部胶囊用的是这一份
+    func visibleItems(in shelf: SourceShelf?) -> [SourceItem] {
+        SourceSearch.filter(items(in: shelf), query: query)
     }
 
     /// 有几份 Dia 书签文件读不出来（页内说明行用）
@@ -235,6 +256,7 @@ final class SourceBrowser {
             }
             syncFailures[section] = nil
             lastSyncOutcomes[section] = fetched.outcome
+            onSnapshotSaved?()
         } catch {
             syncFailures[section] = SourceMessage.describe(error)
             if section == .bilibili {
@@ -289,7 +311,20 @@ final class SourceBrowser {
             }
             let snapshot = Self.diaSnapshot(bookmarks: loadBookmarks(), tabs: tabs)
             return (snapshot, tabsUnavailable ? .syncedOpenTabsUnavailable : .synced)
+        case .github:
+            return try await (fetchGitHubSnapshot(), .synced)
         }
+    }
+
+    /// GitHub：全部星标成一页清单，最近星标的在前；一个都没星标就不成清单（整栏说明说「还没有星标」）。
+    /// 没有可用的登录时抛出，旧快照原样留着
+    private func fetchGitHubSnapshot() async throws -> SourceSnapshot {
+        let repos = try await github.starredRepositories()
+        guard !repos.isEmpty else { return SourceSnapshot(syncedAt: .now, shelves: []) }
+        return SourceSnapshot(shelves: [SourceSnapshot.Shelf(
+            shelf: SourceShelf(kind: .githubStars, count: repos.count),
+            items: repos.map { SourceItem(starred: $0) }
+        )])
     }
 
     /// B 站：各收藏夹（翻页拉完）+ 稍后再看。没登录 / 风控时抛出

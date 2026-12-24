@@ -66,7 +66,7 @@ fun ConnectScreen(vm: AppViewModel) {
             color = colors.T1,
         )
         Text(
-            "扫码连接 Mac 上的 Curator 资料库\n（Mac 端：设置 → 远程只读，开启后出示二维码）",
+            "扫码连接 Mac 上的 Curator 资料库\n（Mac 端：设置 → 远程访问，开启后出示二维码）",
             fontSize = 13.sp,
             lineHeight = 19.sp,
             color = colors.T2,
@@ -96,7 +96,7 @@ fun ConnectScreen(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
                 Text(
-                    """{"v":1,"host":"100.x.x.x","port":43181,"token":"…"}""",
+                    """{"v":1,"host":"<Mac 的地址>","port":43181,"token":"…"}""",
                     fontSize = 12.sp,
                     color = colors.T3,
                 )

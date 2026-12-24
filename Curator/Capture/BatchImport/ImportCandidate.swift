@@ -27,6 +27,9 @@ nonisolated enum ImportSourceTag {
     }
 
     static let watchLater = "稍后再看"
+
+    /// GitHub 上星标过的仓库（2026-12-02）：与「稍后再看」同一类——记的是用户在那边的动作，不是内容分类
+    static let githubStars = "GitHub 星标"
 }
 
 /// 一条可收录的候选：来自某个清单，带来源标签。

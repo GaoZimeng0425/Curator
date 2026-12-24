@@ -2,48 +2,8 @@ import Darwin
 import Foundation
 import Network
 
-// MARK: - Tailscale 接口发现（FR1.1/NFR1：只监听 tailnet，不绑公网/局域网广播地址）
-
-nonisolated enum TailnetInterface {
-    /// 100.64.0.0/10（CGNAT 段，Tailscale 地址专属）：100.64.0.0 – 100.127.255.255。
-    /// 纯函数：形状判断与 getifaddrs 枚举解耦，单测直接喂地址串（FR1.1）。
-    static func isTailnetIPv4(_ address: String) -> Bool {
-        var addr = in_addr()
-        guard inet_pton(AF_INET, address, &addr) == 1 else { return false }
-        // inet_pton 写入的 4 字节即网络序地址——按内存字节取前两段，跨端安全
-        let bytes = withUnsafeBytes(of: addr.s_addr) { Array($0) }
-        return bytes[0] == 100 && (64 ... 127).contains(bytes[1])
-    }
-
-    /// 枚举本机所有 IPv4 接口地址里的 tailnet 地址；空 = 未检测到 Tailscale
-    /// （FR1.1：服务不启动，设置页提示）。
-    static func tailnetIPv4Addresses() -> [String] {
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return [] }
-        defer { freeifaddrs(ifaddr) }
-
-        var results: [String] = []
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        while let current = cursor {
-            let interface = current.pointee
-            defer { cursor = interface.ifa_next }
-            guard let sockaddrPtr = interface.ifa_addr, sockaddrPtr.pointee.sa_family == UInt8(AF_INET) else {
-                continue
-            }
-            var addr = sockaddr_in()
-            memcpy(&addr, sockaddrPtr, min(Int(sockaddrPtr.pointee.sa_len), MemoryLayout<sockaddr_in>.size))
-            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            guard inet_ntop(AF_INET, &addr.sin_addr, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else {
-                continue
-            }
-            let address = String(cString: buffer)
-            if isTailnetIPv4(address) {
-                results.append(address)
-            }
-        }
-        return results
-    }
-}
+// 谁能连进来（Tailscale / 飞连两种网）、这台 Mac 在当前网上的地址，都在 RemoteReadNetwork.swift；
+// 这里只管帧与准入的执行：连接一建立就按来源地址问准入，之后才读请求头。
 
 // MARK: - wire 响应（Content-Length-only 小帧面，沿用 CaptureServer 已验证帧模式）
 
@@ -84,6 +44,15 @@ nonisolated enum RemoteReadResponses {
     static func badRequest(describing error: RemoteReadRouter.RequestFormatError) -> Data {
         let body = (try? JSONSerialization.data(withJSONObject: ["error": "bad-request", "detail": error.detail])) ?? badRequestBody
         return make(status: 400, reason: "Bad Request", contentType: "application/json", body: body)
+    }
+
+    static let forbiddenNetworkBody = Data(#"{"error":"forbidden-network"}"#.utf8)
+
+    /// 403：来源不在当前连接方式信任的网段里。那句话随连接方式走，同样经 JSON 编码进响应体
+    static func forbiddenNetwork(_ message: String) -> Data {
+        let body = (try? JSONSerialization.data(withJSONObject: ["error": "forbidden-network", "message": message]))
+            ?? forbiddenNetworkBody
+        return make(status: 403, reason: "Forbidden", contentType: "application/json", body: body)
     }
 
     static func tooLarge() -> Data {
@@ -147,20 +116,26 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
     private var connections: [RemoteReadConnection] = []
     private(set) var boundPort: UInt16?
     private var token = ""
+    /// 此刻的准入（连接方式选中的那种网）：连接一建立就问它。与 token 一样由 activate 换入
+    private var admission: (@Sendable () -> any RemoteReadAdmission)?
     private var handler: RemoteReadHandler?
     private var onCapture: RemoteWriteCaptureHandler?
     private var onMove: RemoteWriteMoveHandler?
 
     /// 绑定指定 host:port（0=系统随机），阻塞至 ready/failed；失败返回 nil 由上层重试。
-    /// 生产 host = tailnet 地址（NFR1：requiredLocalEndpoint 在内核层排除其它网卡）；
-    /// 测试注入 127.0.0.1 绑回环保持封闭。
-    func bind(host: String, port: UInt16) -> UInt16? {
+    /// host 为 nil = 监听全部网卡，谁能连进来由准入按来源地址判（remotesync 的做法：地址会变的网——
+    /// 飞连每次重连换地址——监听才不用跟着重绑）；测试注入 127.0.0.1 只绑回环保持封闭。
+    func bind(host: String?, port: UInt16) -> UInt16? {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(
-            host: NWEndpoint.Host(host),
-            port: port == 0 ? .any : NWEndpoint.Port(rawValue: port) ?? .any
-        )
-        guard let listener = try? NWListener(using: parameters) else { return nil }
+        let endpointPort: NWEndpoint.Port = port == 0 ? .any : NWEndpoint.Port(rawValue: port) ?? .any
+        let listener: NWListener?
+        if let host {
+            parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: endpointPort)
+            listener = try? NWListener(using: parameters)
+        } else {
+            listener = try? NWListener(using: parameters, on: endpointPort)
+        }
+        guard let listener else { return nil }
 
         let semaphore = DispatchSemaphore(value: 0)
         final class PortBox: @unchecked Sendable {
@@ -194,17 +169,20 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
         return bound
     }
 
-    /// token 与编排回调就位（bind 成功后由 RemoteReadServer 调用）。
+    /// 准入、token 与编排回调就位（bind 成功后由 RemoteReadServer 调用）。
+    /// admission 现读连接方式：换了连接方式，已经在听的连接立刻按新的判，不用重启。
     /// onCapture/onMove 是手机写面的两个收体回调（FR2.2）；缺省 nil = 只读面
     /// （现役只读语义零变化）。
     func activate(
         token: String,
+        admission: @escaping @Sendable () -> any RemoteReadAdmission,
         handler: @escaping RemoteReadHandler,
         onCapture: RemoteWriteCaptureHandler? = nil,
         onMove: RemoteWriteMoveHandler? = nil
     ) {
         queue.sync {
             self.token = token
+            self.admission = admission
             self.handler = handler
             self.onCapture = onCapture
             self.onMove = onMove
@@ -227,6 +205,7 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
             listener = nil
             boundPort = nil
             token = ""
+            admission = nil
             handler = nil
             onCapture = nil
             onMove = nil
@@ -244,6 +223,38 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
     func remove(_ connection: RemoteReadConnection) {
         connection.socket.cancel()
         connections.removeAll { $0 === connection }
+    }
+
+    /// 来源准入：连接一建立、读任何字节之前就问当前连接方式下的网。读不到来源地址一律不放行
+    func admits(_ connection: RemoteReadConnection) -> Bool {
+        guard let admission, let host = Self.remoteAddress(of: connection.socket) else { return false }
+        return admission().admits(host)
+    }
+
+    /// 不放行的来源：回 403 带这种网的那句话，就断——请求一个字节都不读
+    func rejectForNetwork(_ connection: RemoteReadConnection) {
+        let message = admission?().rejectionMessage ?? "连接被拒绝"
+        respondAndClose(RemoteReadResponses.forbiddenNetwork(message), on: connection)
+    }
+
+    /// 连接另一端的数字地址：监听全部网卡后，谁能进来只能看来源。域名与解析不了的回 nil
+    static func remoteAddress(of socket: NWConnection) -> String? {
+        if let host = text(socket.endpoint) { return host }
+        guard let path = socket.currentPath, let remote = path.remoteEndpoint else { return nil }
+        return text(remote)
+    }
+
+    private static func text(_ endpoint: NWEndpoint) -> String? {
+        guard case let .hostPort(host, _) = endpoint else { return nil }
+        return text(host)
+    }
+
+    private static func text(_ host: NWEndpoint.Host) -> String? {
+        switch host {
+        case let .ipv4(address): address.debugDescription
+        case let .ipv6(address): address.debugDescription
+        default: nil
+        }
     }
 
     /// token 准入：恒定时间比较（NFR1），缺失与错误同判 false。
@@ -401,6 +412,7 @@ final nonisolated class RemoteReadEngine: @unchecked Sendable {
         case 200: "OK"
         case 400: "Bad Request"
         case 401: "Unauthorized"
+        case 403: "Forbidden"
         case 404: "Not Found"
         default: "Internal Server Error"
         }
@@ -451,6 +463,10 @@ final nonisolated class RemoteReadConnection: @unchecked Sendable {
             guard let self, let engine else { return }
             switch state {
             case .ready:
+                // 来源准入在读任何字节之前：不在当前连接方式信任的网段里，回 403 就断
+                guard engine.admits(self) else {
+                    return engine.rejectForNetwork(self)
+                }
                 receiveNext()
             case .failed, .cancelled:
                 engine.remove(self)

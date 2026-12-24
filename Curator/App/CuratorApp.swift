@@ -36,7 +36,8 @@ struct CuratorApp: App {
     @State private var hotkeyCenter: GlobalHotkeyCenter
     /// 通道（u3）：回环 HTTP 服务，/capture 转接收录编排；degraded 不阻断主应用。
     @State private var captureServer: CaptureServer
-    /// 远程只读面：tailnet 监听 + token 准入（261122-android-viewer）；设置页控制启停。
+    /// 远程访问面：监听全部网卡、按来源地址准入（Tailscale / 飞连由设置里的连接方式定）+ token 准入
+    /// （261122-android-viewer 起，2026-12-19 换成可选网络）；设置页控制启停。
     @State private var remoteReadServer: RemoteReadServer
     /// ⌘⇧C：剪贴板 URL 直接收下；否则最小浮层（QuickCaptureCenter）。
     @State private var quickCapture = QuickCaptureCenter()
@@ -49,6 +50,8 @@ struct CuratorApp: App {
     @State private var toastPanel: ToastPanelController
     /// 来源目录（侧栏「B 站」「Dia」：浏览 + 多选收藏 → 待整理）：来源浏览器与登录页共用
     @State private var sourceBrowser: SourceBrowser
+    /// GitHub 同步（2026-12-07）：资料库 → GitHub 私有仓库的镜像；设置「资料库」里开关
+    @State private var githubMirror: GitHubMirror
 
     init() {
         // MCP 转发端优先：`Curator --mcp` = stdio 转发进程，把请求交给运行中的应用处理；
@@ -92,6 +95,15 @@ struct CuratorApp: App {
             capture: WikiCaptureService(library: library, fetcher: fetcher, defaultSource: .sync)
         )
         _sourceBrowser = State(initialValue: sourceBrowser)
+        // GitHub 同步：库里的写入与来源快照的保存都记一笔，开关开着时由它自己防抖推送
+        let githubMirror = GitHubMirror(library: library)
+        _githubMirror = State(initialValue: githubMirror)
+        // 测试 / 冒烟宿主不接：冒烟带着这台机器的真实设置启动，不能替用户往 GitHub 上推
+        if !Self.isTestLaunch {
+            library.onDiskChange = { [weak githubMirror] in githubMirror?.markDirty() }
+            sourceBrowser.onSnapshotSaved = { [weak githubMirror] in githubMirror?.markDirty() }
+            githubMirror.start()
+        }
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
@@ -121,10 +133,11 @@ struct CuratorApp: App {
             _ = server.start()
         }
         // 远程访问面（261122-android-viewer 起，261122-android-share-capture 扩两写路由）：
-        // 独立于回环收录通道，只监听 tailnet；默认关——仅在设置里开过后随启动自动
-        // 拉起（FR1.1 绑定面可开关）。写面 capture 走共享收录管线——submitter 与回环
+        // 独立于回环收录通道，监听全部网卡、按来源地址准入——走 Tailscale 还是飞连由设置里的
+        // 连接方式定（2026-12-19，RemoteReadNetwork）；默认关——仅在设置里开过后随启动自动
+        // 拉起（绑定面可开关）。写面 capture 走共享收录管线——submitter 与回环
         // 通道同款编排，仅来源记账用 `.share`（分享菜单，既有四值枚举内）。
-        // degraded（未装 Tailscale 等）不阻断启动，原因由设置页呈现；测试宿主不占端口
+        // degraded（端口绑不上等）不阻断启动，原因由设置页呈现；测试宿主不占端口
         let remoteReadServer = RemoteReadServer(
             library: library,
             tokenStore: RemoteReadTokenStore(),
@@ -235,6 +248,7 @@ struct CuratorApp: App {
                 .environment(library)
                 .environment(hotkeyCenter)
                 .environment(remoteReadServer)
+                .environment(githubMirror)
         }
     }
 
