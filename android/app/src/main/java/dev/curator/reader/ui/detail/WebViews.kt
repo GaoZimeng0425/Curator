@@ -58,7 +58,7 @@ fun BiliPlayer(
     val playerUrl =
         "https://player.bilibili.com/player.html?bvid=$bvid&autoplay=0&danmaku=0&high_quality=1"
     // clipToBounds（v1.2 修订 7）：Compose 的 AndroidView 绘制不带裁剪，WebView 会把底色
-    // 清到整个裁剪区——不裁则盖住滚动容器里先于播放器绘制的内容（头图/标题）。真机实锤同原文态。
+    // 清到整个裁剪区——不裁则盖住滚动容器里先于播放器绘制的内容（标题/图条）。真机实锤同原文态。
     AndroidView(
         modifier = modifier
             .fillMaxWidth()

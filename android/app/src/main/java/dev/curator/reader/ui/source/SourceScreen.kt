@@ -34,20 +34,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import dev.curator.reader.data.SourceItemDto
 import dev.curator.reader.data.SourceShelfDto
 import dev.curator.reader.ui.common.CapsuleSegments
 import dev.curator.reader.ui.common.CardSurface
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.ErrorPane
+import dev.curator.reader.ui.common.LoadingImage
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.common.fadingEdges
@@ -407,7 +406,7 @@ internal fun sourceFootnoteOf(entry: SourceItemDto): String? = when {
     else -> entry.origin?.takeIf { it.isNotBlank() } ?: sourceHost(entry.url)
 }
 
-/** 封面位（刻度同 ItemRow 的封面：48dp · 12dp 圆角 · Surf2 占位）；清单只带远程封面地址，没有就出占位字 */
+/** 封面位（刻度同 ItemRow 的封面：48dp · 12dp 圆角 · Surf2 占位）；清单只带远程封面地址，没有、没加载出来都出占位字 */
 @Composable
 private fun SourceCover(model: Any?, placeholder: String) {
     val colors = LocalReaderColors.current
@@ -418,15 +417,11 @@ private fun SourceCover(model: Any?, placeholder: String) {
             .size(48.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val text = @Composable { Text(placeholder, fontSize = 15.sp, color = colors.T2) }
         if (model != null) {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp),
-            )
+            LoadingImage(model, contentDescription = null, Modifier.matchParentSize(), spinnerSize = 16.dp, failed = text)
         } else {
-            Text(placeholder, fontSize = 15.sp, color = colors.T2)
+            text()
         }
     }
 }

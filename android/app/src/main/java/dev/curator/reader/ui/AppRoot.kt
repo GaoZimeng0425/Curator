@@ -28,6 +28,7 @@ import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -45,6 +47,9 @@ import androidx.navigation.compose.rememberNavController
 import dev.curator.reader.ui.connect.ConnectScreen
 import dev.curator.reader.ui.detail.DetailPlaceholder
 import dev.curator.reader.ui.detail.DetailScreen
+import dev.curator.reader.ui.gallery.GalleryViewModel
+import dev.curator.reader.ui.gallery.ImageViewer
+import dev.curator.reader.ui.gallery.LocalGallery
 import dev.curator.reader.ui.library.LibraryScreen
 import dev.curator.reader.ui.library.ScopeAction
 import dev.curator.reader.ui.pad.PadLayoutMode
@@ -101,16 +106,23 @@ fun ReaderApp() {
 
     // 安全距离单点：Bg 底铺满全屏（系统栏区域同色，视觉无缝），
     // 内容统一 safeDrawingPadding 退避状态栏/导航条/挖孔——修「没有安全距离」。
-    Surface(Modifier.fillMaxSize(), color = colors.Bg) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-            val connection = vm.connection
-            if (connection == null) {
-                ConnectScreen(vm)
-            } else if (twoPane) {
-                PadRoot(vm, info, pad)
-            } else {
-                PhoneRoot(vm, pad)
+    val gallery: GalleryViewModel = viewModel()
+    CompositionLocalProvider(LocalGallery provides gallery) {
+        Surface(Modifier.fillMaxSize(), color = colors.Bg) {
+            // 大图开着时读屏软件只念大图页
+            val covered = if (gallery.viewer.isOpen) Modifier.clearAndSetSemantics { } else Modifier
+            Box(Modifier.fillMaxSize().safeDrawingPadding().then(covered)) {
+                val connection = vm.connection
+                if (connection == null) {
+                    ConnectScreen(vm)
+                } else if (twoPane) {
+                    PadRoot(vm, info, pad)
+                } else {
+                    PhoneRoot(vm, pad)
+                }
             }
+            // 写在最后：盖住整个窗口（含系统栏区域），返回键也先归它
+            ImageViewer()
         }
     }
 }

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -45,8 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.curator.reader.data.SourceItemDto
-import dev.curator.reader.ui.common.DetailCoverImage
-import dev.curator.reader.ui.common.fadingEdges
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.GhostButton
 import dev.curator.reader.ui.common.ScreenHeader
@@ -143,7 +140,8 @@ private fun InLibraryMark() {
 private fun SourceDetailContent(vm: SourceViewModel, item: SourceItemDto) {
     DetailBody(
         facts = detailFactsOf(item),
-        modifier = Modifier.fillMaxSize().fadingEdges().verticalScroll(rememberScrollState()),
+        scroll = rememberScrollState(),
+        modifier = Modifier.fillMaxSize(),
         feedback = { CaptureFeedback(vm = vm, item = item) },
     )
 }
