@@ -28,8 +28,8 @@ internal class SvgFile(
     val size: SvgSize,
     val canvasWidth: Double,
     val canvasHeight: Double,
-    /** 里面的 data: 地址，嵌着的位图和字体都在里头 */
-    val embedded: List<String>,
+    /** 里面嵌着的位图和字体，见 [embeddedBase64In] */
+    val embeddedBase64: List<String>,
 )
 
 /** 文件比它大就不画。嵌了字体和截图的 README 插图也就一两 MB */
@@ -57,7 +57,7 @@ internal fun readSvg(bytes: ByteArray): SvgFile? {
         size = sizeOf(width, height, box),
         canvasWidth = canvasWidth,
         canvasHeight = canvasHeight,
-        embedded = dataUrlsIn(text),
+        embeddedBase64 = embeddedBase64In(text),
     )
 }
 

@@ -64,16 +64,19 @@ internal fun rootTag(text: String): SvgTag? {
     return root
 }
 
-/** 全文里的 data: 地址，不管写在哪个标签、哪个属性里：都算上，免得漏认写法 */
-internal fun dataUrlsIn(text: String): List<String> = buildList {
-    val plain = decodeCharacters(text)
-    var at = plain.indexOf("data:")
-    while (at >= 0) {
-        val end = plain.indexOfAny(QUOTES, at).takeIf { it >= 0 } ?: plain.length
-        add(plain.substring(at, end))
-        at = plain.indexOf("data:", end)
-    }
-}
+/**
+ * 全文里嵌着的 base64，不管写在哪个标签、哪个属性里，也不看引号和 data: 开头：AndroidSVG 只认「;base64,」，后面不是 base64 的字都跳过。
+ * 属性的值里不会有 <，= 是 base64 的结尾，所以到这两个为止。后面可能多带几个字，不影响从文件头读出宽高；
+ * 但 4 个一组，正好多出 1 个字的会整段解不开，那个字去掉。
+ */
+internal fun embeddedBase64In(text: String): List<String> = text.splitToSequence('<')
+    .flatMap { decodeCharacters(it).splitToSequence('=') }
+    .map { it.substringAfter(";base64,", "").filter(::isBase64) }
+    .map { if (it.length % 4 == 1) it.dropLast(1) else it }
+    .filter { it.isNotEmpty() }
+    .toList()
+
+private fun isBase64(char: Char) = char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '+' || char == '/'
 
 private fun tagEnd(text: String, start: Int): Int {
     var at = text.indexOfAny(QUOTES_OR_END, start)
@@ -92,11 +95,14 @@ private fun doctypeEnd(text: String, start: Int): Int {
 
 // MARK: 实体
 
-private val CHARACTER = Regex("&#(?:0*([0-9]{1,7})|[xX]0*([0-9a-fA-F]{1,6}));")
+private val CHARACTER = Regex("&(?:#0*([0-9]{1,7})|#[xX]0*([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));")
 
-/** &#46; 这种按编号写的字符 */
-private fun decodeCharacters(value: String): String = if ("&#" !in value) value else CHARACTER.replace(value) { match ->
-    val (decimal, hex) = match.destructured
+private val NAMED_CHARACTERS = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'")
+
+/** &#46; 这种按编号写的字符，和 &lt; 这五个自带名字的 */
+private fun decodeCharacters(value: String): String = if ('&' !in value) value else CHARACTER.replace(value) { match ->
+    val (decimal, hex, name) = match.destructured
+    NAMED_CHARACTERS[name]?.let { return@replace it }
     val code = decimal.toIntOrNull() ?: hex.toInt(16)
     if (Character.isValidCodePoint(code)) String(Character.toChars(code)) else match.value
 }

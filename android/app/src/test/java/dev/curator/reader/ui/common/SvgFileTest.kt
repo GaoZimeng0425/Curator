@@ -1,5 +1,6 @@
 package dev.curator.reader.ui.common
 
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -138,17 +139,26 @@ class SvgFileTest {
     /** 嵌着截图的 SVG 很常见，一个属性就有几 MB */
     @Test(timeout = 10_000)
     fun `几 MB 的属性读得完，嵌着的位图交出来`() {
-        val picture = "data:image/png;base64," + "A".repeat(4_000_000)
-        val svg = read("<svg viewBox=\"0 0 100 100\"><image href=\"$picture\"/><image href=\"https://example.com/a.png\"/></svg>")
-        assertEquals(listOf(picture.length), svg?.embedded?.map { it.length })
+        val picture = "A".repeat(4_000_000)
+        val svg = read("<svg viewBox=\"0 0 100 100\"><image href=\"data:image/png;base64,$picture\"/><image href=\"https://example.com/a.png\"/></svg>")
+        assertEquals(listOf(picture.length), svg?.embeddedBase64?.map { it.length })
     }
 
     @Test
     fun `嵌着的位图不管写在哪个属性里、怎么写都找得到`() {
-        val png = "data:image/png;base64,AAAA"
-        fun embedded(inside: String) = read("<svg viewBox=\"0 0 100 100\">$inside</svg>")?.embedded
-        assertEquals(listOf(png), embedded("<image xl:href='$png'/>"))
-        assertEquals("字符写成编号", listOf(png), embedded("<image href=\"&#x64;at&#0000000097;:image/png;base64,AAAA\"/>"))
-        assertEquals("前面有不相干的 data:", png, embedded("<text>data: a</text><image href=\"$png\"/>")?.last())
+        // 解开是「位图」的文件头；后面多带几个字不要紧，但要解得开
+        fun embedded(inside: String) = read("<svg viewBox=\"0 0 100 100\">$inside</svg>")!!.embeddedBase64
+            .map { Base64.getDecoder().decode(it).decodeToString().take(6) }
+        val png = "data:image/png;base64,aGVhZGVy"
+        val found = listOf("header")
+        assertEquals(found, embedded("<image xl:href='$png'/>"))
+        assertEquals("字符写成编号", found, embedded("<image href=\"&#x64;at&#0000000097;:image/png;base&#54;4,aGVhZGVy\"/>"))
+        assertEquals("前面有不相干的 data:", found, embedded("<text>data: a</text><image href=\"$png\"/>"))
+        assertEquals("双引号里夹单引号", found, embedded("<image href=\"data:image/png';base64,aGVhZGVy\"/>"))
+        assertEquals("单引号里夹双引号", found, embedded("<image href='data:image/png;base64,aGV\"hZGVy'/>"))
+        assertEquals("夹着换行和写成实体的符号", found, embedded("<image href=\"data:image/png;base64,&lt;aGV\n&#60;hZ&amp;GVy\"/>"))
+        assertEquals("后面还有别的属性，正好多出 1 个字也解得开", found, embedded("<image href=\"$png\" x=\"1\"/>"))
+        assertEquals("自己带着 = 结尾的", listOf("head"), embedded("<image href=\"data:image/png;base64,aGVhZA==\" width=\"9\"/>"))
+        assertEquals("一个标签里两处", found + found, embedded("<image href=\"$png\" xl:href=\"$png\"/>"))
     }
 }

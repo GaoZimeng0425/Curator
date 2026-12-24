@@ -28,7 +28,10 @@ class DrawingWatchTest {
             if (times == 0) inside() else saved { layer { nested(times - 1, inside) } }
     }
 
-    private fun layersIn(draw: FakeCanvas.() -> Unit): Int = DrawingWatch { false }.also { FakeCanvas(it).draw() }.mostLayers
+    /** 画布只有 1 个像素的那一遍，只数，不会超 */
+    private fun counting(isTimeUp: () -> Boolean = { false }) = DrawingWatch(canvasPixels = 1, isTimeUp)
+
+    private fun layersIn(draw: FakeCanvas.() -> Unit): Int = counting().also { FakeCanvas(it).draw() }.mostLayers
 
     // MARK: 数图层
 
@@ -51,17 +54,28 @@ class DrawingWatchTest {
         assertEquals(4096, maxEdgeFor(100.0, 400.0, 15))
     }
 
+    @Test
+    fun `真正画的那一遍也看着：画布加图层超过 256MB 就停`() {
+        fun draw(edge: Long, inside: FakeCanvas.() -> Unit) =
+            DrawingWatch(canvasPixels = edge * edge) { false }.also { FakeCanvas(it).inside() }.mostLayers
+
+        assertEquals("4096 的画布放得下 3 张", 3, draw(4096) { repeat(500) { nested(3) } })
+        assertThrows(NotPictureException::class.java) { draw(4096) { nested(4) } }
+        assertEquals("小一半的放得下 15 张", 15, draw(2048) { nested(15) })
+        assertThrows(NotPictureException::class.java) { draw(2048) { nested(16) } }
+    }
+
     // MARK: 停下来
 
     @Test
     fun `到时限就停；绕回自己、没有底的也停`() {
         var steps = 0
         assertThrows(NotPictureException::class.java) {
-            FakeCanvas(DrawingWatch { ++steps > 1000 }).run { while (true) saved {} }
+            FakeCanvas(counting { ++steps > 1000 }).run { while (true) saved {} }
         }
         assertEquals("到点后一步都不多走", 1001, steps)
 
-        val endless = FakeCanvas(DrawingWatch { false })
+        val endless = FakeCanvas(counting())
         fun again(): Unit = endless.saved(::again)
         assertThrows(NotPictureException::class.java) { again() }
     }
@@ -69,7 +83,7 @@ class DrawingWatchTest {
     @Test
     fun `不要这张图了就停`() {
         Thread.currentThread().interrupt()
-        assertThrows(InterruptedException::class.java) { FakeCanvas(DrawingWatch { false }).saved {} }
+        assertThrows(InterruptedException::class.java) { FakeCanvas(counting()).saved {} }
         assertFalse("中断标记已经用掉", Thread.interrupted())
     }
 }

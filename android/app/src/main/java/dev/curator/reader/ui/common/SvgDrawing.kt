@@ -80,14 +80,14 @@ internal class SvgDrawing(
     private fun draw(bytes: ByteArray): DecodeResult {
         val svg = readSvg(bytes) ?: throw NotPictureException("SVG 读不懂或太大")
         if (!accepts(svg.size)) throw NotPictureException("SVG 太小：${svg.size}")
-        if (svg.embedded.sumOf(::pixelsIn) > MAX_EMBEDDED_PIXELS) throw NotPictureException("SVG 里嵌的位图太大")
+        if (svg.embeddedBase64.sumOf(::pixelsIn) > MAX_EMBEDDED_PIXELS) throw NotPictureException("SVG 里嵌的位图太大")
         val bitmap = render(svg)
         return DecodeResult(BitmapDrawable(options.context.resources, bitmap), isSampled = true)
     }
 
     private fun render(svg: SvgFile): Bitmap {
         val deadline = System.nanoTime() + DRAW_LIMIT_MS * 1_000_000
-        val watch = DrawingWatch { System.nanoTime() > deadline }
+        val isTimeUp = { System.nanoTime() > deadline }
         // 默认会展开文件里自定义的实体，几行就能膨胀到几 GB
         SVG.setInternalEntitiesEnabled(false)
         val picture = SVG.getFromInputStream(svg.bytes.inputStream()).apply {
@@ -95,16 +95,20 @@ internal class SvgDrawing(
             setDocumentHeight("100%")
         }
         // 先在一个像素上空画一遍，数出同时开几张图层，才知道画多大放得下
-        picture.drawOn(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), svg.canvasWidth, svg.canvasHeight, watch)
-        val maxEdge = maxEdgeFor(svg.canvasWidth, svg.canvasHeight, watch.mostLayers)
-            ?: throw NotPictureException("SVG 同时开着 ${watch.mostLayers} 张图层，放不下")
+        val layers = picture.drawOn(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), svg.canvasWidth, svg.canvasHeight, isTimeUp)
+        val maxEdge = maxEdgeFor(svg.canvasWidth, svg.canvasHeight, layers)
+            ?: throw NotPictureException("SVG 同时开着 $layers 张图层，放不下")
         val (width, height) = targetFor(svg, maxEdge)
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            .also { picture.drawOn(it, width.toDouble(), height.toDouble(), watch) }
+            .also { picture.drawOn(it, width.toDouble(), height.toDouble(), isTimeUp) }
     }
 
-    private fun SVG.drawOn(bitmap: Bitmap, width: Double, height: Double, watch: DrawingWatch) =
+    /** 画一遍，返回最多的时候同时开着几张图层 */
+    private fun SVG.drawOn(bitmap: Bitmap, width: Double, height: Double, isTimeUp: () -> Boolean): Int {
+        val watch = DrawingWatch(bitmap.width.toLong() * bitmap.height, isTimeUp)
         renderToCanvas(WatchedCanvas(bitmap, watch), RectF(0f, 0f, width.toFloat(), height.toFloat()))
+        return watch.mostLayers
+    }
 
     private fun targetFor(svg: SvgFile, maxEdge: Int): Pair<Int, Int> {
         val asked = if (options.size.isOriginal) null else options.size
@@ -171,14 +175,9 @@ private fun Dimension?.pixelsOr(other: Double): Double = (this as? Dimension.Pix
 /** 比 [limit] 长的返回 null，不把整个文件读进来 */
 private fun BufferedSource.readAtMost(limit: Long): ByteArray? = if (request(limit + 1)) null else readByteArray()
 
-/** 一个 data: 地址解开有多少像素；字体这些不是位图的、写坏了的算 0，AndroidSVG 也不会画 */
-private fun pixelsIn(dataUrl: String): Long {
-    if (";base64," !in dataUrl) return 0
-    val image = try {
-        Base64.decode(dataUrl.substringAfter(','), Base64.DEFAULT)
-    } catch (_: IllegalArgumentException) {
-        return 0
-    }
+/** 一段 base64 解开是多少像素的位图；字体这些不是位图的、写坏了的算 0，AndroidSVG 也不会画 */
+private fun pixelsIn(base64: String): Long {
+    val image = Base64.decode(base64, Base64.DEFAULT)
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(image, 0, image.size, size)
     return maxOf(size.outWidth, 0).toLong() * maxOf(size.outHeight, 0)
