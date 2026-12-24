@@ -1,4 +1,5 @@
 @testable import Curator
+import RemoteLinkCore
 import XCTest
 
 // MARK: - 手机写面契约用例（261122-android-share-capture，FR2.1/FR2.2/NFR1/NFR2）
@@ -29,12 +30,12 @@ final class RemoteReadWriteFaceTests: XCTestCase {
         )
         tokenStore = RemoteReadTokenStore(baseURL: baseDir.appending(path: "tokens"))
         submitter = ScriptedSubmitter(root: baseDir.appending(path: "wiki-capture"))
-        // hostProvider 注入回环：tailnet 发现依赖真机 Tailscale，测试必须封闭
+        // 只听回环：真实的网依赖这台机器连着什么，测试必须封闭
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
-            portProvider: { 0 },
+            networks: [LoopbackNetwork()],
+            port: 0,
             submitter: submitter
         )
         session = URLSession(configuration: .ephemeral)
@@ -50,14 +51,10 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 真实起服（回环随机端口）并返回生效 token。
     @discardableResult
-    private func startServer() throws -> String {
-        let token = tokenStore.loadOrCreate()
-        let result = server.start()
-        guard case let .running(_, port) = result else {
-            throw XCTSkip("回环端口不可绑（极端环境），留待空闲环境: \(result)")
-        }
-        baseURL = URL(string: "http://127.0.0.1:\(port)")!
-        return token
+    private func startServer() async throws -> String {
+        let started = try await server.startForTest()
+        baseURL = started.baseURL
+        return started.token
     }
 
     /// 写面 capture 请求工厂：multipart 体复用 ServerFixtures（boundary 服务端无关）；
@@ -146,7 +143,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 无/错 token 401 同构：与只读面同一份字节——写路由不额外泄露存在性。
     func testWriteFaceUnauthorizedResponsesAreByteIdentical() async throws {
-        try startServer()
+        try await startServer()
         let payloadJSON = #"{"source":"url","value":"https://example.com/write-401"}"#
 
         let (missingBody, missingResponse) = try await send(
@@ -168,7 +165,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 缺 X-Curator 通道头（FR2.2 裁定 2）：token 正确仍拒——与 token 失败同一份 401 字节。
     func testCaptureRequiresChannelHeader() async throws {
-        let token = try startServer()
+        let token = try await startServer()
         let payloadJSON = #"{"source":"url","value":"https://example.com/no-header"}"#
 
         let (body, response) = try await send(
@@ -186,7 +183,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
     /// move 同样要通道头（裁定 2）：缺失 → 401，与 token 失败字节一致。
     func testMoveRequiresChannelHeader() async throws {
         try makeItem(id: "a1b2c3d4", title: "通道头样例")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send(
             moveRequest(token: token, channelHeader: false, id: "a1b2c3d4", destDir: "开发")
@@ -204,7 +201,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 200 两态：created → existing（判重由真文件树承载，写面只转接共享管线）。
     func testCaptureRoundTripCreatedThenExisting() async throws {
-        try startServer()
+        try await startServer()
         let request = captureRequest(
             token: tokenStore.currentToken(),
             payloadJSON: #"{"source":"url","value":"https://example.com/write-face"}"#
@@ -228,7 +225,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// image 超 10MB → 413（喂入途中即抛）：错误体与回环 /capture 同形（payload-too-large）。
     func testOversizedImageResponds413WithLoopbackBody() async throws {
-        try startServer()
+        try await startServer()
         let oversized = Data(repeating: 0xCD, count: MultipartParser.imageByteLimit + 1)
         let request = captureRequest(
             token: tokenStore.currentToken(),
@@ -249,7 +246,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 裁定 1 回归钉住：零 destDir 的 capture 仍落 `_inbox/`（回环面同形默认）。
     func testCaptureWithoutDestDirLandsInInbox() async throws {
-        try startServer()
+        try await startServer()
         let request = captureRequest(
             token: tokenStore.currentToken(),
             payloadJSON: #"{"source":"url","value":"https://example.com/no-dest"}"#
@@ -267,7 +264,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 裁定 1：payload 携带 destDir 落指定目录（不存在则创建——与 move 同一口子）。
     func testCaptureWithDestDirLandsInSpecifiedDirectory() async throws {
-        try startServer()
+        try await startServer()
         let payloadJSON = #"{"source":"name","value":"手机分享条目","destDir":"开发/工具"}"#
         let request = captureRequest(token: tokenStore.currentToken(), payloadJSON: payloadJSON)
 
@@ -291,7 +288,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
 
     /// 其余 POST 路径维持 404 姿态（NFR4：POST 仅限两写路由）。
     func testOtherPostPathsRespond404() async throws {
-        let token = try startServer()
+        let token = try await startServer()
 
         for path in ["api/v1/tree", "api/v1/items", "api/v1/unknown", "api/v1/capture/extra"] {
             var request = URLRequest(url: baseURL.appending(path: path))
@@ -309,7 +306,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
     /// 200 建目录 + 移动：id 恒定不断链、内存投影就地更新（单写者全链）。
     func testMoveCreatesDirectoryAndKeepsIdConstant() async throws {
         let item = try makeItem(id: "a1b2c3d4", title: "待归位条目")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send(
             moveRequest(token: token, id: "a1b2c3d4", destDir: "开发/工具")
@@ -344,7 +341,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
     /// 拒绝面：`..` 穿越 / 绝对路径 / 坏 id / 缺字段 → 400 bad-request；条目不存在 → 404。
     func testMoveRejectsTraversalAbsolutePathAndMissingItem() async throws {
         try makeItem(id: "a1b2c3d4", title: "拒绝面样例")
-        let token = try startServer()
+        let token = try await startServer()
 
         for destDir in ["../outside", "..", "/tmp/escape"] {
             let (body, response) = try await send(
@@ -383,7 +380,7 @@ final class RemoteReadWriteFaceTests: XCTestCase {
         let imagesDir = baseDir.appending(path: "wiki/images")
         try FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true)
         try imageBytes.write(to: imagesDir.appending(path: "shot-a1b2c3d4.png"))
-        let token = try startServer()
+        let token = try await startServer()
 
         let (treeBody, treeResponse) = try await send("/api/v1/tree", token: token)
         XCTAssertEqual(treeResponse.statusCode, 200)

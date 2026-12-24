@@ -1,4 +1,5 @@
 @testable import Curator
+import RemoteLinkCore
 import XCTest
 
 // MARK: - 只读面浏览维度契约用例（261122-android-share-capture 增补批，FR4.1）
@@ -26,12 +27,12 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
             proposalStore: PendingProposalStore(fileURL: baseDir.appending(path: "pending.jsonl"))
         )
         tokenStore = RemoteReadTokenStore(baseURL: baseDir.appending(path: "tokens"))
-        // hostProvider 注入回环：tailnet 发现依赖真机 Tailscale，测试必须封闭
+        // 只听回环：真实的网依赖这台机器连着什么，测试必须封闭
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
-            portProvider: { 0 }
+            networks: [LoopbackNetwork()],
+            port: 0
         )
         session = URLSession(configuration: .ephemeral)
     }
@@ -45,14 +46,10 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
     // MARK: 搭建助手
 
     @discardableResult
-    private func startServer() throws -> String {
-        let token = tokenStore.loadOrCreate()
-        let result = server.start()
-        guard case let .running(_, port) = result else {
-            throw XCTSkip("回环端口不可绑（极端环境），留待空闲环境: \(result)")
-        }
-        baseURL = URL(string: "http://127.0.0.1:\(port)")!
-        return token
+    private func startServer() async throws -> String {
+        let started = try await server.startForTest()
+        baseURL = started.baseURL
+        return started.token
     }
 
     private func send(_ path: String, token: String?) async throws -> (Data, HTTPURLResponse) {
@@ -100,7 +97,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "rust 文章", tags: ["rust", "入门"])
         try makeItem(id: "b2c3d4e5", title: "swift 文章", tags: ["swift"])
         try makeItem(id: "c3d4e5f6", title: "无标签笔记")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/items?tag=rust", token: token)
 
@@ -113,7 +110,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
     /// 过滤无命中：200 空页（不是 404）——与既有空目录语义一致。
     func testFilterWithNoMatchesReturnsEmptyPage() async throws {
         try makeItem(id: "a1b2c3d4", title: "仅一条", tags: ["rust"])
-        let token = try startServer()
+        let token = try await startServer()
 
         for query in ["tag=nosuch", "starred=true", "status=using"] {
             let (body, response) = try await send("/api/v1/items?\(query)", token: token)
@@ -130,7 +127,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
     func testStarredFilterTrueAndFalseSemantics() async throws {
         try makeItem(id: "a1b2c3d4", title: "星标条目", starred: true)
         try makeItem(id: "b2c3d4e5", title: "普通条目", starred: false)
-        let token = try startServer()
+        let token = try await startServer()
 
         let (trueBody, _) = try await send("/api/v1/items?starred=true", token: token)
         let trueDecoded = try decodeItems(trueBody)
@@ -148,7 +145,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "在用", status: .using)
         try makeItem(id: "b2c3d4e5", title: "想试", status: .wants)
         try makeItem(id: "c3d4e5f6", title: "未设置状态")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, _) = try await send("/api/v1/items?status=using", token: token)
         let decoded = try decodeItems(body)
@@ -159,7 +156,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
     func testInvalidFilterValuesAreIgnored() async throws {
         try makeItem(id: "a1b2c3d4", title: "条目一", tags: ["rust"])
         try makeItem(id: "b2c3d4e5", title: "条目二", starred: true)
-        let token = try startServer()
+        let token = try await startServer()
 
         let (baseline, _) = try await send("/api/v1/items", token: token)
         let baselineDecoded = try decodeItems(baseline)
@@ -184,7 +181,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "开发里的 rust", dir: "开发", tags: ["rust"])
         try makeItem(id: "b2c3d4e5", title: "开发里的 swift", dir: "开发", tags: ["swift"])
         try makeItem(id: "c3d4e5f6", title: "收件箱里的 rust", dir: "_inbox", tags: ["rust"])
-        let token = try startServer()
+        let token = try await startServer()
 
         let (scoped, _) = try await send("/api/v1/items?dir=开发&tag=rust", token: token)
         let scopedDecoded = try decodeItems(scoped)
@@ -205,7 +202,7 @@ final class RemoteReadBrowseFaceTests: XCTestCase {
         try makeItem(id: "a1b2c3d4", title: "一", dir: "开发", tags: ["rust", "工具"])
         try makeItem(id: "b2c3d4e5", title: "二", dir: "_inbox", tags: ["rust", "入门"])
         try makeItem(id: "c3d4e5f6", title: "三", tags: ["rust"])
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/tags", token: token)
 
@@ -232,16 +229,16 @@ extension RemoteReadBrowseFaceTests {
     private func startServer(
         saving snapshots: [SourceSection: SourceSnapshot],
         states: [SourceSection: RemoteReadModels.SourceSyncState] = [:]
-    ) throws -> String {
+    ) async throws -> String {
         server = RemoteReadServer(
             library: library,
             tokenStore: tokenStore,
-            hostProvider: { "127.0.0.1" },
-            portProvider: { 0 },
+            networks: [LoopbackNetwork()],
+            port: 0,
             sourceSnapshots: { snapshots[$0] },
             sourceStates: { states[$0] ?? .init() }
         )
-        return try startServer()
+        return try await startServer()
     }
 
     /// 一份 Dia 快照：「Develop」两页条目 + 空的「打开的网址」
@@ -269,7 +266,7 @@ extension RemoteReadBrowseFaceTests {
         try makeItem(id: "c3d4e5f6", title: "Dia 书签", dir: "AI/子目录", tags: ["书签/Develop"])
         try makeItem(id: "d4e5f6a7", title: "星标笔记", dir: "AI", tags: ["rust"], starred: true)
         try makeItem(id: "e5f6a7b8", title: "待整理笔记", tags: ["rust"])
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/sidebar", token: token)
 
@@ -319,7 +316,7 @@ extension RemoteReadBrowseFaceTests {
 
     /// sources：两个来源都列；没同步过的那个 synced=false、没有清单，同步过的列出各页与条数
     func testSourcesResponseListsBothSources() async throws {
-        let token = try startServer(saving: [.dia: diaSnapshot()])
+        let token = try await startServer(saving: [.dia: diaSnapshot()])
 
         let (body, response) = try await send("/api/v1/sources", token: token)
 
@@ -344,7 +341,7 @@ extension RemoteReadBrowseFaceTests {
         let inLibrary = try library.create(WikiItem(
             id: WikiID.derive(from: URLNormalizer.key(url)), title: "库里的那一条", url: url, type: .article
         ))
-        let token = try startServer(saving: [.dia: diaSnapshot()])
+        let token = try await startServer(saving: [.dia: diaSnapshot()])
         let shelf = "source=dia&shelf=dia%3Abookmarks%3AProfile%201%2310"
 
         let (secondBody, secondResponse) = try await send("/api/v1/source-items?\(shelf)&pageSize=1&page=2", token: token)
@@ -368,7 +365,7 @@ extension RemoteReadBrowseFaceTests {
 
     /// 没同步过的来源、或清单不存在：404
     func testSourceItemsAreNotFoundWithoutSavedListOrShelf() async throws {
-        let token = try startServer(saving: [.dia: diaSnapshot()])
+        let token = try await startServer(saving: [.dia: diaSnapshot()])
 
         let (_, neverResponse) = try await send("/api/v1/source-items?source=bilibili&shelf=bilibili:watchlater", token: token)
         XCTAssertEqual(neverResponse.statusCode, 404, "B 站没同步过")
@@ -380,7 +377,7 @@ extension RemoteReadBrowseFaceTests {
     /// 手机看到的与 Mac 上一致（2026-12-01）：B 站登录过期 = 登录入口、不列清单（哪怕有保存的列表）；
     /// 上次同步没做成的原因按来源各给各的
     func testSourcesCarryLoginAndSyncFailureLikeTheMac() async throws {
-        let token = try startServer(
+        let token = try await startServer(
             saving: [.dia: diaSnapshot(), .bilibili: diaSnapshot()],
             states: [
                 .bilibili: .init(loginRequired: true, syncFailure: "B 站未登录或登录已过期"),
@@ -400,7 +397,7 @@ extension RemoteReadBrowseFaceTests {
 
     /// 谁都没同步过：sources 照常 200，两个来源都是 synced=false、没有清单
     func testSourcesAreListedEvenWhenNothingWasEverSynced() async throws {
-        let token = try startServer()
+        let token = try await startServer()
 
         let (body, response) = try await send("/api/v1/sources", token: token)
 
@@ -448,7 +445,7 @@ extension RemoteReadBrowseFaceTests {
     func testWikiPagesAndPageAreServed() async throws {
         let item = try library.create(WikiItem(id: "a1b2c3d4", title: "memorix", url: "https://example.com/m", type: .product))
         try library.writePage(slug: "memory", title: "记忆", summary: "一句话", body: "见 [[\(item.id)|memorix]] 与 [[deadbeef]]")
-        let token = try startServer()
+        let token = try await startServer()
 
         let (listBody, listResponse) = try await send("/api/v1/wiki", token: token)
         XCTAssertEqual(listResponse.statusCode, 200)

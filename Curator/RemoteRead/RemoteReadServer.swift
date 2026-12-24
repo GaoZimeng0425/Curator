@@ -1,11 +1,16 @@
 import Foundation
 import Observation
+import RemoteLinkCore
+import RemoteLinkHost
 
-// MARK: - 启动结果（两态显式承载，与 CaptureServerStartResult 同形）
+/// 正在听的一个地址（设置页展示）
+struct RemoteReadAddress: Equatable, Identifiable {
+    let network: String
+    let url: String
 
-enum RemoteReadStartResult {
-    case running(host: String, port: Int)
-    case degraded(reason: String)
+    var id: String {
+        url
+    }
 }
 
 // MARK: - 远程访问服务（编排层，FR1.1/FR1.5 · 写面 FR2.2 · 261122-android-share-capture）
@@ -20,14 +25,12 @@ enum RemoteReadStartResult {
 @MainActor
 final class RemoteReadServer {
     /// 服务固定端口：紧邻回环通道 43180 但彼此独立；QR 里带端口，端侧零配置。
-    static let fixedPort: UInt16 = 43181
-    static let portRetryLimit = 3
+    static let fixedPort = 43181
 
     private let library: WikiLibrary
     private let tokenStore: RemoteReadTokenStore
-    private let hostProvider: () -> String?
-    private let portProvider: () -> UInt16
-    private let engine = RemoteReadEngine()
+    private let networks: [any LinkNetwork]
+    private let port: Int
     /// 手机写面 capture 的收录编排（FR1.7 复用不重写）：生产注入 WikiCaptureService；
     /// nil = 只读语义（现役只读用例与测试不触达写路由，行为零变化）
     private let submitter: (any WikiCaptureSubmitting)?
@@ -38,29 +41,41 @@ final class RemoteReadServer {
     /// 各来源此刻的同步状态（登录过期 / 上次同步没做成），手机据此说的与 Mac 上一致；不传 = 都没事
     private let sourceStates: @MainActor (SourceSection) -> RemoteReadModels.SourceSyncState
 
-    private(set) var runningHost: String?
-    private(set) var runningPort: Int?
-    /// 最近一次 degraded 原因（设置页展示；running 后清除）
+    @ObservationIgnored private lazy var link = makeLink()
+    /// 开关现在要的是开还是关。link 的启停是异步的，排队中的旧一下轮到时与它不符就跳过
+    @ObservationIgnored private var wanted = false
+    /// 把 link 的状态搬到下面几个可观察属性上
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var lastStep: Task<Void, Never>?
+
+    private var bindings: [RemoteLinkHost.Binding] = []
+    /// 配对码文字（设置页出二维码），在听的时候才有
+    private(set) var pairingCode: String?
+    /// 当前生效 token，还没生成过是 nil
+    private(set) var pairingToken: String?
+    /// 没听成（或有的地址没听成）的原因，设置页展示
     private(set) var lastDegradedReason: String?
 
     var isRunning: Bool {
-        runningPort != nil
+        !bindings.isEmpty
     }
 
-    /// 当前生效 token（QR 载荷用）：盘上现读——再生成后即新值。
-    var pairingToken: String? {
-        tokenStore.currentToken()
+    var runningPort: Int? {
+        bindings.first?.endpoint.port
     }
 
-    /// hostProvider 注入位：生产取首个 tailnet 地址（未装 Tailscale 返 nil → degraded）；
-    /// 测试注入 127.0.0.1 绑回环保持封闭（与 CaptureServerTests 同口径）。
+    var addresses: [RemoteReadAddress] {
+        bindings.map { RemoteReadAddress(network: Self.title(of: $0.network), url: "http://\($0.endpoint)") }
+    }
+
+    /// networks / port 是注入位：生产三种网都听；测试给 LoopbackNetwork 和 0，绑回环随机端口。
     /// submitter 同为注入位：写面契约用例注入桩（created/existing/落点可控），
     /// 生产由组合根（CuratorApp）注入与回环通道同一实例。
     init(
         library: WikiLibrary,
         tokenStore: RemoteReadTokenStore,
-        hostProvider: @escaping () -> String? = { TailnetInterface.tailnetIPv4Addresses().first },
-        portProvider: @escaping () -> UInt16 = { RemoteReadServer.fixedPort },
+        networks: [any LinkNetwork] = [TailscaleNetwork(), PrivateTunnelNetwork(), LocalAreaNetwork()],
+        port: Int = RemoteReadServer.fixedPort,
         submitter: (any WikiCaptureSubmitting)? = nil,
         logger: any CaptureLogging = PulseCaptureLog(),
         sourceSnapshots: @escaping @MainActor (SourceSection) -> SourceSnapshot? = { _ in nil },
@@ -68,28 +83,19 @@ final class RemoteReadServer {
     ) {
         self.library = library
         self.tokenStore = tokenStore
-        self.hostProvider = hostProvider
-        self.portProvider = portProvider
+        self.networks = networks
+        self.port = port
         self.submitter = submitter
         self.logger = logger
         self.sourceSnapshots = sourceSnapshots
         self.sourceStates = sourceStates
+        pairingToken = tokenStore.currentToken()
     }
 
-    // MARK: 生命周期（幂等）
-
-    func start() -> RemoteReadStartResult {
-        stop() // 幂等清场：旧监听不跨 start 存活
-        guard let host = hostProvider() else {
-            let reason = "未检测到 Tailscale 接口（100.64.0.0/10）"
-            lastDegradedReason = reason
-            return .degraded(reason: reason)
-        }
-        let token = tokenStore.loadOrCreate()
-        for _ in 0 ..< Self.portRetryLimit {
-            guard let port = engine.bind(host: host, port: portProvider()) else { continue }
-            engine.activate(
-                token: token,
+    private func makeLink() -> HostLink {
+        HostLink(
+            options: .init(port: port, networks: networks),
+            listeners: RemoteReadListeners(
                 handler: { [weak self] route, respond in
                     Task { @MainActor in
                         self?.handleRoute(route, respond: respond)
@@ -105,31 +111,110 @@ final class RemoteReadServer {
                         self?.handleMove(body: body, respond: respond)
                     }
                 }
-            )
-            runningHost = host
-            runningPort = Int(port)
-            lastDegradedReason = nil
-            return .running(host: host, port: Int(port))
+            ),
+            tokens: tokenStore
+        )
+    }
+
+    // MARK: 生命周期（幂等）
+
+    /// 返回时还没听上，看 isRunning / lastDegradedReason。之后换网、换地址自己跟上，直到 stop
+    func start() {
+        guard !wanted else { return }
+        wanted = true
+        enqueue { [weak self, link] in
+            guard self?.wanted == true else { return }
+            await link.start()
+            self?.watch()
         }
-        let reason = "端口绑定重试耗尽（\(Self.portRetryLimit) 次）"
-        lastDegradedReason = reason
-        return .degraded(reason: reason)
     }
 
     func stop() {
-        engine.shutdown()
-        runningHost = nil
-        runningPort = nil
+        guard wanted else { return }
+        wanted = false
+        watcher?.cancel()
+        watcher = nil
+        show([], code: nil, reason: nil)
+        enqueue { [weak self, link] in
+            guard self?.wanted != true else { return }
+            await link.stop()
+        }
     }
 
-    /// token 再生成即吊销（FR1.4/FR2.3）：运行中换入新值；未运行只落盘（下次 start 用新值）。
-    @discardableResult
-    func refreshToken() -> String {
-        let token = tokenStore.regenerate()
-        if isRunning {
-            engine.updateToken(token)
+    private func watch() {
+        guard wanted, watcher == nil else { return }
+        watcher = Task { [weak self, link] in
+            for await state in link.states {
+                await self?.apply(state)
+            }
         }
-        return token
+    }
+
+    /// token 再生成即吊销（FR1.4/FR2.3）：断开所有连接，用新 token 重新听；未运行只落盘。
+    @discardableResult
+    func refreshToken() -> Task<Void, Never> {
+        enqueue { [weak self, link] in
+            do {
+                try await link.rotateToken()
+            } catch {
+                self?.lastDegradedReason = Self.describe(.tokenStore(String(describing: error)))
+            }
+            self?.pairingToken = self?.tokenStore.currentToken()
+        }
+    }
+
+    @discardableResult
+    private func enqueue(_ step: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = lastStep
+        let task = Task {
+            await previous?.value
+            await step()
+        }
+        lastStep = task
+        return task
+    }
+
+    // MARK: 状态（link → 设置页）
+
+    private func apply(_ state: HostState) async {
+        guard !Task.isCancelled else { return }
+        switch state {
+        case .stopped:
+            show([], code: nil, reason: nil)
+        case let .listening(bindings, failures):
+            let pairing = try? await link.pairing()
+            guard !Task.isCancelled else { return }
+            pairingToken = pairing?.token
+            show(bindings, code: pairing.map(PairingCode.encode), reason: failures.isEmpty ? nil : Self.describe(.listenFailed(failures)))
+        case let .unavailable(problem):
+            show([], code: nil, reason: Self.describe(problem))
+        }
+    }
+
+    private func show(_ bindings: [RemoteLinkHost.Binding], code: String?, reason: String?) {
+        self.bindings = bindings
+        pairingCode = code
+        lastDegradedReason = reason
+    }
+
+    private static func title(of network: NetworkID) -> String {
+        switch network {
+        case .tailscale: "Tailscale"
+        case .tunnel: "飞连等 VPN"
+        case .lan: "局域网"
+        default: "本机"
+        }
+    }
+
+    private static func describe(_ problem: HostProblem) -> String {
+        switch problem {
+        case .noAddress:
+            "没有连上可用的网络——请连上 Tailscale、飞连或局域网，连上后自动开始监听"
+        case let .listenFailed(failures):
+            failures.map { "\(title(of: $0.network)) \($0.address) 听不了：\($0.reason)" }.joined(separator: "\n")
+        case let .tokenStore(reason):
+            "访问 token 读写失败：\(reason)"
+        }
     }
 
     // MARK: 路由分发（MainActor：WikiLibrary 同源投影，FR1.5/NFR2）

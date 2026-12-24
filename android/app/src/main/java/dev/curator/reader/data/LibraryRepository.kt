@@ -17,10 +17,13 @@ import java.io.IOException
 sealed class LibraryError(message: String) : Exception(message) {
     /** Mac 不可达（睡眠/关机/不在网）——错误屏 + 重试/改配置 */
     class Unreachable(cause: Throwable? = null) :
-        LibraryError("无法连接 Curator——请确认 Mac 在线且两台设备都在 Tailscale 网络")
+        LibraryError("无法连接 Curator——请确认 Mac 在线，且两台设备在同一个网络里（Tailscale、飞连或局域网）")
 
     /** token 吊销/服务重置——重新扫码 */
     class Unauthorized : LibraryError("访问被拒——token 已失效，请重新扫码配对")
+
+    /** token 对，但 Mac 那个地址不放行现在这种来源 */
+    class ForbiddenSource : LibraryError("Mac 不放行来自这个网络的连接——请让两台设备连同一个网络（Tailscale、飞连或局域网）")
 
     /** 条目/资源不存在（含已删除条目的图片） */
     class NotFound : LibraryError("条目不存在（可能已在 Mac 端移除）")
@@ -41,9 +44,17 @@ sealed class LibraryError(message: String) : Exception(message) {
  * LibraryError 分类（Result 值返回，UI 按类型分流错误屏）。
  * 测试注入 MockWebServer 下的 ReadApi（不 mock Retrofit 接口本身）。
  */
-class LibraryRepository(private val api: ReadApi) {
+class LibraryRepository(private val route: ApiRoute) {
 
-    suspend fun tree(): Result<TreeResponse> = catching { api.tree() }
+    /** 地址固定的一份 API，测试用 */
+    constructor(api: ReadApi) : this(object : ApiRoute {
+        override suspend fun api() = api
+    })
+
+    /** 手机换了网：下一次取数前重新找连得上的地址 */
+    fun recheck() = route.recheck()
+
+    suspend fun tree(): Result<TreeResponse> = catching { api -> api.tree() }
 
     suspend fun items(
         dir: String?,
@@ -52,35 +63,35 @@ class LibraryRepository(private val api: ReadApi) {
         tag: String? = null,
         starred: Boolean? = null,
         status: String? = null,
-    ): Result<ItemsResponse> = catching { api.items(dir, page, pageSize, tag, starred, status) }
+    ): Result<ItemsResponse> = catching { api -> api.items(dir, page, pageSize, tag, starred, status) }
 
     // —— 来源目录（修订 14）：读 Mac 上「同步」保存下来的列表。只读——这里没有任何收进库的方法 ——
     // （撤掉了修订 13 的 items?source= 过滤：抽屉的「B 站」「Dia」两行不再是库过滤，而是进来源列表页）
 
     /** 来源清单：哪些来源、各自有哪些清单（没同步过的来源 shelves 为空） */
-    suspend fun sources(): Result<SourcesResponse> = catching { api.sources() }
+    suspend fun sources(): Result<SourcesResponse> = catching { api -> api.sources() }
 
     /** 某一页清单的条目；shelf 为清单 id 原样（查询串编码由 Retrofit 做）。404 → NotFound（来源没同步过 / 清单不存在） */
     suspend fun sourceItems(source: String, shelf: String, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<SourceItemsResponse> =
-        catching { api.sourceItems(source, shelf, page, pageSize) }
+        catching { api -> api.sourceItems(source, shelf, page, pageSize) }
 
     /** 标签全集+计数（FR4.1 · 261122-android-share-capture 增补批）。抽屉标签组自修订 13 起改读
      *  sidebar，本方法保留为服务端 /api/v1/tags 的只读面对照，App 内暂无调用方 */
-    suspend fun tags(): Result<TagsResponse> = catching { api.tags() }
+    suspend fun tags(): Result<TagsResponse> = catching { api -> api.tags() }
 
     /** 侧栏结构（修订 13）：抽屉数据源，与 Mac 侧栏同构——顺序/标题/计数由服务端给 */
-    suspend fun sidebar(): Result<SidebarResponse> = catching { api.sidebar() }
+    suspend fun sidebar(): Result<SidebarResponse> = catching { api -> api.sidebar() }
 
-    suspend fun item(id: String): Result<ItemDetail> = catching { api.item(id) }
+    suspend fun item(id: String): Result<ItemDetail> = catching { api -> api.item(id) }
 
     /** Wiki 页列表（2026-12-01：Mac 能看的手机也要能看） */
-    suspend fun wikiPages(): Result<WikiPagesResponse> = catching { api.wikiPages() }
+    suspend fun wikiPages(): Result<WikiPagesResponse> = catching { api -> api.wikiPages() }
 
     /** 一页 Wiki；没有这一页 → NotFound */
-    suspend fun wikiPage(slug: String): Result<WikiPageDto> = catching { api.wikiPage(slug) }
+    suspend fun wikiPage(slug: String): Result<WikiPageDto> = catching { api -> api.wikiPage(slug) }
 
     suspend fun search(query: String, page: Int, pageSize: Int = DEFAULT_PAGE_SIZE): Result<SearchResponse> =
-        catching { api.search(query, page, pageSize) }
+        catching { api -> api.search(query, page, pageSize) }
 
     // —— 手机写面（261122-android-share-capture，FR1.3/FR2.2） ——
 
@@ -90,7 +101,7 @@ class LibraryRepository(private val api: ReadApi) {
      * image 字节为空部件省略——与回环 /capture 的 multipart 形状一致。
      */
     suspend fun submitCapture(mapped: ShareContentMapper.MappedCapture): Result<CaptureOutcome> =
-        catching {
+        catching { api ->
             val payloadPart = MultipartBody.Part.createFormData(
                 "payload", "payload",
                 mapped.payloadJSON.toByteArray()
@@ -107,25 +118,32 @@ class LibraryRepository(private val api: ReadApi) {
 
     /** 移动条目（FR3.1）：destDir 相对资料库根——服务端建目录（唯一口子）/拒 `..` 与绝对路径 */
     suspend fun moveTo(id: String, destDir: String): Result<MoveResult> =
-        catching { api.move(MoveRequest(id = id, destDir = destDir)) }
+        catching { api -> api.move(MoveRequest(id = id, destDir = destDir)) }
+
+    private suspend fun <T> catching(block: suspend (ReadApi) -> T): Result<T> = try {
+        val api = route.api()
+        try {
+            Result.success(block(api))
+        } catch (e: IOException) {
+            route.lost(api)
+            throw e
+        }
+    } catch (e: HttpException) {
+        Result.failure(mapHttp(e))
+    } catch (e: IOException) {
+        Result.failure(LibraryError.Unreachable(e))
+    } catch (e: SerializationException) {
+        // 缺字段、类型不对、枚举值不认识：报错，不让异常一路抛到界面把 App 带崩
+        Result.failure(LibraryError.Incompatible(e))
+    }
 
     companion object {
         /** 与服务端默认同值（FR1.3：50/页口径） */
         const val DEFAULT_PAGE_SIZE = 50
 
-        private inline fun <reified T> catching(block: () -> T): Result<T> = try {
-            Result.success(block())
-        } catch (e: HttpException) {
-            Result.failure(mapHttp(e))
-        } catch (e: IOException) {
-            Result.failure(LibraryError.Unreachable(e))
-        } catch (e: SerializationException) {
-            // 缺字段、类型不对、枚举值不认识：报错，不让异常一路抛到界面把 App 带崩
-            Result.failure(LibraryError.Incompatible(e))
-        }
-
         private fun mapHttp(e: HttpException): LibraryError = when (e.code()) {
             401 -> LibraryError.Unauthorized()
+            403 -> LibraryError.ForbiddenSource()
             404 -> LibraryError.NotFound()
             else -> LibraryError.Server(e.code())
         }
@@ -139,8 +157,11 @@ class LibraryRepository(private val api: ReadApi) {
 object ApiFactory {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** 换地址时会建好几份 API，线程池和连接池共用这一个 */
+    private val shared = OkHttpClient()
+
     fun create(payload: ConnectionPayload): ReadApi {
-        val client = OkHttpClient.Builder()
+        val client = shared.newBuilder()
             .addInterceptor { chain ->
                 chain.proceed(
                     chain.request().newBuilder()

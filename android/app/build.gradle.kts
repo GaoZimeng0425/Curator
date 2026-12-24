@@ -51,6 +51,8 @@ dependencies {
     implementation("androidx.compose.material3.adaptive:adaptive:1.2.0")
     implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.2.0")
     implementation("androidx.window:window:1.3.0")
+    // 配对码、放行哪些网段、挨个试地址
+    implementation("dev.local.remotelink:remote-link")
     // FR7.1：连接配置持久化（host/port/token）
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     // 数据面：DTO 与服务端 RemoteReadModels 同形（kotlinx-serialization + Retrofit）

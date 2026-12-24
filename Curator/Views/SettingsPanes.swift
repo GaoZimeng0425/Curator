@@ -197,7 +197,7 @@ struct MCPSettingsPane: View {
     }
 }
 
-// MARK: 远程访问（FR1.4/FR8 前置：扫码配对 + tailnet 监听开关；261122-android-share-capture 起涵盖浏览 / 收录 / 移动）
+// MARK: 远程访问（FR1.4/FR8 前置：扫码配对 + 私网监听开关；261122-android-share-capture 起涵盖浏览 / 收录 / 移动）
 
 struct RemoteReadSettingsPane: View {
     @Environment(RemoteReadServer.self) private var server
@@ -210,7 +210,7 @@ struct RemoteReadSettingsPane: View {
                 Toggle("允许远程访问", isOn: enabledBinding)
                     .accessibilityIdentifier("settings-remote-read-toggle")
             } footer: {
-                SettingsFooter("经 Tailscale 私网向手机/pad 开放浏览、分享收录与移动归位（同一 token）；关闭即停止监听，不影响本机收录。")
+                SettingsFooter("经 Tailscale、飞连或局域网向手机/pad 开放浏览、分享收录与移动归位（同一 token）；关闭即停止监听，不影响本机收录。")
             }
 
             if enabled {
@@ -231,7 +231,7 @@ struct RemoteReadSettingsPane: View {
             set: { newValue in
                 enabled = newValue
                 if newValue {
-                    _ = server.start()
+                    server.start()
                 } else {
                     server.stop()
                 }
@@ -242,33 +242,28 @@ struct RemoteReadSettingsPane: View {
     /// 运行态与降级原因（NFR3：状态可见、原因可读）。
     private var statusSection: some View {
         Section {
-            if server.isRunning {
-                LabeledContent("监听地址") {
-                    Text("http://\(server.runningHost ?? ""):\(server.runningPort ?? 0)")
+            ForEach(server.addresses) { address in
+                LabeledContent(address.network) {
+                    Text(address.url)
                         .font(Design.Font.settingsCommand)
                         .textSelection(.enabled)
                 }
-            } else if let reason = server.lastDegradedReason {
+            }
+            if let reason = server.lastDegradedReason {
                 LabeledContent("状态") {
                     Text(reason).foregroundStyle(Design.Palette.danger)
                 }
-                if reason.contains("Tailscale") {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Link("了解 Tailscale…", destination: URL(string: "https://tailscale.com")!)
-                    }
-                }
-            } else {
+            } else if !server.isRunning {
                 LabeledContent("状态") { Text("未运行") }
             }
         } header: {
             Text("服务状态")
         } footer: {
-            SettingsFooter("只监听 Tailscale 接口（100.x 地址），不绑定公网或局域网地址；手机与这台 Mac 需登录同一 Tailscale 网络。")
+            SettingsFooter("连着哪种网就在哪种网上监听，换了地址自动跟上，不绑定公网地址；手机要和这台 Mac 在同一种网里。局域网里传的是明文，不放心的网络里请关掉。")
         }
     }
 
-    /// 配对二维码（FR1.4）：载荷 {v, host, port, token}——Android 端扫码即完成配置；
+    /// 配对二维码（FR1.4）：码里是每种网的地址和 token——Android 端扫码即完成配置；
     /// 读写两端共用同一 token，一次配对即获得浏览 / 收录 / 移动全部能力。
     private var qrSection: some View {
         Section {
@@ -290,14 +285,7 @@ struct RemoteReadSettingsPane: View {
     }
 
     private var qrCGImage: CGImage? {
-        guard
-            let host = server.runningHost,
-            let port = server.runningPort,
-            let token = server.pairingToken
-        else { return nil }
-        return RemoteReadPairing.qrImage(
-            payload: RemoteReadPairing.payload(host: host, port: port, token: token)
-        )
+        server.pairingCode.flatMap { RemoteReadPairing.qrImage(payload: $0) }
     }
 
     /// token 管理（FR1.4）：再生成即吊销旧值——已配对的设备需重新扫码。
@@ -313,7 +301,7 @@ struct RemoteReadSettingsPane: View {
             HStack {
                 Spacer(minLength: 0)
                 Button("再生成（吊销旧 token）") {
-                    _ = server.refreshToken()
+                    server.refreshToken()
                 }
                 .accessibilityIdentifier("settings-remote-read-regenerate")
             }
