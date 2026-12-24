@@ -1,4 +1,3 @@
-import Kingfisher
 import SwiftUI
 
 // MARK: - 详情的「规格」区块（方向 3「索引与规格」，2026-11-26 用户三方向里选定）
@@ -104,70 +103,69 @@ struct DetailFieldList: View {
 
 /// 封面：按原图比例显示——高度封顶 `detailCoverMaxHeight`，宽度随比例、不超过列宽，水平居中；只圆角、不描边
 /// （2026-11-26 用户：「图片高度没问题，但是宽度不对，图片应该等比」——上一版铺满列宽再从顶部裁，比例被改了）。
-/// 只吃已知地址（本地图 / frontmatter cover），不去抓页面；加载失败就不出这一块，不留空框。
+/// 只吃已知地址（本地图 / frontmatter cover），不去抓页面。
+/// 加载中按同一套尺寸占位（2026-12-24 用户：「没加载的时候还是空白的」）；断网、超时点一下重试；
+/// 地址坏了或不是图就不出这一块，不留空框。
 /// 点一下看大图（2026-12-24）：大图另取没缩过的原图，见 Views/ImageViewer。
 struct DetailCover: View {
     let source: PreviewSource
-    let host: String?
 
     @Environment(\.linkOpener) private var linkOpener
     @Environment(\.detailImages) private var gallery
     @Environment(ImageViewerCenter.self) private var viewer: ImageViewerCenter?
 
-    /// 原图宽高比：加载成功后从图里读。没读到之前不显示——否则组件按占满整行排，边框会先撑到 100% 宽
-    /// （2026-11-26 用户：「图片边框还是 100% 宽度」）
-    @State private var aspect: CGFloat?
-
-    private var ratio: CGFloat {
-        aspect ?? Design.Metrics.gridImageAspect
-    }
+    @State private var phase = ImagePhase.loading
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Design.Radius.lg, style: .continuous)
-        if let resolved = PreviewURLMemo.shared.immediate(for: source) {
-            KFImage(source: resolved)
-                .setProcessor(Self.downsampler)
-                .scaleFactor(NSScreen.main?.backingScaleFactor ?? 2)
-                .cancelOnDisappear(true)
-                .onSuccess { result in
-                    let size = result.image.size
-                    if size.width > 0, size.height > 0 {
-                        aspect = size.width / size.height
-                        if let url = resolved.url {
-                            gallery?.registerCover(url: url, thumbnail: result.image)
-                        }
+        if phase != .unavailable {
+            let shape = RoundedRectangle(cornerRadius: Design.Radius.lg, style: .continuous)
+            let aspect = CoverPlacement.aspect(phase: phase, remembered: CoverAspectMemo.shared.aspect(of: source))
+            LoadingImage(
+                source: source,
+                fitting: Self.fitting,
+                onPicture: { picture in
+                    if let url = picture.url {
+                        gallery?.registerCover(url: url, thumbnail: picture.image)
                     }
-                }
-                .resizable()
-                // 按原图比例：宽度封顶「封顶高度 × 宽高比」，于是高度自然 ≤ detailCoverMaxHeight、宽度随比例。
-                // 不能只写 .frame(maxHeight:)——滚动区里纵向不限高，图仍按整行宽排开，只是外框被截成 300 高
-                // （2026-11-26 用户两次报「边框 100% 宽度」的根因）
-                .aspectRatio(ratio, contentMode: .fit)
-                .frame(maxWidth: Design.Metrics.detailCoverMaxHeight * ratio)
-                // 只圆角、不描边（用户：「图片为什么要有外边框」）
-                .clipShape(shape)
-                .opacity(aspect == nil || gallery?.concealsCover == true ? 0 : 1)
-                .background(ViewAnchor { gallery?.coverView = $0 })
-                .contentShape(shape)
-                .pointerStyle(viewer?.isPresented == true ? nil : .zoomIn)
-                .onTapGesture(perform: openViewer)
-                .allowsHitTesting(aspect != nil)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction(named: "看大图", openViewer)
-                // 在详情栏里水平居中（2026-11-26 用户：「图片没有居中」）
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("wiki-detail-cover")
+                },
+                onPhase: { phase in
+                    self.phase = phase
+                    CoverAspectMemo.shared.remember(phase, of: source)
+                },
+                fallback: { retry in RetryHint(retry: retry) }
+            )
+            // 出图后不留底：透明的图直接落在详情栏上
+            .background(phase.isLoaded ? Color.clear : Design.Palette.imagePlaceholder)
+            // 不能只写 .frame(maxHeight:)——滚动区里纵向不限高，图仍按整行宽排开，只是外框被截成 300 高
+            // （2026-11-26 用户两次报「边框 100% 宽度」的根因）；宽度封顶后占位也不会撑满整行
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(maxWidth: CoverPlacement.maxWidth(aspect: aspect))
+            // 只圆角、不描边（用户：「图片为什么要有外边框」）
+            .clipShape(shape)
+            .opacity(gallery?.concealsCover == true ? 0 : 1)
+            .background(ViewAnchor { gallery?.coverView = $0 })
+            .contentShape(shape)
+            .pointerStyle(phase.isLoaded && viewer?.isPresented != true ? .zoomIn : nil)
+            .onTapGesture(perform: openViewer)
+            // 出图后整块是一个「看大图」按钮；没出图时读屏念转圈或重试
+            .accessibilityElement(children: phase.isLoaded ? .ignore : .contain)
+            .accessibilityLabel(phase.isLoaded ? "封面" : "")
+            .accessibilityAddTraits(phase.isLoaded ? .isButton : [])
+            .accessibilityAction(named: "看大图", openViewer)
+            // 在详情栏里水平居中（2026-11-26 用户：「图片没有居中」）
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("wiki-detail-cover")
         }
     }
 
     private func openViewer() {
-        guard let viewer else { return }
+        guard phase.isLoaded, let viewer else { return }
         gallery?.openCover(in: viewer) { linkOpener.open($0) }
     }
 
-    /// 按封顶高度的两倍像素缩图（宽度给足、保持原图比例）：原图动辄一两 MB，缩完解码快、缓存小
-    private static let downsampler = DownsamplingImageProcessor(size: CGSize(
+    /// 按封顶高度的两倍像素缩图（宽度给足、保持原图比例）
+    private static let fitting = CGSize(
         width: Design.Metrics.detailCoverMaxHeight * 4,
         height: Design.Metrics.detailCoverMaxHeight * 2
-    ))
+    )
 }

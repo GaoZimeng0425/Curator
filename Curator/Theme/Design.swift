@@ -293,8 +293,8 @@ nonisolated enum Design {
         static let errorBackground = danger.opacity(0.12)
         static let errorBorder = danger.opacity(0.55)
 
-        /// 视频/设计图等本地图片的占位底
-        static let imagePlaceholder = raised
+        /// 图片占位底（数值在 Design+LoadingImage.swift）
+        static let imagePlaceholder = PairValues.imagePlaceholder.color
         /// 站点 logo 统一芯片：浅中性底保证与多数站点深色 logo 有对比
         static let logoChip = PairValues.logoChip.color
         /// 芯片上的兜底字母（深字，同芯片组件外观）
