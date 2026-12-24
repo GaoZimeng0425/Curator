@@ -86,8 +86,26 @@ final class MarkdownPage {
     private(set) var clicks: [(clicked: ViewerImage, all: [ViewerImage])] = []
     private(set) var openedLinks: [URL?] = []
 
-    init(_ markdown: String, source: String? = nil, pool: MarkdownWebViewPool = MarkdownWebViewPool()) {
+    /// stubsImages：样本里的 .invalid 地址取不到图，让脚本当它们都已经加载好（没加载好的图不能放大）。
+    /// 要看真实加载过程的关掉它，配 ImageStubServer 用
+    init(
+        _ markdown: String,
+        source: String? = nil,
+        pool: MarkdownWebViewPool = MarkdownWebViewPool(),
+        stubsImages: Bool = true
+    ) {
         webView = pool.dequeue(coordinator: coordinator)
+        if stubsImages {
+            webView.configuration.userContentController.addUserScript(WKUserScript(
+                source: """
+                Object.defineProperty(HTMLImageElement.prototype, 'complete', { get: () => true, configurable: true });
+                Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', { get() { return this.width; }, configurable: true });
+                """,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true,
+                in: .defaultClient
+            ))
+        }
         webView.frame = NSRect(x: 0, y: 0, width: 600, height: 800)
         coordinator.onOpenImage = { [weak self] clicked, all in
             self?.clicks.append((clicked.image, all.map(\.image)))

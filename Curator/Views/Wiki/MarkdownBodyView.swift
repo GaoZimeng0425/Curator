@@ -258,10 +258,11 @@ final class MarkdownBodyWebView: WKWebView {
 
     static func make() -> MarkdownBodyWebView {
         let configuration = WKWebViewConfiguration()
-        // 内容 JS 关闭：README 里的脚本一行不跑；量高与点图脚本属应用注入（WKUserScript），照常运行
+        // 内容 JS 关闭：README 里的脚本一行不跑；图片加载状态、量高与点图脚本属应用注入（WKUserScript），照常运行
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let controller = configuration.userContentController
-        for source in [MarkdownHTML.heightReportingScript, MarkdownBodyImages.script] {
+        // 先摆占位再量高，第一次回报的高度就含占位；看大图的脚本要用加载状态，排在它后面
+        for source in [MarkdownImageLoading.script, MarkdownHTML.heightReportingScript, MarkdownBodyImages.script] {
             controller.addUserScript(WKUserScript(
                 source: source,
                 injectionTime: .atDocumentEnd,

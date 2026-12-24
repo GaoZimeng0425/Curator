@@ -191,6 +191,11 @@ nonisolated enum MarkdownHTML {
             --accent: \(c(PairValues.accent));
             --sel: \(c(PairValues.accent, 0.22));
             --raised: \(c(PairValues.codeSheet)); --hairline: \(c(PairValues.hairline)); --hairline-strong: \(c(PairValues.hairlineStrong));
+            \(MarkdownImageLoading.variables(
+                base: c(PairValues.imagePlaceholder),
+                spinner: c(PairValues.inkTertiary),
+                text: c(PairValues.inkSecondary)
+            ))
             """
         }
         return """
@@ -225,6 +230,7 @@ nonisolated enum MarkdownHTML {
         del { color: var(--ink-3); }
         img, video { max-width: 100%; box-sizing: content-box; }
         a img { border: 0; }
+        \(MarkdownImageLoading.style)
         code, kbd, pre, samp { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
         code {
           font-size: \(px(Fonts.codeSize)); padding: .15em .4em; color: var(--ink);
