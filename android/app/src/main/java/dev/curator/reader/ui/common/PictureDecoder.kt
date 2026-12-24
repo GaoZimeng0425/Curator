@@ -12,22 +12,31 @@ import java.io.InputStream
 import okio.BufferedSource
 
 /** 原图任一边小于它就是图标或徽章，不当图看 */
-private const val MIN_PICTURE_PX = 48
+internal const val MIN_PICTURE_PX = 48
 
 /** 取回来的东西不能当图看 */
-class NotPictureException(width: Int, height: Int) : Exception("不是能看的图：$width × $height")
+class NotPictureException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    constructor(width: Int, height: Int) : this("不是能看的图：$width × $height")
+}
 
-/** 按原图尺寸判断。SVG、网页这类 BitmapFactory 解不了的，尺寸是 -1 × -1 */
+/** ImageRequest 的参数名：正文写明的显示大小（[ShownSize]），筛 SVG 时用 */
+const val SHOWN_SIZE_PARAMETER = "shown-size"
+
+/** 按原图尺寸判断。网页这类 BitmapFactory 解不了的，尺寸是 -1 × -1 */
 internal fun isPicture(width: Int, height: Int): Boolean = minOf(width, height) >= MIN_PICTURE_PX
 
 /**
- * 详情里的图用的解码器：解码前先看原图多大，徽章、图标、SVG 报 [NotPictureException]。
+ * 详情里的图用的解码器：解码前先看原图多大，徽章、图标报 [NotPictureException]。SVG 按它自己写的大小看。
  * 光看地址认不全徽章（BodyUrls 里的名单不可能列全），这里是最后一道。
  */
 internal object PictureDecoder : Decoder.Factory {
     private val bitmaps = BitmapFactoryDecoder.Factory()
 
     override fun create(result: SourceResult, options: Options, imageLoader: ImageLoader): Decoder {
+        if (isSvg(result, options, imageLoader)) {
+            val shown = options.parameters.value<ShownSize>(SHOWN_SIZE_PARAMETER)
+            return SvgDrawing(result.source, options) { it.isPicture(shown) }
+        }
         val decoder = bitmaps.create(result, options, imageLoader)
         return Decoder {
             requirePicture(result.source.source())

@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import dev.curator.reader.data.ConnectionStore
 import dev.curator.reader.data.ThemeStore
 import dev.curator.reader.ui.common.SharedDownload
+import dev.curator.reader.ui.common.SvgPictures
 
 /**
  * 应用入口：持有连接/主题存储单例（VM 经 AndroidViewModel 取用）。
@@ -25,5 +26,8 @@ class ReaderApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this).components { add(SharedDownload()) }.build()
+        ImageLoader.Builder(this).components {
+            add(SharedDownload())
+            add(SvgPictures)
+        }.build()
 }

@@ -6,14 +6,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 图取回来之后再筛一次：徽章、图标、SVG 去掉，断网的才给重试 */
+/** 图取回来之后再筛一次：徽章、图标去掉，断网的才给重试 */
 class PictureDecoderTest {
     @Test
     fun `任一边小于 48 像素不当图看`() {
         assertTrue(isPicture(48, 48))
         assertFalse("徽章", isPicture(120, 20))
         assertFalse("竖着的细条", isPicture(47, 900))
-        assertFalse("SVG 和网页读不出尺寸", isPicture(-1, -1))
+        assertFalse("网页读不出尺寸", isPicture(-1, -1))
     }
 
     @Test

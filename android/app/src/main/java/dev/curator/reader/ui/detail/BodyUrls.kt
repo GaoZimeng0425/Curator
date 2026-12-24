@@ -13,10 +13,10 @@ internal sealed interface ImageAddress {
     /** [forDark]：GitHub 的 #gh-dark-mode-only 是 true，#gh-light-mode-only 是 false，没写是 null */
     data class Usable(val url: String, val forDark: Boolean?) : ImageAddress
 
-    /** 徽章：不显示 */
+    /** 徽章和头像：不显示 */
     data object Hidden : ImageAddress
 
-    /** 补不出来、不是 http(s)、或 .svg：换成 alt */
+    /** 补不出来、不是 http(s)、或 .svgz：换成 alt */
     data object Unusable : ImageAddress
 }
 
@@ -29,7 +29,7 @@ internal class BodyUrls(itemUrl: String?) {
     private val page: HttpUrl? = itemUrl?.trim()?.toHttpUrlOrNull()
     private val repo: GitHubRepo? = page?.let(::gitHubRepoOf)
 
-    /** 图片地址：补全 → github.com 的文件页换成 raw → 剔掉徽章和 .svg */
+    /** 图片地址：补全 → github.com 的文件页换成 raw → 剔掉徽章、头像和 .svgz */
     fun image(address: String): ImageAddress {
         val resolved = resolve(address.trim()) ?: return ImageAddress.Unusable
         val url = rawFileUrl(resolved.inRepoPage ?: resolved.url) ?: resolved.url
@@ -39,9 +39,9 @@ internal class BodyUrls(itemUrl: String?) {
             else -> null
         }
         return when {
-            isBadge(url) -> ImageAddress.Hidden
-            // 深色那张 .svg 不用再给一遍 alt，浅色那张会给
-            isSvg(url) -> if (forDark == true) ImageAddress.Hidden else ImageAddress.Unusable
+            isBadge(url) || isAvatar(url) -> ImageAddress.Hidden
+            // 深色那张 .svgz 不用再给一遍 alt，浅色那张会给
+            isZippedSvg(url) -> if (forDark == true) ImageAddress.Hidden else ImageAddress.Unusable
             forDark != null -> ImageAddress.Usable(url.newBuilder().fragment(null).build().toString(), forDark)
             else -> ImageAddress.Usable(url.toString(), null)
         }
@@ -131,7 +131,7 @@ private fun rawFileUrl(url: HttpUrl): HttpUrl? {
     return "https://raw.githubusercontent.com/$path".toHttpUrlOrNull()
 }
 
-// MARK: 徽章与 .svg
+// MARK: 徽章、头像与 .svgz
 
 /**
  * 徽章接口的地址开头。只写到接口这一层：circleci.com 这类站点自己也有博客和真图片。
@@ -170,10 +170,28 @@ private fun isBadge(url: HttpUrl): Boolean {
 private fun isNamedBadge(name: String): Boolean =
     name.lowercase().split('-', '_', '.').any { it == "badge" || it == "badges" }
 
-private fun isSvg(url: HttpUrl): Boolean {
-    val file = url.pathSegments.last().lowercase()
-    return file.endsWith(".svg") || file.endsWith(".svgz") || file == "svg"
+/**
+ * 头像的地址，不管多大都不当图：赞助者、贡献者动辄上百个，会把正经的图挤没。
+ * 一行一种写法；最后一行是把一群头像拼成一张的「头像墙」。
+ */
+private val AVATAR_PATTERNS = listOf(
+    Regex("""^avatars[^./]*\.githubusercontent\.com/"""),
+    // github.com/<用户名>.png
+    Regex("""^(www\.)?github\.com/[^/]+\.png$"""),
+    Regex("""^([^/]+\.)?gravatar\.com/avatar/"""),
+    // …/sponsor/0/avatar.svg、…/tiers/gold/0/avatar
+    Regex("""^(www\.)?opencollective\.com/.+/avatar(\.[a-z]+)?$"""),
+    // /<项目>/<哈希>/logo/256.png、/<用户>/avatar.png
+    Regex("""^images\.opencollective\.com/.+/(avatar|logo)([/.]|$)"""),
+    Regex("""^contrib\.rocks/image$|^(www\.)?opencollective\.com/[^/]+/(tiers/[^/]+|contributors|backers|sponsors)\.(svg|png|jpg)$"""),
+)
+
+private fun isAvatar(url: HttpUrl): Boolean {
+    val address = url.host + url.encodedPath.lowercase()
+    return AVATAR_PATTERNS.any { it.containsMatchIn(address) }
 }
+
+private fun isZippedSvg(url: HttpUrl): Boolean = url.pathSegments.last().lowercase().endsWith(".svgz")
 
 /** 是不是图片文件名（用来判断 alt 有没有意义） */
 internal fun hasImageExtension(name: String): Boolean {

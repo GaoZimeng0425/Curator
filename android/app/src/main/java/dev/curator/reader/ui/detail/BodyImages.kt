@@ -13,17 +13,22 @@ import com.halilibo.richtext.markdown.node.AstNodeType
 import com.halilibo.richtext.markdown.node.AstParagraph
 import com.halilibo.richtext.markdown.node.AstTableCell
 import com.halilibo.richtext.markdown.node.AstTableRoot
+import dev.curator.reader.ui.common.ShownSize
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-/** 正文里的一张图；[darkUrl] 只在正文分别给了深浅两张时才有，[link] 是点它要去的地方 */
+/**
+ * 正文里的一张图；[darkUrl] 只在正文分别给了深浅两张时才有，[link] 是点它要去的地方，
+ * [shown] 是 <img> 写明的显示大小。
+ */
 data class BodyImage(
     val url: String,
     val darkUrl: String? = null,
     val caption: String? = null,
     val link: String? = null,
+    val shown: ShownSize? = null,
 )
 
 /** 正文按顺序切成的一段 */
@@ -48,7 +53,7 @@ private const val PARSE_LIMIT_SECONDS = 8L
  * 把正文切成文字和图。长正文要几百毫秒，别在主线程上调。
  *
  * 图从文字里摘出来：段落在图的位置切开，列表、引用、表格、标题里的图排在那一整块后面。
- * 徽章和小图标不显示，.svg 和补不出地址的图换成它的 alt；摘空的段落、列表项、表格行列一并去掉，
+ * 徽章、头像和小图标不显示，.svgz 和补不出地址的图换成它的 alt；摘空的段落、列表项、表格行列一并去掉，
  * 所以整篇只有徽章时没有任何段。相对链接补成完整地址。
  * 读不出来的（爆栈、超时）照字面显示，不会让详情页打不开。
  */
@@ -204,7 +209,7 @@ private class BodyBuilder(itemUrl: String?) {
         }
         if (tag.name == "img" && open.none { it.name in HTML_CODE }) {
             val sources = listOfNotNull(themed[false], tag.attribute("src") ?: firstOfSrcset(tag))
-            return take(sources, collapseSpaces(tag.attribute("alt").orEmpty()), link, themed[true], isIcon(tag))
+            return take(sources, collapseSpaces(tag.attribute("alt").orEmpty()), link, themed[true], shownSizeOf(tag))
         }
         val theme = if (tag.name == "source") themeOf(tag) else null
         if (theme != null && open.any { it.name == "picture" }) themed.putIfAbsent(theme, firstOfSrcset(tag))
@@ -213,19 +218,20 @@ private class BodyBuilder(itemUrl: String?) {
         return null
     }
 
-    /** 摘下一张图，返回顶替它的文字：算图的、徽章和图标是空串，用不了的（.svg、补不出地址）是 [alt] */
+    /** 摘下一张图，返回顶替它的文字：算图的、徽章、头像和图标是空串，用不了的（.svgz、补不出地址）是 [alt] */
     private fun take(
-        sources: List<String>, alt: String, link: String?, dark: String? = null, isIcon: Boolean = false,
+        sources: List<String>, alt: String, link: String?, dark: String? = null, shown: ShownSize? = null,
     ): String {
         changes++
         val addresses = sources.map(urls::image)
-        if (isIcon || ImageAddress.Hidden in addresses) return ""
+        if (isIcon(shown) || ImageAddress.Hidden in addresses) return ""
         val address = addresses.firstNotNullOfOrNull { it as? ImageAddress.Usable } ?: return alt
         val image = BodyImage(
             url = address.url,
             darkUrl = (dark?.let(urls::image) as? ImageAddress.Usable)?.url,
             caption = meaningfulAlt(alt, sources) ?: heading,
             link = link ?: open.lastOrNull { it.name == "a" }?.attribute("href")?.let(urls::link),
+            shown = shown,
         )
         held += FoundImage(image, address.forDark)
         return ""
@@ -250,7 +256,7 @@ private class BodyBuilder(itemUrl: String?) {
         if (other != null && found.forDark != null && found.forDark != other.forDark) {
             half = null
             val (light, dark) = if (found.forDark) other.image to found.image else found.image to other.image
-            register(light.copy(darkUrl = dark.url, link = light.link ?: dark.link))
+            register(light.copy(darkUrl = dark.url, link = light.link ?: dark.link, shown = largerOf(light.shown, dark.shown)))
             return
         }
         settleHalf()
@@ -263,13 +269,14 @@ private class BodyBuilder(itemUrl: String?) {
         half = null
     }
 
-    /** 同一地址只登记一次，先来的图注和链接为准；后来才给出的深色地址补上 */
+    /** 同一地址只登记一次，先来的图注和链接为准；后来才给出的深色地址补上，写明的大小取大的 */
     private fun register(image: BodyImage) {
         val index = indexByUrl.getOrPut(image.url) {
             images += image
             images.lastIndex
         }
-        if (images[index].darkUrl == null) images[index] = images[index].copy(darkUrl = image.darkUrl)
+        val known = images[index]
+        images[index] = known.copy(darkUrl = known.darkUrl ?: image.darkUrl, shown = largerOf(known.shown, image.shown))
         segments += BodySegment.Image(index)
     }
 
@@ -298,8 +305,8 @@ private val HTML_VOID = setOf("br", "hr", "img", "input", "source", "wbr", "col"
 private const val MAX_OPEN_TAGS = 64
 private const val MAX_HEADING_TOKENS = 100
 
-/** 写明的宽或高小于它就是图标 */
-private const val MIN_IMAGE_SIZE = 48.0
+/** 写明的宽或高小于它就是图标或头像（赞助者头像常写 60）。没写明的，加载回来按原图大小另筛，见 PictureDecoder */
+private const val MIN_SHOWN_SIZE = 64.0
 
 private fun headingText(tokens: List<HtmlToken>, at: Int): String {
     val inside = tokens.subList(at + 1, minOf(tokens.size, at + 1 + MAX_HEADING_TOKENS)).takeWhile { it.name != tokens[at].name }
@@ -316,14 +323,19 @@ private fun themeOf(source: HtmlToken): Boolean? {
 private fun firstOfSrcset(tag: HtmlToken): String =
     tag.attribute("srcset").orEmpty().trim().takeWhile { !it.isWhitespace() }.trimEnd(',')
 
-private fun isIcon(image: HtmlToken): Boolean {
+/** <img> 写明的宽高；属性和 style 都写了取小的。"40"、"40px" 算写明；百分比说不准实际大小，不算 */
+private fun shownSizeOf(image: HtmlToken): ShownSize? {
     val style = image.attribute("style").orEmpty().split(';')
         .associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':', "") }
-    // "40"、"40px" 算写明；百分比说不准实际大小，不算
-    return listOf("width", "height").flatMap { listOfNotNull(image.attribute(it), style[it]) }
-        .mapNotNull { it.trim().lowercase().removeSuffix("px").trim().toDoubleOrNull() }
-        .any { it < MIN_IMAGE_SIZE }
+    fun side(name: String) = listOfNotNull(image.attribute(name), style[name])
+        .mapNotNull { it.trim().lowercase().removeSuffix("px").trim().toDoubleOrNull() }.minOrNull()
+    return ShownSize(side("width"), side("height")).takeIf { it.width != null || it.height != null }
 }
+
+private fun isIcon(shown: ShownSize?): Boolean =
+    listOfNotNull(shown?.width, shown?.height).any { it < MIN_SHOWN_SIZE }
+
+private fun largerOf(a: ShownSize?, b: ShownSize?): ShownSize? = a?.orLarger(b) ?: b
 
 /** 有意义的图注：空的、只是文件名或地址的不算 */
 private fun meaningfulAlt(alt: String, sources: List<String>): String? {

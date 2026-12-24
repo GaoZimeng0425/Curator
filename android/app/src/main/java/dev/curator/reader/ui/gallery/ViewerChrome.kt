@@ -187,18 +187,18 @@ private fun Film(images: List<BodyImage>, page: Int, isDark: Boolean, state: Laz
         modifier = Modifier.fillMaxWidth(),
     ) {
         itemsIndexed(images, key = { _, image -> image.url }) { index, image ->
-            FilmItem(image.address(isDark), "第 ${index + 1} 张", isCurrent = index == page) { onSelect(index) }
+            FilmItem(image, image.address(isDark), "第 ${index + 1} 张", isCurrent = index == page) { onSelect(index) }
         }
     }
 }
 
 @Composable
-private fun FilmItem(address: String, label: String, isCurrent: Boolean, onClick: () -> Unit) {
+private fun FilmItem(image: BodyImage, address: String, label: String, isCurrent: Boolean, onClick: () -> Unit) {
     val colors = LocalReaderColors.current
     val shape = RoundedCornerShape(7.dp)
     val width by animateDpAsState(if (isCurrent) FilmCurrentWidth else FilmWidth, tween(CHROME_FADE_MS), label = "film-width")
     GalleryImage(
-        request = rememberThumbRequest(address),
+        request = rememberThumbRequest(address, image.shown),
         address = address,
         contentDescription = label,
         modifier = Modifier
