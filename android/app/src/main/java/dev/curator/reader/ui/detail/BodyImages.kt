@@ -43,6 +43,8 @@ fun parseBody(markdown: String, itemUrl: String?): BodyContent = BodyAssembler(m
 /** 切开 HTML 块时最多补这么多层标签：正常的不过几层，封顶是防写坏的正文把每一段都撑大 */
 private const val MAX_REOPENED = 16
 
+private val BLANKS = charArrayOf(' ', '\t', '\r', '\n')
+
 private class BodyAssembler(private val src: String, itemUrl: String?) {
     private val tree = parseBlocks(src)
     private val urls = BodyUrls(itemUrl)
@@ -221,9 +223,11 @@ private class BodyAssembler(private val src: String, itemUrl: String?) {
 
     /** 收成一段：掐掉首尾空行，看不见任何东西的不要，补上用到的链接定义 */
     private fun flushText() {
-        val lines = pending.toString().trimEnd()
+        // 只掐普通空白：不换行空格是空列表项的占位，掐了那一行会变成别的结构
+        val lines = pending.toString().trimEnd(*BLANKS)
         pending.clear()
-        val text = lines.substring(lines.lastIndexOf('\n', lines.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)) + 1)
+        val firstShown = lines.indexOfFirst { it !in BLANKS }.coerceAtLeast(0)
+        val text = lines.substring(lines.lastIndexOf('\n', firstShown) + 1)
         val local = parseBlocks(text)
         if (local.blocks.none(::isVisible)) return
         val missing = referencedLabels(text).mapNotNull { label ->

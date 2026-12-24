@@ -92,7 +92,16 @@ class BodyTextTest {
         val nodes = nodesOf(outline.first())
         val items = nodes.filter { it.type is AstListItem }
         assertEquals(listOf("第一步", "第二步"), items.map { item -> shownText(nodesUnder(item)) })
-        assertTrue("上一行没有变成标题", nodes.none { it.type is AstHeading })
+    }
+
+    @Test
+    fun `只有图的列表项紧跟在文字后面：上一行不会变成标题`() {
+        val outline = outlineOf("步骤\n- ![](a.png)")
+        assertEquals("图0", outline.last())
+        val nodes = nodesOf(outline.first())
+        assertEquals("步骤", shownText(nodes))
+        assertEquals(1, nodes.count { it.type is AstListItem })
+        assertTrue(nodes.none { it.type is AstHeading })
     }
 
     private fun nodesUnder(node: AstNode): List<AstNode> =
