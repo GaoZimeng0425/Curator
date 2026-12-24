@@ -1,4 +1,3 @@
-import Kingfisher
 import SwiftUI
 
 // MARK: - 播放区纯逻辑（US4.1/US4.2；契约 C2 回签版，2026-11-19）
@@ -172,25 +171,31 @@ struct VideoPlaybackArea: View {
             .clipShape(playAreaShape)
     }
 
-    /// 16:9 画布：占位底 + KFImage 远程封面（失败退站点图标——既有 SiteLogoView 链路）
+    /// 16:9 画布：占位底 + 封面（加载中转圈，失败或没有图画站点图标）。
+    /// 转圈与图标放在播放键下方：正中被播放键盖着，看不见
     private var coverCanvas: some View {
         Rectangle()
             .fill(Design.Palette.imagePlaceholder)
             .aspectRatio(Design.Metrics.playAreaAspect, contentMode: .fit)
             .overlay {
-                if let coverURL {
-                    // KF 修饰符（placeholder/onFailureView）须在 resizable() 转 View 前调用
-                    // （与 LinkPreviewImage 同链序）；失败退站点图标——既有 SiteLogoView 链路
-                    KFImage(coverURL)
-                        .placeholder { coverFallbackLogo }
-                        .onFailureView { coverFallbackLogo }
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    coverFallbackLogo
-                }
+                LoadingImage(
+                    source: coverURL.map(PreviewSource.image),
+                    fitting: Self.coverFitting,
+                    statusOffset: Design.Metrics.playAreaStatusOffset,
+                    fallback: { _ in
+                        SiteLogoView(host: pageHost, size: Design.Metrics.playAreaLogoSize)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(ImageStatusText.failed)
+                    }
+                )
             }
     }
+
+    /// 按详情正文列宽缩图
+    private static let coverFitting = CGSize(
+        width: Design.Metrics.detailMaxWidth,
+        height: Design.Metrics.detailMaxWidth / Design.Metrics.playAreaAspect
+    )
 
     /// 中央播放键（M2 状态A）：44pt 圆、黑 40% scrim 圆底、白 play.fill；
     /// hover scale 1.06/0.15s；焦点环=系统 Button 既有处理（键盘可达，AC4.1.6/NFR5）
@@ -213,10 +218,6 @@ struct VideoPlaybackArea: View {
         }
         .accessibilityLabel("站内播放")
         .accessibilityIdentifier("wiki-play-button")
-    }
-
-    private var coverFallbackLogo: some View {
-        SiteLogoView(host: pageHost, size: Design.Metrics.playAreaLogoSize)
     }
 
     // MARK: playing 态（M2 状态B）

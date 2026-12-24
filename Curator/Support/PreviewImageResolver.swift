@@ -4,7 +4,7 @@ import Foundation
 // MARK: - 卡片图源解析（网格卡片的「图片地址」从哪来）
 
 //
-// 图片本身的下载 / 缩图 / 内存 + 磁盘缓存交给 Kingfisher（KFImage）；
+// 图片本身的下载 / 缩图 / 内存 + 磁盘缓存交给 LoadingImage（底下是 Kingfisher）；
 // 这里只负责 Kingfisher 不管的那一步：没有现成图片地址的条目，读页面 head 找预览图声明
 // （og:image 等，见 HeadMetadataParser.previewImageURL），把「页面 → 图片地址」记下来。
 // 记录位置：~/Library/Caches/Curator/preview-urls/<sha256>（内容 = 图片地址；空文件 = 页面没有预览图）。

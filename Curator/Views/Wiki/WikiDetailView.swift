@@ -521,7 +521,8 @@ extension WikiDetailView {
             // 可站内播放的视频，播放区已经带着这张封面（封面 + 播放键），下面不再单独出一张
             // （2026-11-29 用户截图：库里 B 站视频的详情同一张封面出现了两次）
             if let cover, !Self.showsCoverInPlaybackArea(item) {
-                DetailCover(source: cover, host: detailHost(for: item))
+                DetailCover(source: cover)
+                    .id(cover)
             }
 
             if !item.combo.isEmpty {

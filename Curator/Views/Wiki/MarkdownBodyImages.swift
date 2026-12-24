@@ -18,7 +18,8 @@ nonisolated struct BodyImage: Equatable {
 nonisolated enum MarkdownBodyImages {
     /// 点图回报的消息通道名（WKScriptMessageHandler）
     static let messageName = "curatorBodyImage"
-    /// 显示高度或宽度小于它的是徽章和图标，不算图：没有放大，带链接的照旧打开链接
+    /// 显示高度或宽度小于它的是徽章和图标，不算图：没有放大，带链接的照旧打开链接。
+    /// 还没加载好的、没加载出来的也不能放大（加载状态见 MarkdownImageLoading）
     static let minimumSide = 48
 
     /// 隔离世界里的入口：
@@ -31,6 +32,7 @@ nonisolated enum MarkdownBodyImages {
       if (!root) { return; }
       const address = (img) => img.currentSrc || img.src;
       const zoomable = (img) => {
+        if (!window.curatorImageLoading.isLoaded(img)) { return false; }
         const box = img.getBoundingClientRect();
         return box.width >= \(minimumSide) && box.height >= \(minimumSide) && /^https?:/i.test(address(img));
       };
