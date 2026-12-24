@@ -101,11 +101,14 @@ private class BodyBuilder(itemUrl: String?) {
 
     fun build(document: AstNode): BodyContent {
         for (block in document.children()) {
+            val openBefore = open.size
             when (val type = block.type) {
                 AstParagraph -> rebuildParagraph(block)
                 is AstHtmlBlock -> rebuildHtml(block, type.literal, canCut = true) { blocks += it }
                 else -> rebuild(block)?.let { blocks += it }
             }
+            // 行内没收尾的标签（正文里提到 <table>）管不到后面的块；HTML 块里的才跨块
+            if (block.type !is AstHtmlBlock && open.size > openBefore) open.subList(openBefore, open.size).clear()
             if (open.none { it.name in HTML_CONTAINERS }) placeHeld()
         }
         placeHeld()

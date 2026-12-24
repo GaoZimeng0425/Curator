@@ -121,6 +121,14 @@ class BodyTextTest {
     }
 
     @Test
+    fun `文字里提到没收尾的标签：后面的图不会被推到末尾`() {
+        assertEquals(
+            listOf("用 <table> 和 <ul> 标签", "图0", "之后"),
+            outlineOf("用 <table> 和 <ul> 标签\n\n![](a.png)\n\n之后"),
+        )
+    }
+
+    @Test
     fun `标题留文字，图跟在后面`() {
         assertEquals(listOf("# 项目名", "图0", "介绍"), outlineOf("# ![](logo.png) 项目名\n\n介绍"))
         assertEquals("只有图的标题不留空壳", listOf("图0", "介绍"), outlineOf("# ![](logo.png)\n\n介绍"))

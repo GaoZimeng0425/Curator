@@ -41,7 +41,7 @@ internal fun outlineOf(markdown: String, itemUrl: String?): List<String> = parse
 
 /** 把树写成一行：块之间用「 ¶ 」隔开，列表是 列(甲; 乙)，表格是 表(甲 | 乙 ‖ 丙 | 丁)，换行是 ⏎ */
 internal fun describe(node: AstNode): String {
-    fun inside(separator: String = "") = 
+    fun inside(separator: String = "") =
         node.children().filter { it.type !is AstLinkReferenceDefinition }.joinToString(separator, transform = ::describe)
     return when (val type = node.type) {
         is AstText -> type.literal
