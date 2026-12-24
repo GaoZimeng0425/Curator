@@ -237,7 +237,7 @@ struct GraphClusterDetailView: View {
     }
 
     private func copyPrompt(for cluster: WikiAuditReport.GapCluster) {
-        let itemsByID = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+        let itemsByID = WikiGraph.itemsByID(library.items)
         let prompt = audit.agentPrompt(for: cluster, itemsByID: itemsByID)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(prompt, forType: .string)

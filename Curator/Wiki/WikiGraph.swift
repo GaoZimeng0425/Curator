@@ -183,6 +183,21 @@ nonisolated enum WikiGraph {
         return String(title.prefix(maxLength - 1)) + "…"
     }
 
+    // MARK: 编号相同的条目
+
+    /// 构图前先去掉编号重复的条目，只留排在前面的那一条（与 `WikiLibrary.item(id:)` 同一口径）。
+    /// 资料库读盘时已经保证一个编号一条（FileStore.scan），这里再兜一层：重复一旦漏进来，
+    /// 按「编号不会重复」建索引会让整个应用闪退（2026-12-24 点「图谱」闪退，库里有 6 对编号相同的文件）
+    static func distinct(_ items: [WikiItem]) -> [WikiItem] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
+    }
+
+    /// 编号 → 条目；编号重复时同上，只认第一条
+    static func itemsByID(_ items: [WikiItem]) -> [String: WikiItem] {
+        Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     // MARK: Tab 1 · 全局版图（分层聚合 + 按需双击展开）
 
     static func buildOverview(
@@ -193,7 +208,8 @@ nonisolated enum WikiGraph {
         expandedIDs: Set<String>
     ) -> WikiGraphSnapshot {
         let tintMap = directoryTintMap(tree: tree)
-        let itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let items = distinct(items)
+        let itemsByID = WikiGraph.itemsByID(items)
         let pageSlugs = Set(pages.map(\.slug))
         var nodes: [WikiGraphNode] = []
         var edges: [WikiGraphEdge] = []

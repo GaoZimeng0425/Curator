@@ -131,7 +131,8 @@ nonisolated struct WikiAuditReport: Equatable, Sendable {
 
 nonisolated enum WikiGraphAudit {
     static func build(items: [WikiItem], pages: [WikiPage], maxGaps: Int = 18) -> WikiAuditReport {
-        let itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let items = WikiGraph.distinct(items)
+        let itemsByID = WikiGraph.itemsByID(items)
         let pageSlugs = Set(pages.map(\.slug))
         let docFreq = WikiGraph.contentTagFrequency(items: items)
 

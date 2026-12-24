@@ -208,11 +208,34 @@ nonisolated struct GitClient: Sendable {
     /// 冲突时停在变基中途——由调用方决定 abort。
     func rebase(ontoBranch branch: String) async throws -> [String] {
         guard try await upstreamCommit(branch: branch) != nil else { return [] }
-        let result = try await run(["rebase", "refs/remotes/origin/\(branch)"])
+        return try await conflicts(afterRebase: ["rebase", "refs/remotes/origin/\(branch)"])
+    }
+
+    /// 停下的那一步解决完了，接着变基；返回下一处冲突（空 = 做完了）。提交信息沿用原来的，不开编辑器
+    func continueRebase() async throws -> [String] {
+        try await conflicts(afterRebase: ["-c", "core.editor=true", "rebase", "--continue"])
+    }
+
+    private func conflicts(afterRebase arguments: [String]) async throws -> [String] {
+        let result = try await run(arguments)
         if result.isSuccess { return [] }
         let conflicts = try await unmergedPaths()
         if conflicts.isEmpty { try check(result, command: "rebase") }
         return conflicts
+    }
+
+    /// 变基冲突里一个文件的两边：远端的那份、本机提交里的那份。那一边把它删了 = nil
+    func conflictSides(of path: String) async throws -> (remote: String?, local: String?) {
+        // 变基是把本机提交接到远端之后：第 2 份是远端的，第 3 份才是本机的
+        let remote = try await run(["show", ":2:\(path)"], timeout: configuration.statusTimeout)
+        let local = try await run(["show", ":3:\(path)"], timeout: configuration.statusTimeout)
+        return (remote.isSuccess ? remote.stdout : nil, local.isSuccess ? local.stdout : nil)
+    }
+
+    /// 整个文件只留一边的，标成已解决
+    func resolveConflict(in path: String, keepingLocal: Bool) async throws {
+        _ = try await git(["checkout", keepingLocal ? "--theirs" : "--ours", "--", path], timeout: configuration.statusTimeout)
+        _ = try await git(["add", "--", path], timeout: configuration.statusTimeout)
     }
 
     private func unmergedPaths() async throws -> [String] {

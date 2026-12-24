@@ -12,7 +12,8 @@ nonisolated extension WikiGraph {
     ) -> WikiGraphSnapshot {
         guard let focus else { return .empty }
         let tintMap = directoryTintMap(tree: tree)
-        let itemsByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let items = distinct(items)
+        let itemsByID = WikiGraph.itemsByID(items)
 
         switch focus {
         case let .item(centerID):

@@ -9,7 +9,7 @@ import Observation
 // 2026-11-29 用户纠正（原话）：「我点同步, 是把列表同步成最新的, 不是进收藏, 同步和现在的刷新是同一个功能. 应该删除一个.
 // 同步以后, 把最新列表落库, 不是进收藏, 这样我在手机上也能看, 我落库的意义在于我在手机上也能看, 有列表就够了!」
 // 「收藏需要我自己一个一个点击! 不然我要选择干嘛啊!」
-// - 「同步」= 原来的「刷新」+ 把拉到的清单与条目存成一份快照（SourceSnapshot，落 App Support）。它不收任何东西；
+// - 「同步」= 原来的「刷新」+ 把拉到的清单与条目存成一份快照（SourceSnapshot，落资料库的 `_sources/`，随资料库同步到 GitHub）。它不收任何东西；
 // - 进来源目录读的是上次同步保存的快照，不联网；点「同步」才联网重拉、覆盖快照；
 // - 收藏永远是用户自己点（详情里的「收藏」，或多选后「收藏」）；
 // - 清单（tab 条上的一项）：Dia = 各顶层收藏夹 + 书签栏 + 打开的网址；B 站 = 各收藏夹 + 稍后再看；
@@ -126,7 +126,6 @@ final class SourceBrowser {
     init(
         library: WikiLibrary,
         capture: WikiCaptureService,
-        store: SourceSnapshotStore = SourceSnapshotStore(),
         bilibiliTransport: (any BilibiliTransport)? = nil,
         bilibiliSession: BilibiliSession = BilibiliSession(),
         github: GitHubStarsClient? = nil,
@@ -135,7 +134,7 @@ final class SourceBrowser {
     ) {
         self.library = library
         self.capture = capture
-        self.store = store
+        store = SourceSnapshotStore(library: library)
         self.bilibiliSession = bilibiliSession
         bilibili = BilibiliClient(transport: bilibiliTransport ?? bilibiliSession)
         self.github = github ?? GitHubStarsClient(transport: GitHubSession(), tokenProvider: GitHubStarsCLI.authToken)
@@ -234,6 +233,25 @@ final class SourceBrowser {
         snapshots[section] = snapshot
         if section == .bilibili {
             bilibiliState = snapshot == nil ? .neverSynced : .loggedIn
+        }
+    }
+
+    /// 盘上的列表在别处变了（GitHub 同步取回了另一台 Mac 存的、换了资料库目录）：读过的目录重读一遍。
+    /// 正在同步的那个不动——它马上会写上更新的一份
+    func reloadSavedLists() {
+        for section in loadedSections where section != syncingSection {
+            let saved = store.load(section)
+            guard saved != snapshots[section] else { continue }
+            snapshots[section] = saved
+            if section == .bilibili {
+                bilibiliState = saved == nil ? .neverSynced : .loggedIn
+            }
+            // 新列表里没有了的，不能还勾着、还开着详情
+            let remaining = Set(snapshots.values.flatMap(\.itemIDs))
+            selectedItemIDs.formIntersection(remaining)
+            if let selectedItem, !remaining.contains(selectedItem.id) {
+                self.selectedItem = nil
+            }
         }
     }
 

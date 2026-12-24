@@ -214,6 +214,44 @@ final class WikiGraphTests: XCTestCase {
         XCTAssertTrue(markdown.contains("#自托管"))
     }
 
+    /// 2026-12-24 用户：「点击图谱直接闪退」——编号相同的条目混进来时，三个视图都要照常出图，每条只画一次
+    func testDuplicateIDsDoNotCrashAnyView() {
+        let sorted = sampleItem(id: "4bdfb282", title: "Furl", path: "应用/系统/furl.md", tags: ["系统工具", "开源替代"])
+        let leftover = sampleItem(id: "4bdfb282", title: "Furl", path: "_inbox/furl.md", tags: ["系统工具", "开源替代"])
+        let other = sampleItem(id: "22222222", title: "同类", path: "开发/工具/b.md", tags: ["系统工具", "开源替代"])
+        let items = [sorted, leftover, other]
+        let tree = WikiTree.build(from: items)
+        let page = WikiPage(slug: "磁盘清理", title: "磁盘清理", summary: "", updated: .now, body: "[[4bdfb282]]")
+
+        let audit = WikiGraphAudit.build(items: items, pages: [page])
+        let snapshots = [
+            WikiGraph.buildOverview(
+                items: items,
+                pages: [page],
+                tree: tree,
+                includeTags: true,
+                expandedIDs: [WikiGraph.dirNodeID("应用")]
+            ),
+            WikiGraph.buildExplore(
+                focus: .item("4bdfb282"),
+                items: items,
+                pages: [page],
+                tree: tree,
+                includeSameDirectory: true
+            ),
+            WikiGraph.buildExplore(focus: .wiki("磁盘清理"), items: items, pages: [page], tree: tree, includeSameDirectory: true),
+            WikiGraphAudit.buildGapsGraph(audit: audit, pages: [page], tree: tree),
+        ]
+
+        XCTAssertEqual(audit.pageIssues.first?.missingItemIDs ?? [], [])
+        for snapshot in snapshots {
+            let ids = snapshot.nodes.map(\.id)
+            XCTAssertFalse(ids.isEmpty)
+            XCTAssertEqual(ids.count, Set(ids).count, "同一条只画一次")
+        }
+        XCTAssertEqual(WikiGraph.itemsByID(items)["4bdfb282"]?.path, sorted.path, "认排在前面的那一条")
+    }
+
     // MARK: 节点尺寸跟文字走、不跟数量；布局确定性与不重叠
 
     /// 2026-12-02 用户：「节点重点是文字, 而不是数量」——胶囊宽高由名字决定，条目数只影响名字后面那串小字

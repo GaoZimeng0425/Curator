@@ -93,7 +93,7 @@ extension WikiMCPTools {
     static func wikiAudit(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
         let limit = min(max(1, (args["limit"] as? Int) ?? 18), 40)
         let report = WikiGraphAudit.build(items: library.items, pages: library.pages, maxGaps: limit)
-        let itemsByID = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+        let itemsByID = WikiGraph.itemsByID(library.items)
         return (report.markdownReport(itemsByID: itemsByID), false)
     }
 

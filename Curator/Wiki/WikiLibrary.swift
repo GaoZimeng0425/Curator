@@ -16,7 +16,7 @@ final class WikiLibrary {
 
     /// 全部条目（created 倒序）。UI 不直接排序/过滤，走 WikiQuery。
     private(set) var items: [WikiItem] = []
-    /// 上次扫描失败的文件（相对路径 → 原因）；侧栏底部如实呈现，不静默。
+    /// 上次扫描没进列表的文件（相对路径 → 原因：解析失败、与另一份编号重复）；侧栏底部如实呈现，不静默。
     private(set) var failures: [(path: String, reason: String)] = []
     /// 首次扫描是否已完成（驱动列表 loading 态；空态只在 loaded 后呈现）。
     private(set) var hasLoaded = false
@@ -246,8 +246,12 @@ final class WikiLibrary {
         onWrite?()
     }
 
+    /// 一个编号只能有一条：已经在库里就拒绝，不写第二个文件
     @discardableResult
     func create(_ draft: WikiItem, preferredDirectory dir: String? = "_inbox") throws -> WikiItem {
+        if let existing = item(id: draft.id) {
+            throw FileStoreError.duplicate(existing.path)
+        }
         let saved = try fileStore.create(draft, preferredDirectory: dir)
         items.insert(saved, at: 0)
         version &+= 1
@@ -342,6 +346,18 @@ final class WikiLibrary {
             item.starred = starred
         }
         return try update(item)
+    }
+
+    // MARK: 来源列表（_sources/：来源目录「同步」保存的列表，不是条目）
+
+    func sourceList(named fileName: String) -> Data? {
+        fileStore.readSourceList(named: fileName)
+    }
+
+    /// 算一次资料库写入：GitHub 同步随后把它推上去
+    func saveSourceList(_ data: Data, named fileName: String) throws {
+        try fileStore.writeSourceList(data, named: fileName)
+        noteWrite()
     }
 
     // MARK: Wiki 页（agent 直接写，每次写记一行日志；不移动、不删除任何条目）

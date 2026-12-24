@@ -58,6 +58,10 @@ final class WikiCaptureService: WikiCaptureSubmitting {
     }
 
     func submit(_ payload: CapturePayload) async throws -> WikiCaptureOutcome {
+        // 启动时先同步 GitHub 再读盘（最多 30 秒），这期间库还是空的，判重查不到任何东西：先读一次盘
+        if !library.hasLoaded {
+            library.refresh()
+        }
         let type = CaptureTypeInference.infer(payload)
         // 判重用 canonicalKey——直接复用 WikiItem 的推导，避免两处实现分叉
         let keyItem = WikiItem(
@@ -125,6 +129,13 @@ final class WikiCaptureService: WikiCaptureSubmitting {
         // 名称来源且调用方带了描述:补到 description
         if item.description == nil, let purpose = payload.purpose?.nonEmpty {
             item.description = purpose
+        }
+
+        // 上面抓元数据要等网络，等的时候同一个链接可能又收了一次，已经进库、甚至归位了：落盘前再查一遍。
+        // 从这里到 create 之间没有等待，不会再被插队。
+        // （2026-12-06 有 6 条就是这样各存了两份：早发的那次收录后写盘，又在「待整理」里留了一份）
+        if let existing = library.item(id: item.id) {
+            return .existing(existing)
         }
 
         // 落盘目的地（FR1.6 · 2026-11-23 编排裁定）：可选 destDir 直达（手机分享面板

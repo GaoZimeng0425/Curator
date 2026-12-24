@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 文件树存储（事实来源唯一写盘面）
 
 //
-// 布局:<root>/{_inbox,images,<主题>/…}。md 原子写（同卷 tmp+rename,经 Data.atomic）；
+// 布局:<root>/{_inbox,images,_wiki,_sources,<主题>/…}。md 原子写（同卷 tmp+rename,经 Data.atomic）；
 // 删除=移入废纸篓（FileManager.trashItem，可逆）。所有相对路径拒绝绝对路径与 `..`。
 // nonisolated：纯文件 IO，不绑 actor（与 ImageStore 同构）。
 
@@ -23,6 +23,16 @@ final nonisolated class FileStore {
         root.appending(path: WikiPageCodec.directoryName, directoryHint: .isDirectory)
     }
 
+    /// 来源目录（B 站 / Dia / GitHub）「同步」保存的列表：每个来源一份 json。不是条目，也不是分类目录
+    static let sourcesDirectoryName = "_sources"
+
+    var sourcesURL: URL {
+        root.appending(path: Self.sourcesDirectoryName, directoryHint: .isDirectory)
+    }
+
+    /// 不放条目的约定目录：扫描整个跳过，条目也不能挪进去
+    private static let reservedDirectories: Set<String> = [WikiPageCodec.directoryName, sourcesDirectoryName]
+
     init(root: URL) {
         self.root = root
     }
@@ -38,7 +48,7 @@ final nonisolated class FileStore {
 
     struct ScanResult {
         var items: [WikiItem]
-        /// 解析失败的相对路径+原因（计数呈现，不静默吞掉）。
+        /// 没进列表的文件：相对路径+原因（解析失败、与另一份编号重复；计数呈现，不静默吞掉）。
         var failures: [(path: String, reason: String)]
     }
 
@@ -53,12 +63,12 @@ final nonisolated class FileStore {
         guard let enumerator else { return result }
         for case let fileURL as URL in enumerator {
             let rel = relativePath(of: fileURL)
-            // _wiki/ 里是 Wiki 页，不是条目：整个文件夹跳过（页由 scanPages 读）
-            if rel == WikiPageCodec.directoryName {
+            // _wiki/ 里是 Wiki 页、_sources/ 里是来源列表，都不是条目：整个文件夹跳过（页由 scanPages 读）
+            if Self.reservedDirectories.contains(rel) {
                 enumerator.skipDescendants()
                 continue
             }
-            guard fileURL.pathExtension.lowercased() == "md", !rel.hasPrefix(WikiPageCodec.directoryName + "/") else { continue }
+            guard fileURL.pathExtension.lowercased() == "md", !Self.isReserved(rel) else { continue }
             do {
                 let text = try String(contentsOf: fileURL, encoding: .utf8)
                 let item = try FrontmatterCodec.decode(text, path: rel)
@@ -68,7 +78,36 @@ final nonisolated class FileStore {
             }
         }
         result.items.sort { ($0.created, $0.id) > ($1.created, $1.id) }
-        return result
+        return Self.keepingOnePerID(result)
+    }
+
+    /// 一个编号（= 一个链接）只认一条：已归位的优先于「待整理」里的，都一样就认收录时间晚的。
+    /// 多出来的文件不动，如实记进 failures。两份都进列表的话，选中、归位、删除按编号找到的总是同一份，
+    /// 会动错文件（两台 Mac 各自收了同一个链接再同步到一起，就会有两份）
+    private static func keepingOnePerID(_ scanned: ScanResult) -> ScanResult {
+        var chosen: [String: WikiItem] = [:]
+        for item in scanned.items {
+            guard let current = chosen[item.id] else {
+                chosen[item.id] = item
+                continue
+            }
+            if isInInbox(current), !isInInbox(item) {
+                chosen[item.id] = item
+            }
+        }
+        guard chosen.count < scanned.items.count else { return scanned }
+        let extras = scanned.items.compactMap { item -> (path: String, reason: String)? in
+            guard let kept = chosen[item.id], kept.path != item.path else { return nil }
+            return (item.path, "和「\(kept.path)」是同一个链接，只列出那一份")
+        }
+        return ScanResult(
+            items: scanned.items.filter { chosen[$0.id]?.path == $0.path },
+            failures: scanned.failures + extras
+        )
+    }
+
+    private static func isInInbox(_ item: WikiItem) -> Bool {
+        item.path.hasPrefix("_inbox/")
     }
 
     func load(relativePath: String) throws -> WikiItem {
@@ -195,6 +234,19 @@ final nonisolated class FileStore {
         wikiURL.appending(path: "\(slug).md")
     }
 
+    // MARK: 来源列表（_sources/<来源>.json）
+
+    /// 读一份来源列表；没有 = nil
+    func readSourceList(named fileName: String) -> Data? {
+        try? Data(contentsOf: sourcesURL.appending(path: fileName))
+    }
+
+    /// 写一份来源列表（覆盖）：同卷原子写
+    func writeSourceList(_ data: Data, named fileName: String) throws {
+        try FileManager.default.createDirectory(at: sourcesURL, withIntermediateDirectories: true)
+        try data.write(to: sourcesURL.appending(path: fileName), options: .atomic)
+    }
+
     // MARK: 图片
 
     /// 复制图片进 images/<id>.<ext>；返回相对路径；扩展名白名单外归一 .bin。
@@ -257,11 +309,15 @@ final nonisolated class FileStore {
         guard let dir = WikiSlug.sanitizedDirectory(dirRel) else {
             throw FileStoreError.unsafePath(dirRel)
         }
-        // _wiki/ 只放 Wiki 页：条目不能挪进去（扫描会跳过它，挪进去等于从库里消失）
-        guard dir.split(separator: "/").first.map(String.init) != WikiPageCodec.directoryName else {
+        // _wiki/、_sources/ 不放条目：扫描会跳过它们，挪进去等于从库里消失
+        guard !Self.isReserved(dir) else {
             throw FileStoreError.unsafePath(dirRel)
         }
         return dir
+    }
+
+    private static func isReserved(_ rel: String) -> Bool {
+        rel.split(separator: "/").first.map { reservedDirectories.contains(String($0)) } ?? false
     }
 
     private func writeAtomically(_ text: String, to url: URL) throws {
@@ -273,6 +329,8 @@ nonisolated enum FileStoreError: Error, Equatable {
     case missingPath
     case notFound(String)
     case unsafePath(String)
+    /// 库里已经有这个编号的条目，带它的路径
+    case duplicate(String)
 }
 
 extension FileStoreError: LocalizedError {
@@ -285,6 +343,8 @@ extension FileStoreError: LocalizedError {
             "找不到文件：\(path)（可能已在应用外被移动或删除）。"
         case let .unsafePath(path):
             "路径不合法，已拒绝访问：\(path)"
+        case let .duplicate(path):
+            "这个链接已经在资料库里了：\(path)"
         }
     }
 }

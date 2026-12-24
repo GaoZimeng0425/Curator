@@ -48,6 +48,51 @@ final class WikiFileStoreTests: XCTestCase {
         XCTAssertEqual(loaded.url, "https://github.com/ghostty-org/ghostty")
     }
 
+    /// 同一个编号有两个文件：只列已归位的那一份（哪怕「待整理」那份更新），多出来的如实记下、文件不动
+    func testScanListsOneItemPerIDAndReportsTheExtraFile() throws {
+        let sorted = try store.create(sampleItem(), preferredDirectory: "开发/工具")
+        var later = sampleItem()
+        later.created = Date(timeIntervalSince1970: 1_780_000_000)
+        let leftover = try store.create(later)
+
+        let result = store.scan()
+
+        XCTAssertEqual(result.items.map(\.path), [sorted.path])
+        XCTAssertEqual(result.failures.map(\.path), [leftover.path])
+        XCTAssertTrue(result.failures[0].reason.contains(sorted.path), "说清和哪一份重复")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: leftover.path).path), "不替人删")
+    }
+
+    /// 两份都归过位：认收录时间晚的
+    func testScanPrefersTheLaterOfTwoSortedCopies() throws {
+        _ = try store.create(sampleItem(), preferredDirectory: "开发/工具")
+        var later = sampleItem()
+        later.created = Date(timeIntervalSince1970: 1_780_000_000)
+        let newer = try store.create(later, preferredDirectory: "应用/macOS")
+
+        let result = store.scan()
+
+        XCTAssertEqual(result.items.map(\.path), [newer.path])
+        XCTAssertEqual(result.failures.count, 1)
+    }
+
+    /// 来源列表的文件夹不是条目：扫描整个跳过，条目也挪不进去
+    func testSourceListsAreNotItems() throws {
+        let item = try store.create(sampleItem())
+        try store.writeSourceList(Data("{}".utf8), named: "dia.json")
+        try "随手放的".write(to: store.sourcesURL.appending(path: "readme.md"), atomically: true, encoding: .utf8)
+
+        let result = store.scan()
+
+        XCTAssertEqual(result.items.map(\.id), [item.id])
+        XCTAssertTrue(result.failures.isEmpty)
+        XCTAssertEqual(store.readSourceList(named: "dia.json"), Data("{}".utf8))
+        XCTAssertNil(store.readSourceList(named: "github.json"))
+        XCTAssertThrowsError(try store.move(item, toDirectory: "_sources/收藏")) {
+            XCTAssertEqual($0 as? FileStoreError, .unsafePath("_sources/收藏"))
+        }
+    }
+
     func testScanCollectsFailuresWithoutLosingGoodItems() throws {
         _ = try store.create(sampleItem())
         try "这不是 frontmatter".write(

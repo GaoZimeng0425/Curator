@@ -453,6 +453,9 @@ final class RemoteReadServer {
                 respond(400, "application/json", RemoteReadResponses.badRequestBody)
             case .notFound, .missingPath:
                 respond(404, "application/json", RemoteReadResponses.notFoundBody)
+            case .duplicate:
+                // 只有新建会报这个，移动走不到；真走到了就是服务端的错
+                respond(500, "application/json", RemoteReadResponses.serverErrorBody)
             }
         } catch {
             respond(500, "application/json", RemoteReadResponses.serverErrorBody)

@@ -65,7 +65,7 @@ actor LibrarySyncEngine: LibrarySyncEngineProtocol {
             _ = try await git.stageAllAndCommit(message: Self.commitMessage(at: now()))
             try await git.fetch()
             let upstreamAfter = try await git.upstreamCommit(branch: branch)
-            let conflicts = try await git.rebase(ontoBranch: branch)
+            let conflicts = try await rebase(ontoBranch: branch)
             if !conflicts.isEmpty {
                 // 中止 = 回到这一轮之前：本地提交保留，什么都没丢
                 try? await git.abortRebase()
@@ -92,6 +92,42 @@ actor LibrarySyncEngine: LibrarySyncEngineProtocol {
         } catch {
             return .failed(.tool(error.localizedDescription))
         }
+    }
+
+    /// 变基；只撞在来源列表上的冲突当场解决，返回要用户处理的冲突文件（空 = 做完了）
+    private func rebase(ontoBranch branch: String) async throws -> [String] {
+        // 每个本机提交最多停一次，停的次数不会超过提交数
+        let stopLimit = try await git.aheadCount(branch: branch)
+        var stops = 0
+        var conflicts = try await git.rebase(ontoBranch: branch)
+        while !conflicts.isEmpty, stops < stopLimit, conflicts.allSatisfy(Self.isSourceList) {
+            for path in conflicts {
+                try await keepNewerSourceList(at: path)
+            }
+            conflicts = try await git.continueRebase()
+            stops += 1
+        }
+        return conflicts
+    }
+
+    /// `_sources/<来源>.json`：两台 Mac 各点过一次「同步」就会撞上。它是整份重拉的列表，不是用户写的内容，
+    /// 不必停下来等人处理
+    nonisolated static func isSourceList(_ path: String) -> Bool {
+        path.hasPrefix(FileStore.sourcesDirectoryName + "/") && path.hasSuffix(".json")
+    }
+
+    /// 整份留同步时间晚的那一份；一样晚留远端的，两台机器才会停在同一份上
+    private func keepNewerSourceList(at path: String) async throws {
+        let sides = try await git.conflictSides(of: path)
+        func syncedAt(_ text: String?) -> Date? {
+            text.map { SourceSnapshot.syncedAt(in: Data($0.utf8)) ?? .distantPast }
+        }
+        let keepsLocal = switch (syncedAt(sides.remote), syncedAt(sides.local)) {
+        case let (remote?, local?): local > remote
+        case (nil, _): true
+        case (_, nil): false
+        }
+        try await git.resolveConflict(in: path, keepingLocal: keepsLocal)
     }
 
     nonisolated static func translate(_ error: GitClientError) -> SyncFailure {

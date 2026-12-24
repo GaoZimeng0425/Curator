@@ -60,7 +60,7 @@ struct WikiListView: View {
             } message: {
                 Text("文件会移入系统废纸篓，可恢复。")
             }
-            .alert("无法解析的文件", isPresented: $showFailures) {
+            .alert("没有列出来的文件", isPresented: $showFailures) {
                 Button("打开资料库目录") { NSWorkspace.shared.open(library.root) }
                 Button("好", role: .cancel) {}
             } message: {
@@ -419,7 +419,7 @@ extension WikiListView {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: Design.Metrics.rowIconSize))
                     .foregroundStyle(Design.Palette.danger)
-                Text("\(library.failures.count) 个文件无法解析")
+                Text("\(library.failures.count) 个文件没有列出来")
                     .font(Design.Font.caption.weight(.semibold))
                     .foregroundStyle(Design.Palette.errorText)
                 Spacer(minLength: 0)

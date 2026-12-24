@@ -104,7 +104,7 @@ final class SourceBrowserTests: XCTestCase {
             root = FileManager.default.temporaryDirectory
                 .appending(path: "curator-source-browser-\(UUID().uuidString)", directoryHint: .isDirectory)
             library = WikiLibrary(root: root)
-            store = SourceSnapshotStore(directory: root.appending(path: "snapshots", directoryHint: .isDirectory))
+            store = SourceSnapshotStore(library: library)
             replay = DiaReplay()
             transport = TransportStub()
             fetcher = FetcherStub()
@@ -733,7 +733,6 @@ extension SourceBrowserTests {
 
 extension SourceBrowserTests {
     func testSnapshotStoreRoundTrip() throws {
-        let roundTrip = SourceSnapshotStore(directory: root.appending(path: "snapshots-roundtrip", directoryHint: .isDirectory))
         let syncedAt = Date(timeIntervalSince1970: 1_760_000_000)
         let snapshot = SourceSnapshot(
             syncedAt: syncedAt,
@@ -743,46 +742,108 @@ extension SourceBrowserTests {
             unreadableBookmarkFiles: []
         )
 
-        try roundTrip.save(snapshot, for: .dia)
+        var writes = 0
+        library.onWrite = { writes += 1 }
 
-        XCTAssertEqual(roundTrip.load(.dia), snapshot)
-        XCTAssertNil(roundTrip.load(.bilibili), "一个来源一份，互不影响")
+        try store.save(snapshot, for: .dia)
+
+        XCTAssertEqual(store.load(.dia), snapshot)
+        XCTAssertNil(store.load(.bilibili), "一个来源一份，互不影响")
+        let file = root.appending(path: "_sources/dia.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "存在资料库里，才会随资料库同步到 GitHub")
+        XCTAssertEqual(writes, 1, "算一次资料库写入：GitHub 同步据此起倒计时")
+    }
+
+    /// 旧位置（App Support）的列表：比资料库里的新就搬进来，旧了就留资料库的；搬过一次不再有事可做
+    func testLegacyListsMoveIntoTheLibrary() throws {
+        func list(_ title: String, at seconds: TimeInterval) -> SourceSnapshot {
+            SourceSnapshot(syncedAt: Date(timeIntervalSince1970: seconds), shelves: [
+                SourceSnapshot.Shelf(shelf: openTabsShelf, items: [SourceItem(tab: tab("t", "Develop", "https://example.com/\(title)"))]),
+            ])
+        }
+        let legacy = root.appending(path: "legacy", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let newer = list("newer", at: 2000)
+        let kept = list("kept", at: 3000)
+        try newer.encoded().write(to: legacy.appending(path: "dia.json"))
+        try list("stale", at: 1000).encoded().write(to: legacy.appending(path: "github.json"))
+        try Data("not json".utf8).write(to: legacy.appending(path: "bilibili.json"))
+        try store.save(list("older", at: 1000), for: .dia)
+        try store.save(kept, for: .github)
+
+        try store.adoptLegacyLists(from: legacy)
+
+        XCTAssertEqual(store.load(.dia), newer)
+        XCTAssertEqual(store.load(.github), kept, "资料库里的更新，不能被旧的盖掉")
+        XCTAssertNil(store.load(.bilibili))
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: legacy.path),
+            ["bilibili.json"],
+            "搬完的删掉；读不出来的不动"
+        )
+    }
+
+    /// GitHub 同步取回了另一台 Mac 存的列表：已经打开过的目录也要换成新的，新列表里没有的不能还开着详情、还勾着
+    func testReloadShowsTheListPulledFromAnotherMac() async throws {
+        replay.bookmarks = try bookmarks()
+        await browser.sync(section: .dia)
+        let shelf = try element(browser.shelves(in: .dia), 0)
+        let gone = try element(browser.items(in: shelf), 0)
+        browser.select(gone)
+        let pulled = SourceSnapshot(shelves: [
+            SourceSnapshot.Shelf(shelf: openTabsShelf, items: [SourceItem(tab: tab("t1", "Develop", "https://example.com/other"))]),
+        ])
+        try store.save(pulled, for: .dia)
+        XCTAssertNotEqual(browser.savedSnapshot(for: .dia), pulled, "摆布置：内存里还是旧的")
+
+        browser.reloadSavedLists()
+
+        XCTAssertEqual(browser.savedSnapshot(for: .dia), pulled)
+        XCTAssertNil(browser.selectedItem)
+        XCTAssertFalse(browser.hasSnapshot(.github), "没打开过的目录不动")
+    }
+
+    /// 这台 Mac 没登录过 B 站，列表是另一台存的：照样能看
+    func testReloadShowsBilibiliListWithoutLoginHere() throws {
+        browser.load(section: .bilibili)
+        XCTAssertEqual(browser.bilibiliState, .neverSynced)
+        try store.save(SourceSnapshot(shelves: [SourceSnapshot.Shelf(shelf: watchLaterShelf, items: [])]), for: .bilibili)
+
+        browser.reloadSavedLists()
+
+        XCTAssertEqual(browser.bilibiliState, .loggedIn)
+        XCTAssertEqual(browser.shelves(in: .bilibili).count, 1)
     }
 
     /// 没同步过、文件坏了、格式版本对不上：都当没有
     func testSnapshotStoreReturnsNilForMissingBrokenOrOlderFiles() throws {
-        let directory = root.appending(path: "snapshots-nil", directoryHint: .isDirectory)
-        let broken = SourceSnapshotStore(directory: directory)
-        XCTAssertNil(broken.load(.bilibili), "没同步过")
+        XCTAssertNil(store.load(.bilibili), "没同步过")
 
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Data("not json".utf8).write(to: broken.fileURL(for: .bilibili))
-        XCTAssertNil(broken.load(.bilibili), "文件坏了")
+        try library.saveSourceList(Data("not json".utf8), named: SourceSnapshotStore.fileName(for: .bilibili))
+        XCTAssertNil(store.load(.bilibili), "文件坏了")
 
         var older = SourceSnapshot(shelves: [])
         older.version = 0
-        try broken.save(older, for: .bilibili)
-        XCTAssertNil(broken.load(.bilibili), "格式版本对不上当没有")
+        try store.save(older, for: .bilibili)
+        XCTAssertNil(store.load(.bilibili), "格式版本对不上当没有")
     }
 }
 
 // MARK: - 布景与辅助
 
 extension SourceBrowserTests {
-    /// 建来源浏览器：列表存进临时目录；Dia 两个来源走回放、B 站走传输层桩、收录服务用抓取桩且来源记 .sync（闭包只抓回放数据）。
+    /// 建来源浏览器：列表存进临时资料库；Dia 两个来源走回放、B 站走传输层桩、收录服务用抓取桩且来源记 .sync（闭包只抓回放数据）。
     /// via 换一个传输桩：验「进目录不联网」时给它一个什么回复都没登记的
     private func makeBrowser(via viaTransport: TransportStub? = nil) -> SourceBrowser {
         let dia: DiaReplay = replay
         let stub: TransportStub = viaTransport ?? transport
         let fetch: FetcherStub = fetcher
-        let saved: SourceSnapshotStore = store
         let credentialRoot: URL = root
         let ghTransport: GitHubTransportStub = githubTransport
         let gh: GitHubReplay = github
         return SourceBrowser(
             library: library,
             capture: WikiCaptureService(library: library, fetcher: fetch, defaultSource: .sync),
-            store: saved,
             bilibiliTransport: stub,
             // 会话用临时目录里的凭证文件：测试绝不碰真实登录态
             bilibiliSession: BilibiliSession(store: BilibiliCredentialStore(baseURL: credentialRoot)),

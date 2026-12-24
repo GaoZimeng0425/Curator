@@ -134,6 +134,79 @@ final class LibrarySyncEngineTests: XCTestCase {
         XCTAssertEqual(again, .conflict(["shared.md"]))
     }
 
+    // MARK: 来源列表（_sources/）两边都存过
+
+    /// 写一份来源列表：只要有同步时间就够比
+    private func writeList(_ machine: URL, _ name: String, syncedAt: Int, note: String) throws {
+        let directory = machine.appending(path: "_sources", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let json = """
+        {
+          "note" : "\(note)",
+          "syncedAt" : \(syncedAt),
+          "version" : 1
+        }
+        """
+        try json.write(to: directory.appending(path: "\(name).json"), atomically: true, encoding: .utf8)
+    }
+
+    private func list(_ machine: URL, _ name: String) throws -> String {
+        try contents(machine.appending(path: "_sources/\(name).json"))
+    }
+
+    /// 两台 Mac 各点过一次「同步」：不算冲突，整份留时间晚的，两边最后一样
+    func testSourceListsOnBothSidesKeepTheNewerOne() async throws {
+        try writeList(machineA, "dia", syncedAt: 200, note: "A 晚")
+        try writeList(machineA, "github", syncedAt: 100, note: "A 早")
+        try writeList(machineB, "dia", syncedAt: 100, note: "B 早")
+        try writeList(machineB, "github", syncedAt: 200, note: "B 晚")
+        _ = await engine(machineA).sync(branch: "main")
+
+        let merged = await engine(machineB).sync(branch: "main")
+
+        XCTAssertEqual(merged, .pulledAndPushed(changedFiles: 2, commits: 1))
+        _ = await engine(machineA).sync(branch: "main")
+        for machine in try [XCTUnwrap(machineA), XCTUnwrap(machineB)] {
+            XCTAssertTrue(try list(machine, "dia").contains("A 晚"))
+            XCTAssertTrue(try list(machine, "github").contains("B 晚"))
+            XCTAssertFalse(try list(machine, "dia").contains("<<<<"))
+        }
+    }
+
+    /// 本机攒了几次没推的（断网时点了几次「同步」），一次次都撞上也能一路走完；本机的都更旧时，没有东西要推
+    func testSeveralLocalListCommitsAreAllResolved() async throws {
+        try writeList(machineA, "dia", syncedAt: 500, note: "A 最晚")
+        _ = await engine(machineA).sync(branch: "main")
+        for round in 1 ... 3 {
+            try writeList(machineB, "dia", syncedAt: 100 * round, note: "B 第 \(round) 次")
+            try sh(machineB, ["add", "-A"])
+            try sh(machineB, ["commit", "--quiet", "-m", "离线 \(round)"])
+        }
+
+        let outcome = await engine(machineB).sync(branch: "main")
+
+        XCTAssertEqual(outcome, .pulled(changedFiles: 1))
+        XCTAssertTrue(try list(machineB, "dia").contains("A 最晚"))
+        let state = try await engine(machineB).git.inspect()
+        XCTAssertFalse(state.isRebaseInProgress)
+        XCTAssertEqual(state.currentBranch, "main")
+    }
+
+    /// 列表之外还有条目撞上：照旧停下来报冲突，本机内容都在
+    func testItemConflictStillStopsEvenWhenListsAlsoConflict() async throws {
+        try writeList(machineA, "dia", syncedAt: 200, note: "A")
+        try "mine\n".write(to: machineA.appending(path: "shared.md"), atomically: true, encoding: .utf8)
+        try writeList(machineB, "dia", syncedAt: 100, note: "B")
+        try "yours\n".write(to: machineB.appending(path: "shared.md"), atomically: true, encoding: .utf8)
+        _ = await engine(machineA).sync(branch: "main")
+
+        let outcome = await engine(machineB).sync(branch: "main")
+
+        XCTAssertEqual(outcome, .conflict(["_sources/dia.json", "shared.md"]))
+        XCTAssertEqual(try contents(machineB.appending(path: "shared.md")), "yours\n")
+        XCTAssertTrue(try list(machineB, "dia").contains("\"B\""))
+    }
+
     /// 上一轮同步被打断（App 被杀）、变基停在冲突上：工作区带着冲突标记，提交也被挡住。
     /// 下一轮开头先把它退回，再照常报同一个冲突——不能卡在「变基进行中」
     func testInterruptedRebaseIsRolledBackBeforeSyncing() async throws {

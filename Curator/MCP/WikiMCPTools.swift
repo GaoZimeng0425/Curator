@@ -344,6 +344,8 @@ enum WikiMCPTools {
                 return ("not_found: 条目文件不存在（外部移动过？）", true)
             case .missingPath:
                 return ("io_error: 条目缺少路径", true)
+            case .duplicate:
+                return ("io_error: 移动失败 — \(error.localizedDescription)", true)
             }
         } catch {
             return ("io_error: 移动失败 — \(error)", true)

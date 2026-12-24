@@ -116,7 +116,7 @@ struct WikiSidebarView: View {
         .sheet(isPresented: $showPendingConfirm) {
             PendingConfirmSheet()
         }
-        .alert("无法解析的文件", isPresented: $showFailures) {
+        .alert("没有列出来的文件", isPresented: $showFailures) {
             Button("打开资料库目录") { NSWorkspace.shared.open(library.root) }
             Button("好", role: .cancel) {}
         } message: {
@@ -215,14 +215,14 @@ struct WikiSidebarView: View {
             showFailures = true
         } label: {
             SidebarRowLabel(
-                title: "\(count) 个文件无法解析",
+                title: "\(count) 个文件没有列出来",
                 symbol: "exclamationmark.triangle.fill",
                 tint: Design.Palette.danger
             )
             .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(count) 个文件无法解析，查看详情")
+        .accessibilityLabel("\(count) 个文件没有列出来，查看详情")
         .accessibilityIdentifier("wiki-parse-failures")
     }
 

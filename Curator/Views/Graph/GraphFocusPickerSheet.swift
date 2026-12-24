@@ -165,7 +165,7 @@ struct GraphWikiDetailPanel: View {
                 .lineLimit(2)
             Spacer(minLength: Design.Spacing.sm)
             Design.GlassButton(copiedPrompt ? "✓ 已复制" : "复制更新提示", prominent: true) {
-                let itemsByID = Dictionary(uniqueKeysWithValues: library.items.map { ($0.id, $0) })
+                let itemsByID = WikiGraph.itemsByID(library.items)
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(audit.agentPrompt(for: issue, itemsByID: itemsByID), forType: .string)
                 copiedPrompt = true

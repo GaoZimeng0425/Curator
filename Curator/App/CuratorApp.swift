@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 
 // MARK: - 主窗口呈现协调（热键必须把 Curator 带到前台）
@@ -98,12 +99,7 @@ struct CuratorApp: App {
         // 测试宿主与 --curator-* 启动不探测环境、不起定时器（同热键 / 端口的口径）
         let syncCenter = GitHubSyncCenter(rootProvider: { library.root }, toolchain: LocalSyncToolchain())
         _syncCenter = State(initialValue: syncCenter)
-        library.onWrite = { [weak syncCenter] in syncCenter?.noteLocalWrite() }
-        library.onRootChange = { [weak syncCenter] in syncCenter?.rootDidChange() }
-        syncCenter.onRemoteChanges = { [weak library] in library?.refresh() }
-        if !Self.isTestLaunch {
-            syncCenter.start()
-        }
+        Self.connectSync(syncCenter, library: library, sourceBrowser: sourceBrowser)
         // 热键全同步（NFR2.1）：直接开快捷收录面板（剪贴板预填在 requestBegin 内）；
         // 面板浮在当前应用之上，不再把主窗口拽到前台
         let hotkeyCenter = GlobalHotkeyCenter(onTrigger: Self.makeHotkeyTrigger(quickCapture: quickCapture))
@@ -271,6 +267,35 @@ struct CuratorApp: App {
                 seed: page?.url?.absoluteString,
                 title: page?.pageTitle
             )
+        }
+    }
+
+    // MARK: GitHub 同步接线
+
+    private static func connectSync(_ syncCenter: GitHubSyncCenter, library: WikiLibrary, sourceBrowser: SourceBrowser) {
+        library.onWrite = { [weak syncCenter] in syncCenter?.noteLocalWrite() }
+        library.onRootChange = { [weak syncCenter, weak sourceBrowser] in
+            syncCenter?.rootDidChange()
+            sourceBrowser?.reloadSavedLists()
+        }
+        syncCenter.onRemoteChanges = { [weak library, weak sourceBrowser] in
+            library?.refresh()
+            sourceBrowser?.reloadSavedLists()
+        }
+        if !isTestLaunch {
+            adoptLegacySourceLists(into: sourceBrowser.store)
+            syncCenter.start()
+        }
+    }
+
+    /// 2026-12-24 之前来源列表存在 App Support：启动时搬进资料库，好随资料库同步。
+    /// 没搬成不挡启动，旧文件还在，下次启动再试
+    private static func adoptLegacySourceLists(into store: SourceSnapshotStore) {
+        do {
+            try store.adoptLegacyLists()
+        } catch {
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Curator", category: "sources")
+                .error("来源列表没搬进资料库：\(error.localizedDescription, privacy: .public)")
         }
     }
 
