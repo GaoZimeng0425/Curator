@@ -139,6 +139,51 @@ final class ImageViewerModelTests: XCTestCase {
         XCTAssertEqual(stage.model.frame(ofPage: 0).minY, 650, "落回点开它的那个位置")
     }
 
+    // MARK: 鼠标（图是 2:1，在 1000×700 的窗口里上下各留 100 点黑底）
+
+    func testClickingTheBackdropClosesClickingTheImageDoesNot() throws {
+        let stage = try Stage(count: 1)
+        try stage.window.clickViewer(at: Stage.center)
+        XCTAssertTrue(stage.model.isOpen, "点在图上不关")
+        XCTAssertEqual(stage.model.zoom, .fit)
+        try stage.window.clickViewer(at: Stage.backdrop)
+        XCTAssertFalse(stage.model.isOpen, "点黑底关掉")
+    }
+
+    func testDoubleClickInTheViewerZoomsInAndOut() throws {
+        let stage = try Stage(count: 1)
+        try stage.window.clickViewer(at: Stage.center)
+        try stage.window.clickViewer(at: Stage.center, count: 2)
+        XCTAssertEqual(stage.model.frame(ofPage: 0).size, CGSize(width: 2000, height: 1000))
+        try stage.window.clickViewer(at: Stage.center)
+        try stage.window.clickViewer(at: Stage.center, count: 2)
+        XCTAssertEqual(stage.model.zoom, .fit)
+        XCTAssertTrue(stage.model.isOpen)
+    }
+
+    /// 双击原图：第一下打开大图，第二下才落到大图上
+    func testRestOfTheClicksThatOpenedItAreIgnored() throws {
+        let stage = try Stage(count: 1)
+        try stage.window.clickViewer(at: Stage.center, count: 2)
+        XCTAssertEqual(stage.model.zoom, .fit, "不变成放大")
+        try stage.window.clickViewer(at: Stage.backdrop, count: 2)
+        XCTAssertTrue(stage.model.isOpen, "落在黑底上也不关")
+        try stage.window.clickViewer(at: Stage.backdrop, count: 3)
+        XCTAssertTrue(stage.model.isOpen, "三连击同样")
+        try stage.window.clickViewer(at: Stage.backdrop)
+        XCTAssertFalse(stage.model.isOpen, "之后单独点一下黑底照常关")
+    }
+
+    func testDraggingPansAndNeverCloses() throws {
+        let stage = try Stage(count: 1)
+        try stage.window.clickViewer(at: Stage.backdrop, draggingTo: NSPoint(x: 260, y: 40))
+        XCTAssertTrue(stage.model.isOpen, "在黑底上拖一下不算点按")
+        try stage.window.clickViewer(at: Stage.center)
+        try stage.window.clickViewer(at: Stage.center, count: 2)
+        try stage.window.clickViewer(at: Stage.center, draggingTo: NSPoint(x: 560, y: 330))
+        XCTAssertEqual(stage.model.zoom.offset, CGSize(width: 60, height: 20), "图跟着手走")
+    }
+
     // MARK: 键盘与窗口
 
     func testEscapeClosesOnlyTheViewer() async throws {
@@ -198,6 +243,10 @@ private final class Stage {
         case escape = "\u{1B}"
         case letter = "a"
     }
+
+    /// 窗口坐标（左下角原点）：图的正中、图下方的黑底
+    static let center = NSPoint(x: 500, y: 350)
+    static let backdrop = NSPoint(x: 200, y: 40)
 
     let window: NSWindow
     let center: ImageViewerCenter

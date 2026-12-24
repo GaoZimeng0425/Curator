@@ -49,6 +49,35 @@ final class StubHome: ImageViewerHome {
     func remeasure() {}
 }
 
+extension NSWindow {
+    /// 合成一次鼠标按下、（拖动、）抬起，直接交给大图的事件面；窗口不上屏，也不经系统事件队列。
+    /// count = 连击里的第几下
+    func clickViewer(at point: NSPoint, count: Int = 1, draggingTo end: NSPoint? = nil) throws {
+        let canvas = try XCTUnwrap(contentView?.superview)
+        canvas.layoutSubtreeIfNeeded()
+        let surface = try XCTUnwrap(canvas.hitTest(point) as? ImageViewerEventView, "\(point) 点到的不是大图")
+        try surface.mouseDown(with: mouse(.leftMouseDown, at: point, count: count))
+        if let end {
+            try surface.mouseDragged(with: mouse(.leftMouseDragged, at: end, count: count))
+        }
+        try surface.mouseUp(with: mouse(.leftMouseUp, at: end ?? point, count: count))
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: NSPoint, count: Int) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: type,
+            location: point,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: count,
+            pressure: 1
+        ))
+    }
+}
+
 /// 一页渲染好的正文
 @MainActor
 final class MarkdownPage {

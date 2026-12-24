@@ -250,12 +250,12 @@ final class ImageViewerEventView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = location(event)
-        press = Press(start: point, last: point, moved: false)
+        // 连击里只有第一下算点按：第二下只管放大缩小；双击原图时第一下已经把大图打开，
+        // 剩下的几下落到这里，不能当成点黑底又关掉
+        press = Press(start: point, last: point, moved: event.clickCount > 1)
         if event.clickCount == 1 {
             sawFirstClick = true
         } else if event.clickCount == 2, sawFirstClick {
-            // 双击只管放大缩小，抬手时不再当点按
-            press = Press(start: point, last: point, moved: true)
             sawFirstClick = false
             model.toggleZoom(at: point)
         }

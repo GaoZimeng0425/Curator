@@ -67,6 +67,39 @@ final class DetailImageGalleryTests: XCTestCase {
         )
     }
 
+    /// 封面单击就开，手快成了双击时第二下落在大图上；封面靠边，那一点在放大后的图外面
+    func testDoubleClickingTheCoverLeavesTheViewerOpen() async throws {
+        let (gallery, _) = try await detail()
+        gallery.coverView?.frame = NSRect(x: 700, y: 620, width: 200, height: 60)
+        let viewer = ImageViewerCenter(loader: StubLoader(failures: 0))
+        gallery.openCover(in: viewer) { _ in }
+        let model = try XCTUnwrap(viewer.model)
+        model.arrive()
+        let point = NSPoint(x: 800, y: 650)
+        XCTAssertFalse(model.frame(ofPage: 0).contains(CGPoint(x: 800, y: 50)), "前提：这一点在图外面")
+        try window.clickViewer(at: point, count: 2)
+        XCTAssertTrue(model.isOpen)
+        XCTAssertEqual(model.zoom, .fit)
+    }
+
+    /// 正文图要先截图再开，双击的两下可能都落在正文里
+    func testDoubleClickingABodyImageOpensOnce() async throws {
+        let (gallery, page) = try await detail()
+        let viewer = ImageViewerCenter(loader: StubLoader(failures: 0))
+        var clicks = 0
+        page.coordinator.onOpenImage = { clicked, all in
+            clicks += 1
+            gallery.openBody(clicked, among: all, in: viewer) { _ in }
+        }
+        await page.run("(document.images[1].click(), document.images[1].click())")
+        await page.wait { clicks == 2 && viewer.model != nil }
+        let model = try XCTUnwrap(viewer.model)
+        model.arrive()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(viewer.model === model, "第二下不会再开一个")
+        XCTAssertTrue(model.isOpen)
+    }
+
     func testCoverScrolledOutOfViewHasNowhereToLand() {
         let scroll = NSScrollView(frame: content.bounds)
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 3000))
