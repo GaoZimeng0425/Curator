@@ -15,7 +15,8 @@ enum WikiMCPToolDefinitions {
     private static let searchDefinition: [String: Any] = [
         "name": "search",
         "title": "搜索资料库",
-        "description": "全文+标签子串匹配（标题/描述/正文/标签/链接），按收录时间倒序返回 markdown 列表。",
+        "description": "按字面找条目：标题 / 标签 / 链接 / 描述 / 正文里包含这个词就算命中，标题命中排最前。不认近义词和错字，"
+            + "中文、英文、近义词分开各搜一次；空格隔开的几个词要同时命中。找某一个有名字的东西直接用它；查一个主题先看 wiki_list 和 tree。",
         "inputSchema": objectSchema(
             properties: [
                 "query": ["type": "string", "description": "搜索关键词，如 「终端」「swift」「#ui」中的 ui"],
@@ -28,8 +29,15 @@ enum WikiMCPToolDefinitions {
     private static let treeDefinition: [String: Any] = [
         "name": "tree",
         "title": "目录树",
-        "description": "返回资料库真实磁盘层级（每目录条目数，含 _inbox 待整理计数）。",
-        "inputSchema": objectSchema(properties: [:], required: []),
+        "description": "按目录逐层找条目。不带 dir：全库的目录与条数（含 _inbox 待整理计数）。带 dir：打开那个目录，"
+            + "列出子目录，以及直接放在里面的条目（id、标题、一句话），每页最多 200 条。查一个主题时，先看 wiki_list 有没有综述，没有再用它；找某一个有名字的东西直接用 search。",
+        "inputSchema": objectSchema(
+            properties: [
+                "dir": ["type": "string", "description": "要打开的目录，写从资料库根开始的完整路径，如 「开发/数据库」；缺省 = 全库"],
+                "offset": ["type": "integer", "description": "条目的起始位置，默认 0；只在带 dir 时有用", "minimum": 0],
+            ],
+            required: []
+        ),
     ]
 
     private static let listInboxDefinition: [String: Any] = [

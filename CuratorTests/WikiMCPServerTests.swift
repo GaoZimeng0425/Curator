@@ -310,6 +310,7 @@ final class WikiMCPServerTests: XCTestCase {
         let body = (text?.first?["text"] as? String) ?? ""
         XCTAssertTrue(body.contains("整理手册"), "about 必须返回完整手册")
         XCTAssertTrue(body.contains("propose_move"), "about 必须点明拿不准→propose_move")
+        XCTAssertTrue(body.contains("## 怎么找东西"), "about 必须写明什么时候看目录、什么时候搜")
     }
 
     // MARK: 辅助
@@ -382,6 +383,69 @@ extension WikiMCPServerTests {
     /// list_inbox 清单里的条目行数（每条一行「- `id`」）
     private func inboxEntryCount(_ text: String) -> Int {
         text.components(separatedBy: "\n- `").count - 1
+    }
+}
+
+// MARK: - tree 带 dir：打开一个目录（2026-12-25）
+
+extension WikiMCPServerTests {
+    private func createItem(_ title: String, in dir: String) async {
+        let created = await tool("create", ["title": title, "description": "\(title)的一句话"])
+        guard dir != "_inbox", let id = firstHexId(in: toolText(created)) else { return }
+        _ = await tool("move", ["id": id, "dest_dir": dir])
+    }
+
+    func testTreeOpensLeafDirectoryWithOneLiners() async {
+        await createItem("甲", in: "开发/数据库")
+        await createItem("乙", in: "开发/工具")
+        let text = await toolText(tool("tree", ["dir": "开发/数据库"]))
+        XCTAssertTrue(text.hasPrefix("开发/数据库/ — 1 条："), text)
+        XCTAssertTrue(text.contains("**甲** — 甲的一句话"), text)
+        XCTAssertFalse(text.contains("乙"), "只列这个目录里的")
+        // 首尾斜杠照样认
+        let slashed = await toolText(tool("tree", ["dir": "/开发/数据库/"]))
+        XCTAssertEqual(slashed, text)
+    }
+
+    func testTreeOpensParentWithSubdirectoriesAndDirectItems() async {
+        await createItem("甲", in: "开发/数据库")
+        await createItem("丙", in: "开发")
+        let text = await toolText(tool("tree", ["dir": "开发"]))
+        XCTAssertTrue(text.hasPrefix("开发/ — 2 条（含子目录）："), text)
+        XCTAssertTrue(text.contains("- 数据库/ — 1 条"), text)
+        XCTAssertTrue(text.contains("直接放在这一层的 1 条："), text)
+        XCTAssertTrue(text.contains("**丙**"), text)
+        XCTAssertFalse(text.contains("**甲**"), "子目录里的条目要打开子目录才列")
+    }
+
+    func testTreeOfParentWithoutDirectItemsPointsToSubdirectory() async {
+        await createItem("甲", in: "开发/数据库")
+        let text = await toolText(tool("tree", ["dir": "开发"]))
+        XCTAssertTrue(text.contains("这一层没有直接放条目"), text)
+        XCTAssertTrue(text.contains("如 开发/数据库"), text)
+    }
+
+    func testTreeOpensInboxAndPages() async {
+        let empty = await tool("tree", ["dir": "_inbox"])
+        XCTAssertFalse(toolIsError(empty))
+        XCTAssertTrue(toolText(empty).contains("待整理为空"))
+        for title in ["甲", "乙", "丙"] {
+            await createItem(title, in: "_inbox")
+        }
+        let tail = await toolText(tool("tree", ["dir": "_inbox", "offset": 2]))
+        XCTAssertEqual(inboxEntryCount(tail), 1, tail)
+        XCTAssertTrue(tail.contains("（本页第 3–3 条，共 3 条；用 offset 翻页）"), tail)
+    }
+
+    func testTreeRejectsUnknownAndEscapingDirectory() async {
+        await createItem("甲", in: "开发/数据库")
+        // 同前缀的名字不算同一个目录
+        let unknown = await tool("tree", ["dir": "开发/数据"])
+        XCTAssertTrue(toolIsError(unknown))
+        XCTAssertTrue(toolText(unknown).hasPrefix("not_found:"), toolText(unknown))
+        let escape = await tool("tree", ["dir": "../别处"])
+        XCTAssertTrue(toolIsError(escape))
+        XCTAssertTrue(toolText(escape).hasPrefix("invalid_params:"), toolText(escape))
     }
 }
 

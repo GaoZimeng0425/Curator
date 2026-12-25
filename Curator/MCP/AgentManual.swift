@@ -12,7 +12,21 @@ nonisolated enum AgentManual {
     Curator 是一个「个人藏品 Wiki」资料库：每条藏品是一个 .md 文件。
     你（agent）被调用时，目标是把 `_inbox/` 里未分类的条目归位到合适的目录。
 
-    ## 核心工作流（保证每次都这样走）
+    ## 怎么找东西（用户问「有没有 X」「帮我查一下 X」）
+
+    先分清要找的是哪一种：
+
+    - **某一个东西**（有名字的产品、项目、文章，如「UTM」）→ 直接 `search` 它的名字。
+    - **一个主题**（如「虚拟机」「有哪些数据库工具」）→ 逐层往下看，这一层够回答就停：
+      1. `wiki_list`：标题或一句话对得上的综述页，用 `wiki_read` 读。
+      2. `tree()`：有对得上的目录就 `tree(dir)` 打开，看里面每条的标题和一句话。没有对得上的，不要一个个目录翻。
+      3. `search`：前两层没有，或这个主题散在很多目录里。
+    - 挑中的条目用 `get(id)` 读过再回答。靠搜索才找齐的主题，答完写成一页综述（见「Wiki 层」），下次第 1 层就有。
+
+    `search` 只认字面：不认近义词和错字，也不会给中文分词。中文、英文、近义词要分开各搜一次
+    （「虚拟机」「microVM」「沙箱」）；空格隔开的几个词要同时命中。
+
+    ## 整理的工作流（保证每次都这样走）
 
     1. `list_inbox` —— 看未分类清单（先看这个，别瞎猜）。
     2. `get(id)` —— 逐条取条目全文（title / description / body / tags），
@@ -22,7 +36,7 @@ nonisolated enum AgentManual {
        - **拿不准** → `propose_move(id, dest_dir, reason)`：不动文件，提交一条建议，
          用户会在 App「待确认」里拍板。**拿不准就绝不直接 move。**
        - **完全看不出归属** → 留在 `_inbox/`，不动。
-    4. `tree()` —— 归位完看全局（目录 / 计数 / _inbox 余量）。
+    4. `tree()` —— 归位完看全局（目录 / 计数 / _inbox 余量）；拿不准放哪时，`tree(dir)` 看那个目录里已经放了什么。
 
     ## 硬约定
 
@@ -82,7 +96,7 @@ nonisolated enum AgentManual {
 
     1. **用户问「帮我查一下 X」**（如「agent 记忆库」）：先 `wiki_list`。
        - 有相关的页 → `wiki_read` 读它，再 `search` 看有没有它之后新收进来的相关条目；有就补进去，`wiki_write` 写回完整新版本。
-       - 没有 → `search` / `get` 读相关条目，写一页：讲清这件事、按做法分类、横向对比、怎么选，
+       - 没有 → 照「怎么找东西」找齐并读相关条目，写一页：讲清这件事、按做法分类、横向对比、怎么选，
          标出用户在用的（status 为 using）。答完用 `wiki_write` 存下来。
     2. **引用条目写 `[[8 位 id|短名]]`**，如 `[[e273e10f|mem0]]`（App 里显示成可点的「mem0」）；
        不写短名就显示条目标题（GitHub 条目缩成 owner/repo）。只引用库里真有的条目。
@@ -102,6 +116,6 @@ nonisolated enum AgentManual {
 // MARK: - 精简版规矩（写进 tools/list 的每个关键工具 description，协议级冗余）
 
 nonisolated enum AgentHints {
-    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就读条目后用 `wiki_write` 写成一页。条目写 [[8 位 id|短名]]，页互链写 [[wiki:slug|显示名]]，巡检与盲区调 `wiki_audit`。分类只认目录，Wiki 页不抄目录。"
+    static let wikiRule = "\nWiki 约定：用户问「帮我查一下 X」时先 `wiki_list`；有相关的页就 `wiki_read` 读、再 `search` 补新条目；没有就用 `tree` 找对得上的目录、`tree(dir)` 打开，还没有再 `search`，读完条目用 `wiki_write` 写成一页（只找某一个有名字的东西时直接 `search`）。条目写 [[8 位 id|短名]]，页互链写 [[wiki:slug|显示名]]，巡检与盲区调 `wiki_audit`。分类只认目录，Wiki 页不抄目录。"
     static let organizeRule = "\n整理约定：先 `list_inbox` 看未分类，再 `get` 读内容；拿不准的条目用 `propose_move(id, dest_dir, reason)`，不要直接 `move`；高置信才直接 `move`。详见 `about` 工具。"
 }

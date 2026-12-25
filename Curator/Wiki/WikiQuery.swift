@@ -86,20 +86,20 @@ nonisolated enum WikiQuery {
     }
 
     /// 词在条目里命中的最高权重字段；未命中 = nil。
-    static func bestField(_ item: WikiItem, term: String) -> SearchField? {
-        if item.title.lowercased().contains(term) {
+    static func bestField(_ item: WikiItem, term: SearchTerm) -> SearchField? {
+        if term.occurs(in: item.title) {
             return .title
         }
-        if item.tags.contains(where: { $0.lowercased().contains(term) }) {
+        if item.tags.contains(where: term.occurs(in:)) {
             return .tag
         }
-        if item.url?.lowercased().contains(term) == true {
+        if let url = item.url, term.occurs(in: url) {
             return .url
         }
-        if item.description?.lowercased().contains(term) == true {
+        if let description = item.description, term.occurs(in: description) {
             return .description
         }
-        if item.body.lowercased().contains(term) {
+        if term.occurs(in: item.body) {
             return .body
         }
         return nil
@@ -107,7 +107,7 @@ nonisolated enum WikiQuery {
 
     /// 多词 AND 加权总分：每词取最高命中字段计分求和；任一词未命中 → nil。
     /// 单词即退化为「子串命中 + 字段权重」，与旧口径兼容。
-    static func score(_ item: WikiItem, terms: [String]) -> Int? {
+    static func score(_ item: WikiItem, terms: [SearchTerm]) -> Int? {
         guard !terms.isEmpty else { return 0 }
         var total = 0
         for term in terms {
@@ -119,9 +119,14 @@ nonisolated enum WikiQuery {
 
     /// 是否命中（兼容口径）：所有词都命中。
     static func searchMatches(_ item: WikiItem, query: String) -> Bool {
-        let terms = terms(of: query)
+        let terms = terms(of: query).map { SearchTerm($0) }
         guard !terms.isEmpty else { return true }
         return score(item, terms: terms) != nil
+    }
+
+    /// 搜全库，在后台线程上跑：MCP 与手机端的搜索走这里，不占界面的主线程
+    @concurrent static func search(_ items: [WikiItem], query: String) async -> [WikiItem] {
+        filtered(items, scope: .all, query: query)
     }
 
     static func filtered(_ items: [WikiItem], scope: Scope, query: String) -> [WikiItem] {
@@ -137,7 +142,7 @@ nonisolated enum WikiQuery {
             }
         }
         let scoped = items.filter(inScope)
-        let terms = terms(of: query)
+        let terms = terms(of: query).map { SearchTerm($0) }
         guard !terms.isEmpty else { return scoped }
 
         // 分高在前；同分保持原序（收录时间倒序）——index 提供稳定锚

@@ -98,7 +98,7 @@ final class RemoteReadServer {
             listeners: RemoteReadListeners(
                 handler: { [weak self] route, respond in
                     Task { @MainActor in
-                        self?.handleRoute(route, respond: respond)
+                        await self?.handleRoute(route, respond: respond)
                     }
                 },
                 onCapture: { [weak self] parser, respond in
@@ -222,7 +222,7 @@ final class RemoteReadServer {
     private func handleRoute(
         _ route: RemoteReadRouter.Route,
         respond: @Sendable (Int, String, Data) -> Void
-    ) {
+    ) async {
         switch route {
         case .tree:
             respondTree(respond)
@@ -231,7 +231,7 @@ final class RemoteReadServer {
         case let .item(id):
             respondItem(id: id, respond: respond)
         case let .search(query, page, pageSize):
-            respondSearch(query: query, page: page, pageSize: pageSize, respond: respond)
+            await respondSearch(query: query, page: page, pageSize: pageSize, respond: respond)
         case let .image(id, _):
             respondImage(id: id, respond: respond)
         case .tags:
@@ -371,8 +371,8 @@ final class RemoteReadServer {
         page: Int,
         pageSize: Int,
         respond: @Sendable (Int, String, Data) -> Void
-    ) {
-        let ranked = WikiQuery.filtered(library.items, scope: .all, query: query)
+    ) async {
+        let ranked = await WikiQuery.search(library.items, query: query)
         let (slice, meta) = RemoteReadModels.paginate(ranked, page: page, pageSize: pageSize)
         let response = RemoteReadModels.SearchResponse(
             items: slice.map(RemoteReadModels.summary(of:)),

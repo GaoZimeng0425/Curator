@@ -18,8 +18,8 @@ enum WikiMCPTools {
         capture: WikiCaptureService
     ) async -> (String, Bool) {
         switch name {
-        case "search": search(arguments, in: library)
-        case "tree": tree(in: library)
+        case "search": await search(arguments, in: library)
+        case "tree": tree(arguments, in: library)
         case "list_inbox": listInbox(arguments, in: library)
         case "get": get(arguments, in: library)
         case "create": await create(arguments, library: library, capture: capture)
@@ -41,52 +41,27 @@ enum WikiMCPTools {
 
     // MARK: search
 
-    private static func search(_ args: [String: Any], in library: WikiLibrary) -> (String, Bool) {
+    private static func search(_ args: [String: Any], in library: WikiLibrary) async -> (String, Bool) {
         guard let query = (args["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !query.isEmpty
         else {
             return ("invalid_params: query 不能为空", true)
         }
         let limit = min(max(1, (args["limit"] as? Int) ?? 20), 100)
-        let terms = WikiQuery.terms(of: query)
-        let hits = WikiQuery.filtered(library.items, scope: .all, query: query).prefix(limit)
+        let terms = WikiQuery.terms(of: query).map { SearchTerm($0) }
+        let hits = await WikiQuery.search(library.items, query: query).prefix(limit)
         guard !hits.isEmpty else {
             return ("未找到匹配「\(query)」的条目。", false)
         }
         var lines = ["共 \(hits.count) 条（query: \(query)，多词 AND · 标题100/标签60/链接40/描述30/正文10，分高在前）："]
         for item in hits {
-            let summary = item.description?.nonEmpty
-                ?? item.body.split(separator: "\n").first.map(String.init)
-                ?? ""
             let annotation = terms.map { term in
-                "\(term):\(WikiQuery.bestField(item, term: term)?.label ?? "?")"
+                "\(term.text):\(WikiQuery.bestField(item, term: term)?.label ?? "?")"
             }.joined(separator: " ")
             let score = WikiQuery.score(item, terms: terms) ?? 0
-            lines.append("- `\(item.id)` · \(item.path) · **\(item.title)** — \(truncate(summary, 80))（\(annotation) · \(score)分）")
+            lines.append("- `\(item.id)` · \(item.path) · **\(item.title)** — \(oneLiner(item))（\(annotation) · \(score)分）")
         }
         return (lines.joined(separator: "\n"), false)
-    }
-
-    // MARK: tree
-
-    private static func tree(in library: WikiLibrary) -> (String, Bool) {
-        var lines = ["资料库目录树（每目录条目数，含子目录）："]
-        lines.append("- _inbox/（待整理） — \(library.inboxCount) 条")
-        let nodes = library.tree
-        if nodes.isEmpty {
-            lines.append("（暂无已归位的分层目录）")
-        } else {
-            render(nodes, depth: 0, into: &lines)
-        }
-        return (lines.joined(separator: "\n"), false)
-    }
-
-    private static func render(_ nodes: [WikiTree.Node], depth: Int, into lines: inout [String]) {
-        let indent = String(repeating: "  ", count: depth + 1)
-        for node in nodes {
-            lines.append("\(indent)- \(node.name)/ — \(node.count) 条")
-            render(node.children, depth: depth + 1, into: &lines)
-        }
     }
 
     // MARK: list_inbox
@@ -97,14 +72,14 @@ enum WikiMCPTools {
             return ("待整理为空 ✓（_inbox 无条目）", false)
         }
         // offset 钳到总数：越界（含超大值）就是一页空的，后面 offset + 页长也不会溢出
-        let offset = min(inboxOffset(args), pending.count)
-        let page = pending.dropFirst(offset).prefix(inboxPageSize)
+        let offset = min(pageOffset(args), pending.count)
+        let page = pending.dropFirst(offset).prefix(pageSize)
         var lines = ["待整理 \(pending.count) 条："]
         for item in page {
             let url = item.url ?? "(无链接)"
             lines.append("- `\(item.id)` · **\(item.title)** · \(url)")
         }
-        if let hint = inboxPageHint(offset: offset, shown: page.count, total: pending.count) {
+        if let hint = pageHint(offset: offset, shown: page.count, total: pending.count) {
             lines.append(hint)
         }
         return (lines.joined(separator: "\n"), false)
@@ -382,6 +357,14 @@ enum WikiMCPTools {
         return lowered
     }
 
+    /// 清单里跟在标题后面的一句话：描述；没写描述的用正文第一行
+    static func oneLiner(_ item: WikiItem) -> String {
+        let text = item.description?.nonEmpty
+            ?? item.body.split(separator: "\n", maxSplits: 1).first.map(String.init)
+            ?? ""
+        return truncate(text, 80)
+    }
+
     nonisolated static func truncate(_ text: String, _ limit: Int) -> String {
         let collapsed = text
             .replacingOccurrences(of: "\n", with: " ")
@@ -511,19 +494,19 @@ extension WikiMCPTools {
     }
 }
 
-// MARK: - list_inbox 翻页（纯函数）
+// MARK: - 清单翻页（list_inbox 与 tree 共用，纯函数）
 
 extension WikiMCPTools {
-    /// list_inbox 每页最多列这么多条
-    nonisolated static let inboxPageSize = 200
+    /// 每页最多列这么多条
+    nonisolated static let pageSize = 200
 
-    /// list_inbox 的 offset：整数；缺省或类型不对 = 0，负数当 0
-    nonisolated static func inboxOffset(_ args: [String: Any]) -> Int {
+    /// offset：整数；缺省或类型不对 = 0，负数当 0
+    nonisolated static func pageOffset(_ args: [String: Any]) -> Int {
         max(0, (args["offset"] as? Int) ?? 0)
     }
 
     /// 清单没显示全（前面跳过了、或后面还有）时的一行翻页提示；显示全了 = nil
-    nonisolated static func inboxPageHint(offset: Int, shown: Int, total: Int) -> String? {
+    nonisolated static func pageHint(offset: Int, shown: Int, total: Int) -> String? {
         guard offset > 0 || offset + shown < total else { return nil }
         guard shown > 0 else {
             return "（本页无条目，共 \(total) 条；offset 超出范围，用 offset 翻页）"

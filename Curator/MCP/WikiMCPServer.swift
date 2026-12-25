@@ -211,7 +211,7 @@ final class WikiMCPServer {
             "capabilities": ["tools": [:]],
             "_meta": serverInfoMeta,
             "instructions": "Curator = 个人藏品库（markdown 文件树）。整理流程：先 list_inbox 看待整理，search/get 读条目，move 归位到目录；"
-                + "create 收录新条目；不确定时先 tree 了解层级；delete 会进废纸篓。"
+                + "create 收录新条目；找某一个有名字的东西直接 search，查一个主题先 wiki_list、再 tree / tree(dir)、最后 search；delete 会进废纸篓。"
                 + "同步进「待整理」的条目：list_inbox 翻页读，move_many 批量归位。"
                 + "Wiki 层：用户问「帮我查一下 X」时先 wiki_list / wiki_read 看有没有现成的主题页，没有就读条目后 wiki_write 写成一页；条目写 [[8 位 id]]，页互链写 [[wiki:slug]]，巡检与盲区调 wiki_audit。",
             "cacheScope": "public",
