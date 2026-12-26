@@ -112,13 +112,12 @@ struct SourceBottomBar: View {
             if browser.isSelecting {
                 selectionBar
             } else if browser.syncingSection == section {
-                Text("正在同步…")
-                    .font(Design.Font.sourceBarButton)
-                    .foregroundStyle(Design.Palette.ink)
-                    .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
-                    .padding(.vertical, Design.Metrics.sourceBarPaddingV)
-                    .modifier(SourceGlassCapsule())
+                loadingBar("正在同步…")
                     .accessibilityIdentifier("source-syncing")
+            } else if browser.isCollecting {
+                // 没进多选、从卡片右键或详情里收的那一条：多选时的进度条不在，这里转圈
+                loadingBar("正在收藏…")
+                    .accessibilityIdentifier("source-collecting")
             } else if let failure = syncFailureText {
                 noticeBar(failure)
                     .accessibilityIdentifier("source-sync-failure")
@@ -130,6 +129,7 @@ struct SourceBottomBar: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .animation(Design.Motion.toast, value: notice)
         .animation(Design.Motion.toast, value: browser.syncingSection)
+        .animation(Design.Motion.toast, value: browser.isCollecting)
         .animation(Design.Motion.toast, value: browser.syncFailure(in: section))
         .accessibilityIdentifier("source-bottom-bar")
     }
@@ -212,6 +212,20 @@ struct SourceBottomBar: View {
         .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
         .padding(.vertical, Design.Metrics.sourceBarPaddingV)
         .contentShape(Rectangle())
+    }
+
+    private func loadingBar(_ text: String) -> some View {
+        HStack(spacing: Design.Spacing.sm) {
+            ProgressView()
+                .controlSize(.small)
+            Text(text)
+                .font(Design.Font.sourceBarButton)
+                .foregroundStyle(Design.Palette.ink)
+        }
+        .padding(.horizontal, Design.Metrics.sourceBarPaddingH)
+        .padding(.vertical, Design.Metrics.sourceBarPaddingV)
+        .modifier(SourceGlassCapsule())
+        .accessibilityElement(children: .combine)
     }
 
     private func noticeBar(_ text: String) -> some View {

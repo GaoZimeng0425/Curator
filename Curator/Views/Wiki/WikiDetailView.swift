@@ -23,11 +23,9 @@ struct WikiDetailView: View {
 
     @State private var loadedID: String?
     @State private var localEditing = false
-    @State private var draftTitle = ""
-    @State private var draftDescription = ""
-    @State private var draftTags = ""
-    @State private var draftNote = ""
-    @State private var draftBody = ""
+    @State private var draft = ItemDraft()
+    /// 草稿上次读入或存下时的样子：和它不同的字段才是用户改的，才写回
+    @State private var savedDraft = ItemDraft()
     @State private var saveTask: Task<Void, Never>?
     @State private var pendingDelete: WikiItem?
     /// 就地保存失败走系统弹窗（原 toast 的错误分支）
@@ -113,11 +111,18 @@ struct WikiDetailView: View {
                     .id(item.id)
                     .onAppear { load(item) }
                     .onDisappear { flush() }
+                    // 正在编辑时正文在库里被换了（重新收集 / agent）：用户没动过正文就跟上，动过的以用户的为准
+                    .onChange(of: item.body) { _, body in
+                        if draft.body == savedDraft.body {
+                            draft.body = body
+                            savedDraft.body = body
+                        }
+                    }
             } else {
                 // 空选态也包一层不可滚的 ScrollView：系统只在有滚动视图时用柔和的边缘效果，
                 // 没有滚动视图时工具栏退回深色底 ＋ 亮分隔线，盖住 ToolbarBand（2026-11-26 实测）
                 ScrollView {
-                    emptySelection
+                    noSelection
                         .containerRelativeFrame([.horizontal, .vertical])
                 }
                 .scrollDisabled(true)
@@ -179,6 +184,9 @@ struct WikiDetailView: View {
         .onChange(of: isEditing) { wasEditing, editing in
             if wasEditing, !editing {
                 flush()
+            } else if editing, let item = displayedItem {
+                // 打开以后正文可能刚被后台补上、或被 agent 改过：开始编辑时按库里现在的来
+                loadDraft(item)
             }
         }
         .confirmationDialog(
@@ -411,7 +419,7 @@ struct WikiDetailView: View {
     @ViewBuilder
     private func titleView(_ item: WikiItem, compact: Bool) -> some View {
         if isEditing {
-            TextField("标题", text: bound(to: $draftTitle))
+            TextField("标题", text: bound(to: $draft.title))
                 .font(Design.Font.detailTitle)
                 .textFieldStyle(.plain)
                 .tint(Design.Palette.accent)
@@ -616,26 +624,7 @@ extension WikiDetailView {
                     .foregroundStyle(Design.Palette.inkTertiary)
             }
 
-            if item.body.isEmpty {
-                // 没正文且这类页面本来会抓正文的：就地出「重新收集」（2026-11-27 用户追加）；
-                // B 站视频页等本来就不抓正文的，仍是一行说明
-                if !isPreview, RecollectAction.isAvailable(for: item) {
-                    RecollectEmptyState(item: item)
-                } else {
-                    Text("（无正文）")
-                        .font(Design.Font.caption)
-                        .foregroundStyle(Design.Palette.inkTertiary)
-                }
-            } else if !remainder.isEmpty {
-                MarkdownBodyView(markdown: remainder, sourceURL: item.url, onOpenItem: pageItemLink, onOpenWikiPage: pageWikiLink)
-                    // 只有这段 Markdown 正文限宽并居中；规格格 / 字段 / 封面与页头一样占满详情栏
-                    // （2026-11-26 用户：「我说了只有正文！亮点什么的不要改」）。
-                    // 文字区宽 = WebView 宽 − 两侧 quoteHang（CSS body 内缩，引用竖线挂进这段空白），
-                    // 所以 WebView 封顶 detailMaxWidth + 2 × quoteHang，外扩回去后文字区正好封顶 detailMaxWidth
-                    .frame(maxWidth: Design.Metrics.detailMaxWidth + Design.Metrics.quoteHang * 2)
-                    .padding(.horizontal, -Design.Metrics.quoteHang)
-                    .frame(maxWidth: .infinity)
-            }
+            bodySection(item, remainder: remainder)
 
             if !item.note.isEmpty {
                 noteView(item.note)
@@ -647,6 +636,48 @@ extension WikiDetailView {
                 WikiBacklinksRow(pages: referencing)
             }
         }
+    }
+
+    /// 没有选中项。启动时先同步 GitHub 再读盘，最多等 30 秒：这时还不知道有没有条目，出骨架，不叫人去选
+    @ViewBuilder
+    private var noSelection: some View {
+        if library.hasLoaded {
+            emptySelection
+        } else {
+            ArticleSkeletonView(label: "正在加载条目", accessibilityID: "wiki-detail-loading")
+                .padding(density.contentPadding)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    @ViewBuilder
+    private func bodySection(_ item: WikiItem, remainder: String) -> some View {
+        if item.body.isEmpty {
+            // 没正文且这类页面本来会抓正文的：就地出「重新收集」（2026-11-27 用户追加）；
+            // B 站视频页等本来就不抓正文的，仍是一行说明
+            if !isPreview, RecollectAction.isAvailable(for: item) {
+                RecollectEmptyState(item: item)
+            } else {
+                Text("（无正文）")
+                    .font(Design.Font.caption)
+                    .foregroundStyle(Design.Palette.inkTertiary)
+            }
+        } else if !isPreview {
+            RefetchableBody(item: item, markdown: remainder) { markdownPage($0, sourceURL: item.url) }
+        } else if !remainder.isEmpty {
+            markdownPage(remainder, sourceURL: item.url)
+        }
+    }
+
+    /// 只有这段 Markdown 正文限宽并居中；规格格 / 字段 / 封面与页头一样占满详情栏
+    /// （2026-11-26 用户：「我说了只有正文！亮点什么的不要改」）。
+    /// 文字区宽 = WebView 宽 − 两侧 quoteHang（CSS body 内缩，引用竖线挂进这段空白），
+    /// 所以 WebView 封顶 detailMaxWidth + 2 × quoteHang，外扩回去后文字区正好封顶 detailMaxWidth
+    private func markdownPage(_ markdown: String, sourceURL: String?) -> some View {
+        MarkdownBodyView(markdown: markdown, sourceURL: sourceURL, onOpenItem: pageItemLink, onOpenWikiPage: pageWikiLink)
+            .frame(maxWidth: Design.Metrics.detailMaxWidth + Design.Metrics.quoteHang * 2)
+            .padding(.horizontal, -Design.Metrics.quoteHang)
+            .frame(maxWidth: .infinity)
     }
 
     private func noteView(_ note: String) -> some View {
@@ -687,22 +718,22 @@ extension WikiDetailView {
     private func editorSection(_ item: WikiItem) -> some View {
         VStack(alignment: .leading, spacing: Design.Spacing.lg) {
             labeledField("一句话描述") {
-                TextField("一句话摘要", text: bound(to: $draftDescription), axis: .vertical)
+                TextField("一句话摘要", text: bound(to: $draft.description), axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(2 ... 4)
             }
             labeledField("标签（逗号分隔）") {
-                TextField("swift, 终端", text: bound(to: $draftTags))
+                TextField("swift, 终端", text: bound(to: $draft.tags))
                     .textFieldStyle(.plain)
             }
             labeledField("笔记") {
-                TextEditor(text: bound(to: $draftNote))
+                TextEditor(text: bound(to: $draft.note))
                     .font(Design.Font.body)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: Design.Metrics.editorNoteMinHeight, maxHeight: Design.Metrics.editorNoteMaxHeight)
             }
             labeledField("正文（Markdown）") {
-                TextEditor(text: bound(to: $draftBody))
+                TextEditor(text: bound(to: $draft.body))
                     .font(Design.Font.code)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: Design.Metrics.editorBodyMinHeight)
@@ -733,11 +764,12 @@ extension WikiDetailView {
         loadedID = item.id
         headerCollapsed = false
         isEditing = false
-        draftTitle = item.title
-        draftDescription = item.description ?? ""
-        draftTags = item.tags.joined(separator: ", ")
-        draftNote = item.note
-        draftBody = item.body
+        loadDraft(item)
+    }
+
+    private func loadDraft(_ item: WikiItem) {
+        draft = ItemDraft(item)
+        savedDraft = draft
     }
 
     private func bound(to state: Binding<String>) -> Binding<String> {
@@ -765,19 +797,9 @@ extension WikiDetailView {
         // 没有可保存的对象，静默跳过——否则 patch 抛 notFound，弹「保存失败」假错（2026-11-23 用户报）
         // 预览的条目不在库里，没什么可保存；它之后被收进库里时，更不能拿这里的草稿去盖刚收录的那条
         guard !isPreview, let id = loadedID, library.item(id: id) != nil else { return }
-        let tags = draftTags
-            .split(whereSeparator: { $0 == "," || $0 == "，" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
         do {
-            _ = try library.patch(
-                id: id,
-                title: draftTitle,
-                description: .some(draftDescription),
-                tags: tags,
-                note: draftNote,
-                body: draftBody
-            )
+            try library.save(draft, since: savedDraft, id: id)
+            savedDraft = draft
         } catch {
             saveErrorText = error.localizedDescription
         }

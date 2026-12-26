@@ -46,7 +46,7 @@ internal fun failureOf(error: Throwable): ImagePhase =
     if (error is NotPictureException) ImagePhase.NotPicture else ImagePhase.Failed
 
 /** 从缓存里取图用不了这么久；晚一点再出转圈，滑列表和翻页时就不会一闪一闪 */
-private const val SPINNER_DELAY_MS = 120L
+internal const val SPINNER_DELAY_MS = 120L
 
 /**
  * 带加载状态的图（2026-12-24）：加载中转圈，失败画 [failed]。封面、图条、小图、缩略图、大图都用它。
@@ -124,7 +124,7 @@ fun RetryHint(fontSize: TextUnit = 12.5.sp) {
     )
 }
 
-/** 图和正文加载时的转圈 */
+/** 小块地方加载时的转圈：图、播放器、按钮 */
 @Composable
 fun LoadingSpinner(size: Dp = 26.dp, color: Color = LocalReaderColors.current.Tint) {
     var visible by remember { mutableStateOf(false) }

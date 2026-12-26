@@ -12,18 +12,6 @@ enum WikiCaptureOutcome {
     case existing(WikiItem)
 }
 
-/// 重新收集的结果（WikiCaptureService.recollect）。
-nonisolated enum RecollectOutcome: Equatable, Sendable {
-    /// 正文已补上
-    case bodyFilled
-    /// 已有正文：正文不动，本次只补了缺的元数据
-    case keptBody
-    /// 试过了但没拿到正文（页面拒绝 / 太短 / 超时 / 设置里关了正文提取）
-    case bodyUnavailable
-    /// 这条本来就不抓正文（B 站视频页走内嵌播放器等）
-    case notExtractable
-}
-
 /// 收录编排端口（文件树时代）：通道/快捷收录只依赖此形状；实现=WikiCaptureService。
 protocol WikiCaptureSubmitting {
     func submit(_ payload: CapturePayload) async throws -> WikiCaptureOutcome
@@ -42,6 +30,10 @@ final class WikiCaptureService: WikiCaptureSubmitting {
     /// 落库后是否自动派后台提取任务（默认开）。单测注入 false 钉确定性：
     /// 提交路径不再等待/触发提取，回填经 enrichBody 直测。
     private let schedulesBackgroundExtraction: Bool
+    /// 每条正在抓 / 上次没抓到的正文，按条目编号记；抓到了就清掉。只在内存里，重启即空
+    private(set) var bodyFetches: [String: BodyFetchStatus] = [:]
+    /// 已有正文的条目重新抓到了新的，等用户点头才换。只在内存里
+    private(set) var pendingReplacements: [BodyReplacement] = []
 
     init(
         library: WikiLibrary,
@@ -158,24 +150,50 @@ final class WikiCaptureService: WikiCaptureSubmitting {
     }
 
     /// 落库后的正文回填：提取 → patch（只补空缺语义——body 已非空即让位，
-    /// 标题只在仍是域名壳占位时才轮到提取标题）。失败静默，不影响条目。
+    /// 标题只在仍是域名壳占位时才轮到提取标题）。失败不弹提示、不影响条目，
+    /// 原因记进 bodyFetches，详情页看得到。
     /// 与 submit 登记处同款门控（B 站视频页跳过）：本方法可被单独调用，不赌调用方。
     func enrichBody(id: String, url: URL) async {
-        guard let articleExtractor,
+        guard let articleExtractor, articleExtractor.isExtractionEnabled,
               ArticleExtractorLogic.shouldExtract(url),
-              let current = library.item(id: id),
-              current.body.isEmpty,
-              let extraction = await articleExtractor.extract(url) else { return }
+              !isFetchingBody(id: id),
+              library.item(id: id)?.body.isEmpty == true else { return }
+        bodyFetches[id] = .fetching(since: .now)
+        let extraction = await articleExtractor.extract(url)
+        // 等的时候这条可能被删了，或者正文已经被写上了（详情页「编辑」、agent 的 update）：有正文就让位
+        guard let current = library.item(id: id), current.body.isEmpty else {
+            bodyFetches[id] = nil
+            return
+        }
+        guard let extraction else {
+            bodyFetches[id] = .failed(.noArticle)
+            return
+        }
         // 标题只补空缺：现行标题还是 placeholder（域名壳）时才轮到提取标题
         let title = (current.title == url.host || current.title.isEmpty) ? extraction.title : nil
-        try? library.patch(id: id, title: title, body: extraction.body)
+        do {
+            _ = try library.patch(id: id, title: title, body: extraction.body)
+            bodyFetches[id] = nil
+        } catch {
+            bodyFetches[id] = .failed(.saveFailed(error.localizedDescription))
+        }
+    }
+
+    /// 这条此刻是不是正在抓正文
+    func isFetchingBody(id: String) -> Bool {
+        if case .fetching = bodyFetches[id] {
+            return true
+        }
+        return false
     }
 
     /// 重新收集：对已在库的条目再走一遍收录（2026-11-27 用户追加「重新收集」——没正文
     /// 的条目补正文）。元数据只补空缺（域名壳标题 / 站点 / 描述 / 封面 / 作者 / 时长），
-    /// 正文为空才提取；与 enrichBody 同口径，用户写过的字段一律不动。
+    /// 用户写过的字段一律不动。已有正文的也能重新抓（2026-12-26 用户：「已经有正文的可以重新拉取」）：
+    /// 只换抓来的原文，摘要留着，换之前先问（confirmReplacement）；没抓到就不动。
     /// 返回 nil = 条目已不在库，或没有可重收的网页链接。
     /// 元数据抓取失败不算错（条目保留原样，正文照旧尝试）；只有落盘失败才抛。
+    /// 进行中与没抓到的原因记进 bodyFetches；这条已经在抓就不另起一次。
     func recollect(id: String) async throws -> RecollectOutcome? {
         guard
             let current = library.item(id: id),
@@ -183,34 +201,102 @@ final class WikiCaptureService: WikiCaptureSubmitting {
             let url = URL(string: raw),
             url.scheme == "http" || url.scheme == "https"
         else { return nil }
-        let extractable = ArticleExtractorLogic.shouldExtract(url)
-
-        let metadata = try? await fetcher.fetch(url)
-        // GitHub / PH 这类条目的正文由抓取器成块给出（## README / ## Product Hunt 介绍）：
-        // 正文为空且抓到了就直接用，格式与首次收录一致；没抓到才走离屏提取
-        let fetchedBody = current.body.isEmpty ? metadata?.body : nil
-        var extraction: ArticleExtraction?
-        if current.body.isEmpty, fetchedBody == nil, extractable, let articleExtractor {
-            extraction = await articleExtractor.extract(url)
+        guard !isFetchingBody(id: id) else { return .alreadyRunning }
+        bodyFetches[id] = .fetching(since: .now)
+        do {
+            let result = try await fetchAndFill(current, rawURL: raw, url: url)
+            bodyFetches[id] = result.failure.map(BodyFetchStatus.failed)
+            return result.outcome
+        } catch {
+            bodyFetches[id] = .failed(.saveFailed(error.localizedDescription))
+            throw error
         }
-        // 上面两次等待期间用户可能正在编辑这条：以最新盘面为准再合并，不覆盖刚写的内容
-        guard var item = library.item(id: id) else { return nil }
-        fillBlanks(&item, with: metadata, url: url)
-        let filled = fillBodyIfEmpty(&item, fetchedBody: fetchedBody, extraction: extraction, rawURL: raw)
-        if item != library.item(id: id) {
-            _ = try library.update(item)
-        }
-
-        if filled {
-            return .bodyFilled
-        }
-        if !item.body.isEmpty {
-            return .keptBody
-        }
-        return extractable ? .bodyUnavailable : .notExtractable
     }
 
     // MARK: 内部
+
+    /// 重新收集的主体：抓网页 →（正文空才）离屏提取 → 合并落盘。failure 只在没拿到正文时有。
+    private func fetchAndFill(
+        _ current: WikiItem,
+        rawURL: String,
+        url: URL
+    ) async throws -> (outcome: RecollectOutcome?, failure: BodyFetchFailure?) {
+        let extractable = ArticleExtractorLogic.shouldExtract(url)
+        let (metadata, fetchError) = await fetchMetadata(url)
+        // GitHub / PH 这类条目的正文由抓取器成块给出（## README / ## Product Hunt 介绍）：
+        // 抓到了就直接用，格式与首次收录一致；没抓到才走离屏提取。
+        // 原文已经是这种区块的只能换成同一种区块，离屏提取给不出，不白等
+        let fetchedBody = metadata?.body
+        let block = BodySource.split(current.body).header ?? fetchedBody.flatMap(BodySource.header(of:))
+        var extraction: ArticleExtraction?
+        if fetchedBody == nil, block == nil, extractable, let articleExtractor {
+            extraction = await articleExtractor.extract(url)
+        }
+        // 上面两次等待期间用户可能正在编辑这条：以最新盘面为准再合并，不覆盖刚写的内容
+        guard var item = library.item(id: current.id) else { return (nil, nil) }
+        fillBlanks(&item, with: metadata, url: url)
+        var outcome: RecollectOutcome?
+        if fillBodyIfEmpty(&item, fetchedBody: fetchedBody, extraction: extraction, rawURL: rawURL) {
+            outcome = .bodyFilled
+        } else if current.body.isEmpty, !item.body.isEmpty {
+            outcome = .keptBody
+        } else if !item.body.isEmpty, let fetched = fetchedBody ?? extraction?.body {
+            outcome = refill(&item, with: fetched)
+        }
+        if item != library.item(id: current.id) {
+            _ = try library.update(item)
+        }
+
+        if let outcome {
+            return (outcome, nil)
+        }
+        guard extractable else { return (.notExtractable, nil) }
+        if fetchError == nil, let block {
+            return (.bodyUnavailable, .blockMissing(block.replacingOccurrences(of: "## ", with: "")))
+        }
+        return (.bodyUnavailable, BodyFetchFailure(
+            fetchError: fetchError,
+            extractionEnabled: block != nil || articleExtractor?.isExtractionEnabled ?? true
+        ))
+    }
+
+    /// 已有正文的条目抓到了新的：只有摘要、没有原文的直接接上（没有东西会被换掉）；
+    /// 要换掉原文的先记下来等用户点头。nil = 抓到的不能用。
+    private func refill(_ item: inout WikiItem, with fetched: String) -> RecollectOutcome? {
+        guard let merged = BodySource.merge(fetched, into: item.body) else { return nil }
+        guard merged != item.body.trimmingCharacters(in: .whitespacesAndNewlines) else { return .unchanged }
+        let replacement = BodyReplacement(item: item, fetched: fetched, merged: merged)
+        guard replacement.oldLength > 0 else {
+            item.body = merged
+            return .bodyFilled
+        }
+        pendingReplacements = pendingReplacements.filter { $0.id != item.id } + [replacement]
+        return .awaitingConfirmation
+    }
+
+    /// 用户点了「替换」。按此刻的正文重新合并：等的时候 agent 可能刚改过摘要。返回有没有真的换掉。
+    func confirmReplacement(id: String) throws -> Bool {
+        guard let replacement = pendingReplacements.first(where: { $0.id == id }) else { return false }
+        discardReplacement(id: id)
+        guard var item = library.item(id: id),
+              let merged = BodySource.merge(replacement.fetched, into: item.body) else { return false }
+        item.body = merged
+        _ = try library.update(item)
+        return true
+    }
+
+    func discardReplacement(id: String) {
+        pendingReplacements.removeAll { $0.id == id }
+    }
+
+    /// 抓元数据，连同没抓到时的错误一起交回（错误只用来说明原因，不往外抛）
+    private func fetchMetadata(_ url: URL) async -> (metadata: FetchedMetadata?, error: (any Error)?) {
+        do {
+            return try await (fetcher.fetch(url), nil)
+        } catch {
+            return (nil, error)
+        }
+    }
 
     /// 域名壳标题：收录时抓不到标题落的占位（URL 的 host；解析不出 host 时是整条链接）。
     nonisolated static func isPlaceholderTitle(_ title: String, rawURL: String) -> Bool {

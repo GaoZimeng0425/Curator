@@ -506,7 +506,8 @@ extension WikiListView {
 
 // MARK: - 加载骨架（列表形，1:1 行高，1.6s 呼吸，reduced-motion 静态）
 
-private struct ListSkeletonView: View {
+/// 资料库列表与 Wiki 列表共用
+struct ListSkeletonView: View {
     @Environment(\.designDensity) private var density
 
     var body: some View {
@@ -556,6 +557,7 @@ private struct WikiElementRow: View, Equatable {
     @Environment(\.linkOpener) private var linkOpener
     @Environment(WikiLibrary.self) private var library
     @Environment(WikiCaptureService.self) private var captureService
+    @Environment(ToastCenter.self) private var toastCenter
 
     let item: WikiItem
     let isSelected: Bool
@@ -630,11 +632,13 @@ private struct WikiElementRow: View, Equatable {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                Text(directory.text)
-                    .font(Design.Font.cardMeta)
-                    .foregroundStyle(directory.isInbox ? Design.Palette.accent : Design.Palette.inkTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                BodyFetchLine(itemID: item.id) {
+                    Text(directory.text)
+                        .font(Design.Font.cardMeta)
+                        .foregroundStyle(directory.isInbox ? Design.Palette.accent : Design.Palette.inkTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -677,7 +681,7 @@ private struct WikiElementRow: View, Equatable {
             }
             Button(item.starred ? "取消星标" : "星标") { onToggleStar() }
             // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
-            RecollectAction.menuItem(for: item, capture: captureService)
+            RecollectAction.menuItem(for: item, capture: captureService, toast: toastCenter)
             Divider()
             Button("移到废纸篓", role: .destructive) { onDelete() }
         }

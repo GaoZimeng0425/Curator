@@ -43,6 +43,7 @@ import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.ItemRow
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.library.SkeletonList
 import dev.curator.reader.ui.theme.LocalReaderColors
 
 /**
@@ -93,9 +94,7 @@ fun SearchScreen(
         val state = vm.searchState
         Box(modifier = Modifier.weight(1f)) {
             when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.Tint)
-                }
+                state.loading -> SkeletonList()
                 state.error != null -> ErrorPane(
                     error = state.error,
                     onRetry = { state.submittedQuery?.let { vm.submitSearch(it) } },

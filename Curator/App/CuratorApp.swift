@@ -46,7 +46,7 @@ struct CuratorApp: App {
     @State private var toastCenter = ToastCenter()
     /// 快捷收录玻璃面板（不依附主窗口；跟随 quickCapture.isPresented 呈现 / 收起）
     @State private var capturePanel: QuickCapturePanelController
-    /// toast 玻璃浮窗（跟随 toastCenter.message 呈现 / 收起）
+    /// toast 玻璃浮窗（跟随 toastCenter.current 呈现 / 收起）
     @State private var toastPanel: ToastPanelController
     /// 来源目录（侧栏「B 站」「Dia」：浏览 + 多选收藏 → 待整理）：来源浏览器与登录页共用
     @State private var sourceBrowser: SourceBrowser
@@ -178,6 +178,7 @@ struct CuratorApp: App {
                 .environment(library)
                 .environment(captureService)
                 .environment(quickCapture)
+                .environment(toastCenter)
                 .environment(mainWindowPresenter)
                 .environment(sourceBrowser)
                 .environment(syncCenter)
@@ -237,7 +238,7 @@ struct CuratorApp: App {
 
                 // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
                 if let item = library.selection {
-                    RecollectAction.menuItem(for: item, capture: captureService)
+                    RecollectAction.menuItem(for: item, capture: captureService, toast: toastCenter)
                 }
             }
         }

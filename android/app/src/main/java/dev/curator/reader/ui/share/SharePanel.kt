@@ -167,6 +167,7 @@ private fun SharePanel(
             PrimaryButton(
                 text = if (vm.submitting) "提交中…" else "收录",
                 enabled = !vm.submitting,
+                loading = vm.submitting,
                 onClick = { vm.submit(extracted.content, extracted.imageOversize) },
                 modifier = Modifier
                     .fillMaxWidth()

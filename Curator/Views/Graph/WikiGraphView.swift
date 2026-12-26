@@ -231,7 +231,11 @@ struct WikiGraphView: View {
 
     @ViewBuilder
     private var mainBody: some View {
-        if activeTab == .explore, library.graphFocus == nil {
+        if !library.hasLoaded {
+            // 启动时还没读盘：不说「没有可构图的数据」
+            ProgressView()
+                .accessibilityLabel("正在加载图谱")
+        } else if activeTab == .explore, library.graphFocus == nil {
             EmptyStateView(
                 symbol: "point.3.connected.trianglepath.dotted",
                 title: "还没有选择探索中心",

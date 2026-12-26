@@ -97,3 +97,37 @@ private struct SkeletonCard: View {
         .skeletonBreathing()
     }
 }
+
+/// 文章形骨架：详情页的正文、原文页还没来时占着正文的位置，限宽与居中和真正文一致
+/// （2026-12-26 用户：「detail 页面的 loading 不对, 应该是骨架屏」）
+struct ArticleSkeletonView: View {
+    /// 读屏念的一句话
+    let label: String
+    let accessibilityID: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Design.Spacing.xl) {
+            ForEach(0 ..< Design.Metrics.skeletonParagraphCount, id: \.self) { _ in
+                paragraph
+            }
+        }
+        .frame(maxWidth: Design.Metrics.detailMaxWidth)
+        .frame(maxWidth: .infinity)
+        .skeletonBreathing()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(accessibilityID)
+    }
+
+    /// 一个小标题、几行满行、末行短一截
+    private var paragraph: some View {
+        VStack(alignment: .leading, spacing: Design.Spacing.md) {
+            SkeletonBar(width: Design.Metrics.skeletonTitleMaxWidth, height: Design.Metrics.skeletonTitleHeight)
+            ForEach(0 ..< Design.Metrics.skeletonParagraphLineCount, id: \.self) { _ in
+                SkeletonBar(width: nil, height: Design.Metrics.skeletonSummaryHeight)
+            }
+            SkeletonBar(width: nil, height: Design.Metrics.skeletonSummaryHeight)
+                .padding(.trailing, Design.Metrics.skeletonLastLineInset)
+        }
+    }
+}

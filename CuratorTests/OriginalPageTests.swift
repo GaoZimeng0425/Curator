@@ -82,4 +82,18 @@ final class OriginalPageTests: XCTestCase {
         XCTAssertFalse(OriginalPageLogic.isSameHost("", base))
         XCTAssertFalse(OriginalPageLogic.isSameHost(nil, nil))
     }
+
+    // MARK: 加载状态（2026-12-26：先骨架，页面出来后转圈，一点没拿到才算失败）
+
+    func testFirstLoadFailureIsReportedInsteadOfWaitingForever() {
+        XCTAssertEqual(OriginalPagePhase.waiting.afterStart, .waiting)
+        XCTAssertEqual(OriginalPagePhase.waiting.afterFailure, .failed)
+        XCTAssertEqual(OriginalPagePhase.failed.afterStart, .waiting, "重试回到骨架")
+    }
+
+    func testPageAlreadyShownStaysThroughLaterLoads() {
+        XCTAssertEqual(OriginalPagePhase.ready.afterStart, .arriving, "站内点链接：旧页面留着，角上转圈")
+        XCTAssertEqual(OriginalPagePhase.arriving.afterFailure, .ready)
+        XCTAssertEqual(OriginalPagePhase.ready.afterFailure, .ready)
+    }
 }

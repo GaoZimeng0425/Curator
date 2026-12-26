@@ -246,7 +246,7 @@ struct SourceBrowserView: View {
 
     /// 这个目录的底部此刻有没有浮着的胶囊（多选按钮组 / 同步中 / 同步没做成的原因 / 结果提示）
     private var bottomClearance: Bool {
-        browser.isSelecting || browser.syncingSection == section
+        browser.isSelecting || browser.isCollecting || browser.syncingSection == section
             || browser.syncFailure(in: section) != nil || notice != nil
     }
 

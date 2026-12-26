@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,11 +63,13 @@ import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.ui.AppViewModel
 import dev.curator.reader.ui.DetailState
 import dev.curator.reader.ui.TreeState
+import dev.curator.reader.ui.common.BodySkeleton
 import dev.curator.reader.ui.common.CapsuleSegments
 import dev.curator.reader.ui.common.DetailMaxWidth
 import dev.curator.reader.ui.common.DirectoryPickerList
 import dev.curator.reader.ui.common.ErrorPane
 import dev.curator.reader.ui.common.GhostButton
+import dev.curator.reader.ui.common.LoadingSpinner
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.theme.LocalReaderColors
@@ -81,7 +82,7 @@ import java.time.format.DateTimeFormatter
  * 详情屏（FR2.2/FR5.1/FR6.1，Grok 风 + DESIGN-MOBILE v1.2 修订 3/5）：
  * 顶栏 = [返回][条目标题单行截断][📁 移动][正文|原文 胶囊]（正文流零操作按钮）；
  * 正文态 = 标题 + 来源行（打开原链接）+ 图条 + B 站内嵌播放 + meta 三行重排 + 笔记 + markdown；
- * 原文态 = 隔离 WebView 直载原 URL，顶栏下 2dp 细进度条；顶栏两态一致（标题不变）。
+ * 原文态 = 隔离 WebView 直载原 URL，页面出来前是骨架、出来后没加载完时右上角转圈；顶栏两态一致（标题不变）。
  */
 @Composable
 fun DetailScreen(
@@ -99,11 +100,13 @@ fun DetailScreen(
     val bodyScroll = rememberScrollState()
     val progressState = remember { mutableStateOf(100) }
     val originalUrl = if (ready?.detail?.url != null) ready.detail.url else null
+    val originalArrived = remember(originalUrl) { mutableStateOf(false) }
     val originalWebView =
         if (originalUrl != null) {
             rememberOriginalWebView(
                 url = originalUrl,
                 progress = progressState,
+                arrived = originalArrived,
                 backgroundColorArgb = colors.Bg.toArgb(),
                 darkContent = colors.isDark,
             )
@@ -115,8 +118,8 @@ fun DetailScreen(
     }
 
     // 顶栏区结构恒定（总规矩 5）：顶栏与内容区之间不放条件组合的结构行——行的插入/移除
-    // 会顶动内容区。内容区由 weight(1f) 定界，进度条是内容区顶缘的**常驻覆层**
-    // （alpha 门控显隐，不参与布局）。
+    // 会顶动内容区。内容区由 weight(1f) 定界，原文页的加载状态是内容区上的**覆层**
+    // （不参与布局）。
     val onMove = remember { { showMoveSheet = true } }
     // 2026-12-01（用户：「detail 没有 100% 宽度」）：顶栏与页头占满整栏，只有 markdown 正文封顶 [DetailMaxWidth] 居中（同 Mac）。
     // 原修订 15：整个详情（顶栏 + 内容）收在最宽 [DetailMaxWidth] 的列里、水平居中——pad 的宽栏上顶栏与正文
@@ -129,9 +132,7 @@ fun DetailScreen(
                     is DetailState.None -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("选择一个条目查看", fontSize = 13.sp, color = colors.T2)
                     }
-                    is DetailState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = colors.Tint)
-                    }
+                    is DetailState.Loading -> BodySkeleton(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     is DetailState.Failed -> ErrorPane(
                         error = state.error,
                         onRetry = vm::retryDetail,
@@ -146,20 +147,23 @@ fun DetailScreen(
                         darkContent = colors.isDark,
                     )
                 }
-                // v1.2 修订 5→6：顶栏下 2dp 细进度条（Tint 条 + Surf2 轨），完成即隐——
-                // 常驻覆层贴内容区顶缘（视觉位置不变），只在原文态且 <100 时 alpha 可见
-                LinearProgressIndicator(
-                    progress = { progressState.value / 100f },
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .alpha(
-                            if (ready?.viewingOriginal == true && originalWebView != null && progressState.value < 100) 1f else 0f,
-                        ),
-                    color = colors.Tint,
-                    trackColor = colors.Surf2,
-                )
+                // 2026-12-26：不再画 2dp 进度条——loading 只有转圈和骨架屏两种（用户）
+                if (ready?.viewingOriginal == true && originalWebView != null) {
+                    if (!originalArrived.value) {
+                        Box(Modifier.fillMaxSize().background(colors.Bg)) {
+                            BodySkeleton(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        }
+                    } else if (progressState.value < 100) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colors.Surf2)
+                                .padding(8.dp),
+                        ) { LoadingSpinner(size = 16.dp) }
+                    }
+                }
             }
         }
     }

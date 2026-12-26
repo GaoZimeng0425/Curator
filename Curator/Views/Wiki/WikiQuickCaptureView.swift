@@ -172,12 +172,15 @@ struct WikiQuickCaptureView: View {
             }
         } else {
             // 2026-11-21 用户裁决：面板即收、默认成功，结果（成功/已在库/失败）
-            // 由独立 toast 告知——收录不等网络，面板里不再 loading。
+            // 由独立 toast 告知——收录不等网络，面板里不再 loading；等网络的几秒由 toast 转圈（2026-12-26）。
             // Task 挂在本视图上：面板 orderOut 后宿主视图仍被控制器持有，任务照跑
             dismiss()
             Task {
                 do {
-                    switch try await captureService.submit(payload) {
+                    let outcome = try await toastCenter.whileLoading("正在收录…") {
+                        try await captureService.submit(payload)
+                    }
+                    switch outcome {
                     case let .created(item, degraded):
                         // 成功/失败字样要明示（2026-11-21 用户裁决）：图标只是辅助
                         toastCenter.show(ToastCenter.Message(

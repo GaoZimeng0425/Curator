@@ -25,14 +25,18 @@ private final class StubFetcher: MetadataFetching {
 }
 
 /// 提取桩：按登记回放产物（没登记 = 提取失败回 nil）；记录每次收到的 URL。
+/// whileExtracting 在「正在抓」的当口跑一段，用来看进行中的状态、或在等待期间改库。
 @MainActor
 private final class StubExtractor: ArticleExtracting {
     var responses: [String: ArticleExtraction] = [:]
+    var isExtractionEnabled = true
+    var whileExtracting: (@MainActor () async -> Void)?
     private(set) var requestedURLs: [URL] = []
 
     func extract(_ url: URL) async -> ArticleExtraction? {
         requestedURLs.append(url)
-        return responses[url.absoluteString]
+        await whileExtracting?()
+        return isExtractionEnabled ? responses[url.absoluteString] : nil
     }
 }
 
@@ -135,21 +139,124 @@ final class WikiCaptureServiceRecollectTests: XCTestCase {
         XCTAssertEqual(recollected.body, Self.extractedBody, "正文是空的：这一项该补")
     }
 
-    /// 已有正文：不再提取、正文原样保留；缺的元数据照补。
-    func testRecollectKeepsExistingBodyAndSkipsExtraction() async throws {
+    // MARK: 已有正文的重新拉取（2026-12-26 用户：「已经有正文的可以重新拉取」）
+
+    /// 抓到新的先等点头：点头之前正文不动，点了才换；缺的元数据照补，已有的标题不换。
+    func testRecollectAsksBeforeReplacingAnExistingBody() async throws {
         let item = try makeItem(title: "已有标题", body: "已有正文")
+        let service = makeService()
         fetcher.responses[Self.page] = fullMetadata()
-        extractor.responses[Self.page] = ArticleExtraction(title: "提取标题", body: "重复提取的正文")
+        extractor.responses[Self.page] = ArticleExtraction(title: "提取标题", body: "新抓到的正文，更长")
 
-        let outcome = try await makeService().recollect(id: item.id)
+        let outcome = try await service.recollect(id: item.id)
 
-        XCTAssertEqual(outcome, .keptBody)
-        XCTAssertTrue(extractor.requestedURLs.isEmpty, "正文在场就不该再提取")
-        let recollected = try XCTUnwrap(library.item(id: item.id))
-        XCTAssertEqual(recollected.body, "已有正文")
-        XCTAssertEqual(recollected.title, "已有标题")
-        XCTAssertEqual(recollected.site, "示例站", "正文不动，缺的元数据照补")
+        XCTAssertEqual(outcome, .awaitingConfirmation)
+        XCTAssertNil(service.bodyFetches[item.id])
+        let waiting = try XCTUnwrap(library.item(id: item.id))
+        XCTAssertEqual(waiting.body, "已有正文", "没点头就不动")
+        XCTAssertEqual(waiting.title, "已有标题")
+        XCTAssertEqual(waiting.site, "示例站", "缺的元数据照补")
+        let pending = try XCTUnwrap(service.pendingReplacements.first)
+        XCTAssertEqual(pending.oldLength, 4)
+        XCTAssertEqual(pending.newLength, 9)
+        XCTAssertFalse(pending.keepsSummary)
+
+        XCTAssertTrue(try service.confirmReplacement(id: item.id))
+        XCTAssertEqual(library.item(id: item.id)?.body, "新抓到的正文，更长")
+        XCTAssertTrue(service.pendingReplacements.isEmpty)
     }
+
+    /// 选了「保留原来的」：正文不动，之后再点确认也换不了。
+    func testDiscardedReplacementLeavesTheBodyAlone() async throws {
+        let item = try makeItem(body: "已有正文")
+        let service = makeService()
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: "新抓到的正文")
+        _ = try await service.recollect(id: item.id)
+
+        service.discardReplacement(id: item.id)
+
+        XCTAssertFalse(try service.confirmReplacement(id: item.id))
+        XCTAssertEqual(library.item(id: item.id)?.body, "已有正文")
+    }
+
+    /// GitHub 条目：只换 README，摘要留着；等点头期间摘要又被改过，以改过的为准。
+    func testReplacingAReadmeKeepsTheLatestSummary() async throws {
+        let item = try makeItem(body: "一句话:旧摘要\n\n---\n\n## README\n\n旧的说明")
+        let service = makeService()
+        fetcher.responses[Self.page] = readmeMetadata("## README\n\n> 简介\n\n新的说明")
+
+        let outcome = try await service.recollect(id: item.id)
+        XCTAssertEqual(outcome, .awaitingConfirmation)
+        XCTAssertEqual(service.pendingReplacements.first?.keepsSummary, true)
+        XCTAssertTrue(extractor.requestedURLs.isEmpty, "README 只能换成 README，不走离屏提取")
+
+        _ = try library.patch(id: item.id, body: "一句话:新摘要\n\n---\n\n## README\n\n旧的说明")
+        XCTAssertTrue(try service.confirmReplacement(id: item.id))
+        XCTAssertEqual(
+            library.item(id: item.id)?.body,
+            "一句话:新摘要\n\n---\n\n## README\n\n> 简介\n\n新的说明"
+        )
+    }
+
+    /// README 没取到（区块只剩简介那几行）或整个没给：不许拿来换，说清没拿到什么。
+    func testRecollectRefusesAReadmeBlockWithoutContent() async throws {
+        let body = "一句话:摘要\n\n---\n\n## README\n\n完整的说明"
+        let item = try makeItem(body: body)
+        let service = makeService()
+
+        for metadata in [readmeMetadata("## README\n\n> GitHub 简介:x\n> a/b · ★ 1"), readmeMetadata(nil)] {
+            fetcher.responses[Self.page] = metadata
+            let outcome = try await service.recollect(id: item.id)
+
+            XCTAssertEqual(outcome, .bodyUnavailable)
+            XCTAssertEqual(service.bodyFetches[item.id], .failed(.blockMissing("README")))
+            XCTAssertTrue(service.pendingReplacements.isEmpty)
+            XCTAssertEqual(library.item(id: item.id)?.body, body)
+        }
+    }
+
+    /// 没抓到：原来的正文不动，原因留着。
+    func testFailedRefetchLeavesTheExistingBodyAlone() async throws {
+        let item = try makeItem(body: "已有正文")
+        let service = makeService()
+        fetcher.failAll = true
+
+        let outcome = try await service.recollect(id: item.id)
+
+        XCTAssertEqual(outcome, .bodyUnavailable)
+        XCTAssertEqual(service.bodyFetches[item.id], .failed(.httpStatus(500)))
+        XCTAssertEqual(library.item(id: item.id)?.body, "已有正文")
+    }
+
+    /// 抓到的和原来一样：不问，也不写盘。
+    func testRefetchingTheSameBodyDoesNotAsk() async throws {
+        let item = try makeItem(title: "标题", body: "已有正文") { $0.site = "站点" }
+        let service = makeService()
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: "已有正文")
+        var writes = 0
+        library.onWrite = { writes += 1 }
+
+        let outcome = try await service.recollect(id: item.id)
+
+        XCTAssertEqual(outcome, .unchanged)
+        XCTAssertTrue(service.pendingReplacements.isEmpty)
+        XCTAssertEqual(writes, 0)
+    }
+
+    /// 只有摘要、没有原文：没有东西会被换掉，直接接在摘要后面。
+    func testRecollectAppendsTheSourceWhenOnlyASummaryExists() async throws {
+        let item = try makeItem(body: "一句话:摘要\n亮点:亮点")
+        fetcher.responses[Self.page] = readmeMetadata("## README\n\n说明")
+        let service = makeService()
+
+        let outcome = try await service.recollect(id: item.id)
+
+        XCTAssertEqual(outcome, .bodyFilled)
+        XCTAssertTrue(service.pendingReplacements.isEmpty)
+        XCTAssertEqual(library.item(id: item.id)?.body, "一句话:摘要\n亮点:亮点\n\n---\n\n## README\n\n说明")
+    }
+
+    // MARK: 没抓到
 
     /// 提取失败（页面拒绝 / 太短 / 超时 → 回 nil）：仍是 bodyUnavailable，条目不编正文；缺的元数据照补。
     func testRecollectReportsBodyUnavailableWhenExtractionFails() async throws {
@@ -223,6 +330,114 @@ final class WikiCaptureServiceRecollectTests: XCTestCase {
         XCTAssertEqual(library.items.count, 3, "库里一条不动")
     }
 
+    // MARK: 抓取状态（2026-12-26：「不知道是没生效还是失败了还是慢」）
+
+    /// 抓的时候记「正在抓」，补上后清掉，不留痕。
+    func testRecollectIsMarkedFetchingWhileRunningAndClearedWhenFilled() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        var wasFetching = false
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: Self.extractedBody)
+        extractor.whileExtracting = { wasFetching = service.isFetchingBody(id: item.id) }
+
+        XCTAssertNil(service.bodyFetches[item.id])
+        _ = try await service.recollect(id: item.id)
+
+        XCTAssertTrue(wasFetching)
+        XCTAssertNil(service.bodyFetches[item.id], "补上了就不留状态")
+    }
+
+    /// 没抓到：原因留着；再点一次成功了，原因清掉。
+    func testRecollectKeepsTheFailureReasonUntilARetrySucceeds() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        fetcher.failAll = true
+
+        _ = try await service.recollect(id: item.id)
+        XCTAssertEqual(service.bodyFetches[item.id], .failed(.httpStatus(500)), "说得出是网站报的错")
+
+        fetcher.failAll = false
+        _ = try await service.recollect(id: item.id)
+        XCTAssertEqual(service.bodyFetches[item.id], .failed(.noArticle), "网站没报错，只是没认出正文")
+
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: Self.extractedBody)
+        _ = try await service.recollect(id: item.id)
+        XCTAssertNil(service.bodyFetches[item.id])
+    }
+
+    /// 设置里关了正文提取：原因是「关着」，不赖网站。
+    func testRecollectReportsThatExtractionIsTurnedOff() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        extractor.isExtractionEnabled = false
+        fetcher.failAll = true
+
+        let outcome = try await service.recollect(id: item.id)
+
+        XCTAssertEqual(outcome, .bodyUnavailable)
+        XCTAssertEqual(service.bodyFetches[item.id], .failed(.extractionDisabled))
+    }
+
+    /// 正在抓的时候又点一次：不另起一次，先来的那次照常做完。
+    func testRecollectDoesNotStartTwiceForTheSameItem() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        var second: RecollectOutcome?
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: Self.extractedBody)
+        extractor.whileExtracting = { second = try? await service.recollect(id: item.id) }
+
+        let first = try await service.recollect(id: item.id)
+
+        XCTAssertEqual(second, .alreadyRunning)
+        XCTAssertEqual(first, .bodyFilled)
+        XCTAssertEqual(extractor.requestedURLs.count, 1)
+    }
+
+    /// 等的时候条目被删了：不留「正在抓」的状态。
+    func testRecollectLeavesNoStatusWhenTheItemIsDeletedMeanwhile() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        let file = root.appending(path: item.path)
+        extractor.whileExtracting = { [library] in
+            try? FileManager.default.removeItem(at: file)
+            library?.refresh()
+        }
+
+        let outcome = try await service.recollect(id: item.id)
+
+        XCTAssertNil(outcome)
+        XCTAssertNil(service.bodyFetches[item.id])
+    }
+
+    /// 收录后的后台抓取写同一份状态：抓的时候不能说「没抓到」，抓不到要留原因。
+    func testBackgroundEnrichmentSharesTheSameStatus() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        var wasFetching = false
+        extractor.whileExtracting = { wasFetching = service.isFetchingBody(id: item.id) }
+
+        await service.enrichBody(id: item.id, url: Self.pageURL)
+
+        XCTAssertTrue(wasFetching)
+        XCTAssertEqual(service.bodyFetches[item.id], .failed(.noArticle))
+    }
+
+    /// 后台抓取等待期间正文已经被写上（详情页「编辑」、agent 的 update）：让位，不覆盖。
+    func testBackgroundEnrichmentYieldsToABodyWrittenMeanwhile() async throws {
+        let item = try makeItem()
+        let service = makeService()
+        extractor.responses[Self.page] = ArticleExtraction(title: nil, body: Self.extractedBody)
+        extractor.whileExtracting = { [library] in _ = try? library?.patch(id: item.id, body: "刚写上的正文") }
+
+        await service.enrichBody(id: item.id, url: Self.pageURL)
+
+        XCTAssertEqual(
+            library.item(id: item.id)?.body.trimmingCharacters(in: .whitespacesAndNewlines),
+            "刚写上的正文"
+        )
+        XCTAssertNil(service.bodyFetches[item.id])
+    }
+
     // MARK: 收录载荷的 skipBodyExtraction
 
     /// skipBodyExtraction = true（批量收录的元数据模式）：提交后不派后台提取。
@@ -284,6 +499,11 @@ extension WikiCaptureServiceRecollectTests {
             durationSeconds: 630,
             ownerName: "某作者"
         )
+    }
+
+    /// 只带正文区块的抓取产物（GitHub / Product Hunt 那一路）
+    private func readmeMetadata(_ body: String?) -> FetchedMetadata {
+        FetchedMetadata(title: "a/b", siteName: "GitHub", faviconData: nil, body: body)
     }
 
     /// 提交并断言是新条目，返回落库后的那条

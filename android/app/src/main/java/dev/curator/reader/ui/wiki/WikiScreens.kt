@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +33,7 @@ import com.halilibo.richtext.commonmark.Markdown
 import com.halilibo.richtext.ui.material3.RichText
 import dev.curator.reader.data.WikiPageDto
 import dev.curator.reader.data.WikiPageSummaryDto
+import dev.curator.reader.ui.common.BodySkeleton
 import dev.curator.reader.ui.common.DetailMaxWidth
 import dev.curator.reader.ui.common.EmptyState
 import dev.curator.reader.ui.common.ErrorPane
@@ -41,6 +41,7 @@ import dev.curator.reader.ui.common.IndexRow
 import dev.curator.reader.ui.common.ScreenHeader
 import dev.curator.reader.ui.common.cardDateLabel
 import dev.curator.reader.ui.common.fadingEdges
+import dev.curator.reader.ui.library.SkeletonList
 import dev.curator.reader.ui.theme.LocalReaderColors
 import java.time.Instant
 import java.time.ZoneId
@@ -63,9 +64,7 @@ fun WikiListScreen(
         ScreenHeader(title = "Wiki", leading = leading)
         Box(modifier = Modifier.weight(1f)) {
             when (val state = vm.listState) {
-                WikiListState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = LocalReaderColors.current.Tint)
-                }
+                WikiListState.Loading -> SkeletonList()
                 is WikiListState.Failed -> ErrorPane(error = state.error, onRetry = vm::reload, onChangeConnection = onChangeConnection)
                 is WikiListState.Ready -> if (state.pages.isEmpty()) {
                     EmptyState("还没有 Wiki 页。在 Mac 上问 agent「帮我查一下 X」，答案会写成一页")
@@ -120,9 +119,7 @@ fun WikiPageScreen(
         Box(modifier = Modifier.weight(1f)) {
             when (val state = vm.pageState) {
                 WikiPageState.None -> EmptyState("选择一页查看")
-                WikiPageState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = colors.Tint)
-                }
+                WikiPageState.Loading -> BodySkeleton(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                 is WikiPageState.Failed -> ErrorPane(error = state.error, onRetry = vm::retryPage, onChangeConnection = onChangeConnection)
                 is WikiPageState.Ready -> WikiPageBody(page = state.page, onOpenItem = onOpenItem)
             }

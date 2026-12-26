@@ -24,6 +24,7 @@ struct WikiSceneView: View {
     @Environment(QuickCaptureCenter.self) private var quickCapture
     @Environment(MainWindowPresenter.self) private var mainWindowPresenter
     @Environment(GitHubSyncCenter.self) private var syncCenter
+    @Environment(ToastCenter.self) private var toastCenter
     @Environment(\.linkOpener) private var linkOpener
     @AppStorage("design.density") private var densityRaw = Design.Density.regular.rawValue
     @AppStorage("wiki.layout") private var layoutRaw = WikiLayout.list.rawValue
@@ -157,6 +158,7 @@ struct WikiSceneView: View {
                 gridColumns: gridColumns
             ))
             .background(MainWindowReporter())
+            .modifier(BodyReplacementDialog())
             .alert(
                 "收录失败",
                 isPresented: Binding(
@@ -186,7 +188,7 @@ struct WikiSceneView: View {
             .accessibilityIdentifier("wiki-scene")
     }
 
-    /// 拖拽投放（URL 优先、图片次之）：成功静默（待整理角标 +1 / 已在库选中），
+    /// 拖拽投放（URL 优先、图片次之）：等网络时提示条转圈；成功静默（待整理角标 +1 / 已在库选中），
     /// 失败走系统 alert。
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard WikiDropSupport.accepts(providers: providers) else { return false }
@@ -196,7 +198,10 @@ struct WikiSceneView: View {
                 return
             }
             do {
-                switch try await captureService.submit(payload) {
+                let outcome = try await toastCenter.whileLoading("正在收录…") {
+                    try await captureService.submit(payload)
+                }
+                switch outcome {
                 case .created:
                     break // 「待整理」计数 +1 即反馈
                 case let .existing(item):

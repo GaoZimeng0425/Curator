@@ -25,6 +25,10 @@ struct SourceItemDetailView: View {
                     browser.revealInLibrary(item)
                 }
                 .accessibilityIdentifier("source-detail-reveal")
+            } else if browser.isCollecting {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("正在收藏")
             } else {
                 Design.GlassButton("收藏", prominent: true) {
                     browser.collect([item])

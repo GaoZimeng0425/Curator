@@ -20,7 +20,15 @@ nonisolated struct ArticleExtraction: Equatable {
 
 /// 提取端口：WikiCaptureService 注入消费，单测以 stub 替身。
 protocol ArticleExtracting {
+    /// 设置里有没有开着正文提取；关着时 extract 恒为 nil，界面要能说出是这个原因
+    var isExtractionEnabled: Bool { get }
     func extract(_ url: URL) async -> ArticleExtraction?
+}
+
+extension ArticleExtracting {
+    var isExtractionEnabled: Bool {
+        true
+    }
 }
 
 @MainActor
@@ -37,6 +45,10 @@ final class WebArticleExtractor: ArticleExtracting {
 
     init(isEnabled: @escaping () -> Bool = { ArticleExtractorLogic.extractionEnabled() }) {
         self.isEnabled = isEnabled
+    }
+
+    var isExtractionEnabled: Bool {
+        isEnabled()
     }
 
     func extract(_ url: URL) async -> ArticleExtraction? {

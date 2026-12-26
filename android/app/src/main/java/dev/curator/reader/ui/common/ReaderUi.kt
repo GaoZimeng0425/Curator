@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -159,6 +160,8 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** 正在做这个按钮的事：字前面转圈 */
+    loading: Boolean = false,
 ) {
     val colors = LocalReaderColors.current
     Box(
@@ -169,12 +172,18 @@ fun PrimaryButton(
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled) colors.OnLight else colors.T3,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (loading) {
+                LoadingSpinner(size = 16.dp, color = colors.T2)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) colors.OnLight else colors.T3,
+            )
+        }
     }
 }
 

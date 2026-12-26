@@ -10,6 +10,7 @@ import SwiftUI
 struct WikiGridCard: View, Equatable {
     @Environment(\.controlActiveState) private var activeState
     @Environment(WikiCaptureService.self) private var captureService
+    @Environment(ToastCenter.self) private var toastCenter
 
     let item: WikiItem
     /// 本地图片的绝对路径（item.image 相对资料库根，由网格解析好传入）
@@ -101,7 +102,7 @@ struct WikiGridCard: View, Equatable {
             }
             Button(item.starred ? "取消星标" : "星标") { onToggleStar() }
             // 没正文的条目：就地补正文（2026-11-27 用户追加「重新收集」）
-            RecollectAction.menuItem(for: item, capture: captureService)
+            RecollectAction.menuItem(for: item, capture: captureService, toast: toastCenter)
             Divider()
             Button("删除", role: .destructive) { onDelete() }
         }
@@ -115,12 +116,16 @@ struct WikiGridCard: View, Equatable {
 
     private var footer: some View {
         HStack(spacing: Design.Spacing.sm) {
-            SiteLogoView(host: host, size: Design.Metrics.gridFooterLogoSize)
-            Text(host ?? item.site ?? item.type.title)
-                .font(Design.Font.cardMeta)
-                .foregroundStyle(Design.Palette.inkTertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            BodyFetchLine(itemID: item.id) {
+                HStack(spacing: Design.Spacing.sm) {
+                    SiteLogoView(host: host, size: Design.Metrics.gridFooterLogoSize)
+                    Text(host ?? item.site ?? item.type.title)
+                        .font(Design.Font.cardMeta)
+                        .foregroundStyle(Design.Palette.inkTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
             Spacer(minLength: Design.Spacing.xs)
             if let status = item.status {
                 Circle()

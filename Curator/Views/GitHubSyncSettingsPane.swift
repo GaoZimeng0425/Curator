@@ -12,7 +12,8 @@ struct GitHubSyncSettingsPane: View {
     @Environment(WikiLibrary.self) private var library
     @State private var repositoryInput = ""
     @State private var setupError: String?
-    @State private var isSettingUp = false
+    /// 正在做的那一项（按钮上的字）；nil = 没有在做
+    @State private var settingUp: String?
 
     var body: some View {
         Form {
@@ -127,6 +128,10 @@ struct GitHubSyncSettingsPane: View {
                     try await sync.createPrivateRepository(named: repositoryInput)
                 }
             }
+            if let settingUp {
+                LabeledContent("状态") { busyText("正在\(settingUp)…") }
+                    .accessibilityIdentifier("settings-sync-setting-up")
+            }
             if let setupError {
                 Text(setupError)
                     .foregroundStyle(Design.Palette.danger)
@@ -187,10 +192,7 @@ struct GitHubSyncSettingsPane: View {
         Section {
             LabeledContent("状态") {
                 if case .syncing = sync.phase {
-                    HStack(spacing: Design.Spacing.xs) {
-                        ProgressView().controlSize(.small)
-                        Text("同步中…")
-                    }
+                    busyText("同步中…")
                 } else {
                     Text(sync.statusLine)
                         .foregroundStyle(sync.lastError == nil ? Color.primary : Design.Palette.danger)
@@ -225,6 +227,13 @@ struct GitHubSyncSettingsPane: View {
         }
     }
 
+    private func busyText(_ text: String) -> some View {
+        HStack(spacing: Design.Spacing.xs) {
+            ProgressView().controlSize(.small)
+            Text(text)
+        }
+    }
+
     // MARK: 动作
 
     private func actionButton(
@@ -233,17 +242,17 @@ struct GitHubSyncSettingsPane: View {
         operation: @escaping @MainActor () async throws -> Void
     ) -> some View {
         Button(title) {
-            Task { await runSetup(operation) }
+            Task { await runSetup(title, operation) }
         }
-        .disabled(isSettingUp || repositoryInput.trimmingCharacters(in: .whitespaces).isEmpty)
+        .disabled(settingUp != nil || repositoryInput.trimmingCharacters(in: .whitespaces).isEmpty)
         .accessibilityIdentifier(identifier)
     }
 
     @MainActor
-    private func runSetup(_ operation: @MainActor () async throws -> Void) async {
-        isSettingUp = true
+    private func runSetup(_ title: String, _ operation: @MainActor () async throws -> Void) async {
+        settingUp = title
         setupError = nil
-        defer { isSettingUp = false }
+        defer { settingUp = nil }
         do {
             try await operation()
         } catch {

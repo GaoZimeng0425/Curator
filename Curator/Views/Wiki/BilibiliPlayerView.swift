@@ -129,6 +129,10 @@ final class BilibiliPlayerCoordinator: NSObject, WKNavigationDelegate {
         // 文档开始装载即视为起播路径健康：取消超时计时（W1；NFR-P3：仅 playing 态存在计时器）
         timeoutTask?.cancel()
         timeoutTask = nil
+        // 播放器页面到了：封面上的转圈可以收了。通道不闭合，之后真的断了照样上报
+        if !closed {
+            onOutcome(.normal)
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

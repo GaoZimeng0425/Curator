@@ -51,8 +51,8 @@ import com.halilibo.richtext.ui.material3.RichText
 import dev.curator.reader.data.ConnectionPayload
 import dev.curator.reader.data.ItemDetail
 import dev.curator.reader.data.SourceItemDto
+import dev.curator.reader.ui.common.BodySkeleton
 import dev.curator.reader.ui.common.DetailMaxWidth
-import dev.curator.reader.ui.common.LoadingSpinner
 import dev.curator.reader.ui.common.Tag
 import dev.curator.reader.ui.common.fadingEdges
 import dev.curator.reader.ui.gallery.DetailPictures
@@ -210,7 +210,7 @@ fun DetailBody(
             // 只有 markdown 正文封顶 760dp 并居中；图条、标题、meta 占满整栏（同 Mac，2026-12-01）
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Box(modifier = Modifier.widthIn(max = DetailMaxWidth).fillMaxWidth()) {
-                    if (content == null) BodyLoading() else BodySegments(content, pictures)
+                    if (content == null) BodySkeleton() else BodySegments(content, pictures)
                 }
             }
         }
@@ -244,11 +244,6 @@ private fun shownPictures(facts: DetailFacts, content: BodyContent?): List<BodyI
         derivedStateOf { ledger.keep(all, isDark) }
     }
     return pictures
-}
-
-@Composable
-private fun BodyLoading() {
-    Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { LoadingSpinner() }
 }
 
 /** 文字照常排，每处图换成一行小图 */

@@ -6,16 +6,23 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebSettingsCompat
+import dev.curator.reader.ui.common.LoadingSpinner
+import dev.curator.reader.ui.theme.LocalReaderColors
 import java.net.URI
 
 /**
@@ -59,25 +66,41 @@ fun BiliPlayer(
         "https://player.bilibili.com/player.html?bvid=$bvid&autoplay=0&danmaku=0&high_quality=1"
     // clipToBounds（v1.2 修订 7）：Compose 的 AndroidView 绘制不带裁剪，WebView 会把底色
     // 清到整个裁剪区——不裁则盖住滚动容器里先于播放器绘制的内容（标题/图条）。真机实锤同原文态。
-    AndroidView(
+    var arrived by remember(bvid) { mutableStateOf(false) }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clipToBounds(),
-        factory = { context ->
-            WebView(context).apply {
-                setBackgroundColor(backgroundColor)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                applyContentDarkening(settings, darkContent)
-                webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
-                loadUrl(playerUrl)
-            }
-        },
-        update = { applyContentDarkening(it.settings, darkContent) },
-        onRelease = { it.stopLoading(); it.destroy() },
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            modifier = Modifier.matchParentSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    setBackgroundColor(backgroundColor)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    applyContentDarkening(settings, darkContent)
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            arrived = true
+                        }
+                    }
+                    webChromeClient = WebChromeClient()
+                    loadUrl(playerUrl)
+                }
+            },
+            update = { applyContentDarkening(it.settings, darkContent) },
+            onRelease = { it.stopLoading(); it.destroy() },
+        )
+        if (!arrived) {
+            Box(
+                Modifier.matchParentSize().background(LocalReaderColors.current.Surf),
+                contentAlignment = Alignment.Center,
+            ) { LoadingSpinner() }
+        }
+    }
 }
 
 /**
@@ -115,7 +138,7 @@ fun OriginalWebView(
 /**
  * 常驻持有原文 WebView（DetailScreen 层调用，位于正文/原文 if 之外——
  * 离开组合的唯一时机是换条目（url key 变化）或退出详情屏，两者都应销毁重建）。
- * 创建即 loadUrl（首次进入原文态前预载，秒切）；进度回传经共享 MutableState
+ * 创建即 loadUrl（首次进入原文态前预载，秒切）；进度与「页面已经画出来」回传经共享 MutableState
  * （回调持有 state 对象本身，避免捕获过期 lambda）；站内链接 WebView 内跳转。
  * 创建期即预设主题底色 + 内容暗化（v1.2 修订 6：首帧即主题色，绝无白帧）；
  * 主题运行时切换经 OriginalWebView 的 update 变更守卫落（remember 只 key url）。
@@ -126,6 +149,7 @@ fun OriginalWebView(
 fun rememberOriginalWebView(
     url: String,
     progress: MutableState<Int>,
+    arrived: MutableState<Boolean>,
     backgroundColorArgb: Int,
     darkContent: Boolean,
 ): WebView {
@@ -137,7 +161,13 @@ fun rememberOriginalWebView(
             settings.domStorageEnabled = true
             applyContentDarkening(settings, darkContent)
             webViewClient = object : WebViewClient() {
+                override fun onPageCommitVisible(view: WebView?, url: String?) {
+                    arrived.value = true
+                }
+
+                // 没打开时 WebView 自己有错误页，这里也收起骨架让它露出来
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    arrived.value = true
                     progress.value = 100
                 }
             }

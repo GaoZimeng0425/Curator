@@ -39,15 +39,39 @@ nonisolated enum OriginalPageLogic {
     }
 }
 
-// MARK: - 进度模型（WebView 的 estimatedProgress → SwiftUI 的桥）
+// MARK: - 加载状态（导航信号 → SwiftUI 的桥）
+
+/// 原文页走到哪一步（纯状态，OriginalPageTests 直钉）
+nonisolated enum OriginalPagePhase: Equatable {
+    /// 还没有任何内容：骨架
+    case waiting
+    /// 页面已经出来，剩下的还在加载：角上转圈
+    case arriving
+    case ready
+    /// 一点内容都没拿到
+    case failed
+
+    private var hasPage: Bool {
+        self == .arriving || self == .ready
+    }
+
+    /// 又开始一次加载：页面已经在的（站内点链接）照旧看着，不退回骨架
+    var afterStart: OriginalPagePhase {
+        hasPage ? .arriving : .waiting
+    }
+
+    /// 没加载成：页面已经在的留着
+    var afterFailure: OriginalPagePhase {
+        hasPage ? .ready : .failed
+    }
+}
 
 @MainActor
 final class OriginalPageModel: ObservableObject {
-    /// 0..<1；1 与 0 都不画线（未开始/已完成）
-    @Published var progress: Double = 0
+    @Published var phase: OriginalPagePhase = .waiting
 }
 
-/// SwiftUI 容器：WebView + 顶部 2pt 琥珀进度线（完成后随条件渲染消失）。
+/// SwiftUI 容器：WebView + 加载状态。2026-12-26 起不再画顶部进度线——loading 只有转圈和骨架屏两种（用户）。
 struct OriginalPagePane: View {
     let url: URL
     /// 被拦的跨域链接交系统浏览器（经 LinkOpener 注入，测试可桩）
@@ -56,21 +80,49 @@ struct OriginalPagePane: View {
     @StateObject private var model = OriginalPageModel()
 
     var body: some View {
-        OriginalPageWebView(url: url, model: model, onOpenExternal: onOpenExternal)
-            .overlay(alignment: .top) { progressLine }
-            .accessibilityIdentifier("wiki-detail-original-page")
+        Group {
+            if model.phase == .failed {
+                failure
+            } else {
+                OriginalPageWebView(url: url, model: model, onOpenExternal: onOpenExternal)
+                    .opacity(model.phase == .waiting ? 0 : 1)
+                    .overlay(alignment: .top) {
+                        if model.phase == .waiting {
+                            ArticleSkeletonView(label: "正在打开原文", accessibilityID: "wiki-original-loading")
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if model.phase == .arriving {
+                            arrivingSpinner
+                        }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("wiki-detail-original-page")
     }
 
-    @ViewBuilder
-    private var progressLine: some View {
-        if model.progress > 0, model.progress < 1 {
-            GeometryReader { geo in
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(Design.Palette.accent)
-                    .frame(width: max(4, geo.size.width * model.progress), height: 2)
+    private var arrivingSpinner: some View {
+        ProgressView()
+            .controlSize(.small)
+            .padding(Design.Spacing.sm)
+            .background(.regularMaterial, in: Circle())
+            .padding(Design.Spacing.sm)
+            .allowsHitTesting(false)
+            .accessibilityLabel("原文还在加载")
+    }
+
+    private var failure: some View {
+        EmptyStateView(
+            symbol: "exclamationmark.triangle",
+            title: "原文没打开",
+            reason: "可能是没有网络，或者网站没有回应。"
+        ) {
+            HStack(spacing: Design.Spacing.sm) {
+                Design.GlassButton("在浏览器打开") { onOpenExternal(url) }
+                Design.GlassButton("再试一次", prominent: true) { model.phase = .waiting }
+                    .accessibilityIdentifier("wiki-original-retry")
             }
-            .frame(height: 2)
-            .animation(Design.Motion.hover, value: model.progress)
         }
     }
 }
@@ -119,13 +171,12 @@ struct OriginalPageWebView: NSViewRepresentable {
     }
 }
 
-/// 委托面：导航裁决 + 进度观察。零页面内容读取（只消费导航状态信号）。
+/// 委托面：导航裁决 + 加载状态。零页面内容读取（只消费导航状态信号）。
 @MainActor
 final class OriginalPageCoordinator: NSObject, WKNavigationDelegate {
     var onOpenExternal: (URL) -> Void
     private let baseHost: String?
     private weak var model: OriginalPageModel?
-    private var observation: NSKeyValueObservation?
     /// 首载（本视图自己发起的 load）尚未被裁决消费
     private var firstLoadPending = true
 
@@ -143,18 +194,12 @@ final class OriginalPageCoordinator: NSObject, WKNavigationDelegate {
     func start(url: URL, webView: WKWebView) {
         // load(URLRequest) 而非裸 URL：macOS 27 SDK 新增的 load(URL) 重载仅 27+ 可用，
         // 显式包 URLRequest 保持 15.0 部署目标（与 BilibiliPlayerView 同口径）
-        observation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] _, change in
-            MainActor.assumeIsolated {
-                self?.model?.progress = change.newValue ?? 0
-            }
-        }
         webView.load(URLRequest(url: url))
     }
 
-    /// 停观察（dismantle 与失败路径共用）
+    /// 视图已经拆掉：停载引起的「取消」不再改状态，免得盖掉重试那一次的
     func shutDown() {
-        observation?.invalidate()
-        observation = nil
+        model = nil
     }
 
     // MARK: WKNavigationDelegate
@@ -180,5 +225,42 @@ final class OriginalPageCoordinator: NSObject, WKNavigationDelegate {
             onOpenExternal(url)
         }
         return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        move { $0.afterStart }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        move { _ in .arriving }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        move { _ in .ready }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        move { $0.afterFailure }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        move { $0.afterFailure }
+    }
+
+    /// 网页进程没了，页面只剩空白
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        move { _ in .failed }
+    }
+
+    private func move(_ next: (OriginalPagePhase) -> OriginalPagePhase) {
+        guard let model else { return }
+        let phase = next(model.phase)
+        if phase != model.phase {
+            model.phase = phase
+        }
     }
 }

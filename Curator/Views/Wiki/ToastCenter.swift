@@ -7,19 +7,32 @@ import SwiftUI
 // 2026-11-21 用户裁决：收录即收面板、默认成功，结果由独立 toast 浮窗告知——
 // 不进系统通知；与收录面板同一实现家族（无边框玻璃 NSPanel、非激活不抢焦点），
 // 但互不隶属：收录面板的 Task 在面板收起后继续跑，结果写到这里呈现。
+// 2026-12-26 用户：「所有的请求, 都应该有 loading 状态」——面板照旧即收、里面不转圈，等网络的这几秒由这里转圈。
 
 @Observable
 @MainActor
 final class ToastCenter {
     struct Message: Equatable {
-        enum Style { case success, failure }
+        enum Style { case loading, success, failure }
         var style: Style
         var text: String
         var detail: String?
     }
 
-    /// 当前要呈现的一条；nil = 收起。新消息直接覆盖旧消息（不排队）。
-    var message: Message?
+    /// 最近一条结果；nil = 没有。新消息直接覆盖旧消息（不排队）。
+    private(set) var message: Message?
+    /// 还没做完的，先来的在前
+    private var inFlight: [Loading] = []
+
+    private struct Loading {
+        let id: UUID
+        let text: String
+    }
+
+    /// 当前要呈现的一条：有结果先报结果，结果收了、还有没做完的就接着转圈；nil = 收起
+    var current: Message? {
+        message ?? inFlight.last.map { Message(style: .loading, text: $0.text) }
+    }
 
     func show(_ message: Message) {
         self.message = message
@@ -27,6 +40,26 @@ final class ToastCenter {
 
     func dismiss() {
         message = nil
+    }
+
+    /// 用户点了一下：结果收起；正在转圈的也收起（事情照做，做完照样报结果）
+    func dismissByUser() {
+        if message != nil {
+            message = nil
+        } else {
+            inFlight = []
+        }
+    }
+
+    /// 做这件事的时候转圈；做完、做不成都收
+    func whileLoading<Value>(
+        _ text: String,
+        _ work: @MainActor () async throws -> Value
+    ) async rethrows -> Value {
+        let id = UUID()
+        inFlight += [Loading(id: id, text: text)]
+        defer { inFlight.removeAll { $0.id == id } }
+        return try await work()
     }
 }
 
@@ -47,11 +80,11 @@ final class ToastPanelController {
         observeMessage()
     }
 
-    // MARK: 呈现跟随 ToastCenter.message
+    // MARK: 呈现跟随 ToastCenter.current
 
     private func observeMessage() {
         withObservationTracking {
-            _ = toast.message
+            _ = toast.current
         } onChange: { [weak self] in
             // onChange 在属性写入「之前」触发：下一轮主线程再读新值
             Task { @MainActor [weak self] in
@@ -63,7 +96,7 @@ final class ToastPanelController {
     }
 
     private func sync() {
-        if let message = toast.message {
+        if let message = toast.current {
             show(message)
         } else if panel.isVisible {
             panel.orderOut(nil)
@@ -82,6 +115,8 @@ final class ToastPanelController {
         position(size: size)
         // 非激活呈现：toast 只报信，不把 Curator 拽到前台
         panel.orderFrontRegardless()
+        // 正在做的不定时收：做完由 whileLoading 收
+        guard message.style != .loading else { return }
         let duration = message.style == .failure ? Self.failureDuration : Self.successDuration
         dismissTask = Task { [weak toast] in
             try? await Task.sleep(for: .seconds(duration))
@@ -119,7 +154,7 @@ final class ToastPanelController {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.onDismiss = { [weak toast] in
-            toast?.dismiss()
+            toast?.dismissByUser()
         }
         return panel
     }
@@ -144,17 +179,15 @@ final class ToastNSPanel: NSPanel {
     }
 }
 
-// MARK: - toast 内容（玻璃底 + 成功/失败图标 + 一行文本，可带一行次级说明）
+// MARK: - toast 内容（玻璃底 + 转圈 / 成功 / 失败图标 + 一行文本，可带一行次级说明）
 
 struct WikiToastView: View {
     @Environment(ToastCenter.self) private var toast
 
     var body: some View {
-        if let message = toast.message {
+        if let message = toast.current {
             HStack(spacing: Design.Spacing.md) {
-                Image(systemName: message.style == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(message.style == .success ? Design.Palette.statusUsing : Design.Palette.danger)
+                symbol(message.style)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.text)
@@ -174,8 +207,26 @@ struct WikiToastView: View {
             .padding(.vertical, Design.Spacing.md)
             .modifier(CapturePanelGlass())
             .contentShape(Rectangle())
-            .onTapGesture { toast.dismiss() }
+            .onTapGesture { toast.dismissByUser() }
             .accessibilityIdentifier("wiki-capture-toast")
         }
+    }
+
+    @ViewBuilder
+    private func symbol(_ style: ToastCenter.Message.Style) -> some View {
+        switch style {
+        case .loading:
+            ProgressView().controlSize(.small)
+        case .success:
+            icon("checkmark.circle.fill", color: Design.Palette.statusUsing)
+        case .failure:
+            icon("exclamationmark.triangle.fill", color: Design.Palette.danger)
+        }
+    }
+
+    private func icon(_ name: String, color: Color) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(color)
     }
 }

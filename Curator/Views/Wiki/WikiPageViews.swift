@@ -37,7 +37,9 @@ struct WikiPageListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if library.pages.isEmpty {
+        if !library.hasLoaded {
+            ListSkeletonView()
+        } else if library.pages.isEmpty {
             EmptyStateView(
                 symbol: "book.pages",
                 title: "还没有 Wiki 页",

@@ -103,6 +103,8 @@ struct VideoPlaybackArea: View {
 
     @Environment(\.linkOpener) private var linkOpener
     @State private var phase: PlaybackPhase
+    /// 播放器页面到了没有；没到之前封面留着，播放键的位置转圈
+    @State private var playerArrived = false
     /// 播放键 hover（M2 状态A：scale 1.06 / smooth 0.15s，只动 transform）
     @State private var playHovered = false
 
@@ -230,12 +232,29 @@ struct VideoPlaybackArea: View {
             onOutcome: { outcome in
                 if VideoPlaybackLogic.shouldBecomeUnavailable(outcome: outcome) {
                     phase = .unavailable
+                } else {
+                    playerArrived = true
                 }
             },
             onOpenExternal: { url in linkOpener.open(url) }
         )
         .aspectRatio(Design.Metrics.playAreaAspect, contentMode: .fit)
+        .overlay {
+            if !playerArrived {
+                coverCanvas.overlay { playerSpinner }
+            }
+        }
         .clipShape(playAreaShape)
+    }
+
+    /// 与播放键同一个圆：点下去原位变成转圈
+    private var playerSpinner: some View {
+        ProgressView()
+            .controlSize(.small)
+            .environment(\.colorScheme, .dark)
+            .frame(width: Design.Metrics.playButtonSize, height: Design.Metrics.playButtonSize)
+            .background(Circle().fill(Design.Palette.playButtonScrim))
+            .accessibilityLabel("正在打开播放器")
     }
 
     // MARK: unavailable 态（M2 状态C）
@@ -323,6 +342,7 @@ struct VideoPlaybackArea: View {
     /// 点击播放键 → playing（bvid 现场解析自 videoSupport，不缓存——条目 url 变更后重判）
     private func startPlaying() {
         guard case let .playable(bvid) = VideoPlaybackLogic.videoSupport(from: url) else { return }
+        playerArrived = false
         phase = .playing(bvid: bvid)
     }
 
