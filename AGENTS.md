@@ -19,6 +19,15 @@
 - 格式违规优先用修复模式（`swiftformat Curator CuratorTests ShareExtension`、extractor 里 `npx prettier --write <file>`），修完重跑 build.sh 过门。
 - 改 `extractor/content/extractor.ts` 后要重跑 `scripts/build-extractor.sh` 更新 App 内嵌 bundle（浏览器扩展壳已删，2026-11-22；提取引擎独立成 `extractor/` 包）。
 
+## 收尾：直接提交并推送（2026-12-26 用户指令）
+
+用户原话：「以后收尾就直接提交和 push, 不要问我」。
+
+- 一轮改动做完、`./build.sh` 全绿后，直接提交到当前分支并 `git push`，不再问要不要提交；收尾时说一句提交了什么、推到了哪里。
+- `./build.sh` 没过、或活只做了一半，不提交、不推送。
+- 只加这一轮改的文件，逐个写路径，不用 `git add -A`：工作区里可能有别的工具或别的会话留下的东西。`aidlc/` 的审计流水单独一个 `chore(aidlc)` 提交。提交前看一遍改动里有没有密钥。
+- 远端有新提交推不上去时，先 `git pull --rebase`，重跑 `./build.sh` 再推；有冲突就停下来告诉用户。不强推。
+
 ## 测试纪律（2026-11-12 用户指令；2026-11-21 修订）
 
 - **不单独主动跑任何测试**——`xcodebuild test`（CuratorTests 单测）与 e2e/UI 测试（CuratorUITests / XCUI）都包括在内；用户明确点名才单独跑。
