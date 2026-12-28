@@ -12,7 +12,7 @@ nonisolated struct WikiPage: Equatable, Sendable, Identifiable {
     /// 文件名（不含 .md），也是页的身份
     var slug: String
     var title: String
-    /// 一句话说这页讲什么（列表与 wiki_list 用）
+    /// 说这页讲什么：先用「、」列出主题词与产品名，冒号后可再附一句说明（App 的列表显示全文；wiki_list 只取关键词与产品名）
     var summary: String
     var updated: Date
     /// markdown 正文；条目引用写 `[[a1b2c3d4]]`

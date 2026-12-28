@@ -478,6 +478,52 @@ extension WikiMCPServerTests {
         XCTAssertTrue(toolText(missing).hasPrefix("not_found:"))
     }
 
+    /// wiki_list 只留关键词与产品名：说明里的小节名与结尾的套话不进索引（2026-12-28）
+    func testWikiListKeepsKeywordsAndProductNamesOnly() async {
+        // 关键词表后的说明整段不进索引；关键词表末尾的「——库里六十多条」也去掉
+        XCTAssertEqual(
+            WikiMCPTools.indexSummary("待办、日历、番茄钟、习惯打卡——库里六十多条：从人记事到代理替你办"
+                + "——库里四十多条按用途归类、对比、怎么选"),
+            "待办、日历、番茄钟、习惯打卡"
+        )
+        // 说明里的产品名接在后面：带空格的算一个，关键词表里已有的不重复
+        XCTAssertEqual(
+            WikiMCPTools.indexSummary("阅读器、漫画、RSS、稍后读、calibre：安卓网文（legado、Book's Story）、"
+                + "Tachiyomi 系（Mihon、Aniyomi）、calibre 的替代，按用途归类、对比、怎么选"),
+            "阅读器、漫画、RSS、稍后读、calibre：legado、Book's Story、Tachiyomi、Mihon、Aniyomi"
+        )
+        // 斜杠连写的几个只留关键词表没列过的；Mac、AI 这类只说明平台的词不算名字；型号字母不跟在名字后面
+        XCTAssertEqual(
+            WikiMCPTools.indexSummary("即时通讯、Signal、Telegram、离网通信：Signal/Telegram/Matrix 客户端谱系、"
+                + "Mac 与 AI 的原生替身、CleanShot X 替代"),
+            "即时通讯、Signal、Telegram、离网通信：Matrix、CleanShot"
+        )
+        // 斜杠是名字一部分的整个留着（apple/container）；Windows/Linux 这种只是说明平台
+        XCTAssertEqual(
+            WikiMCPTools.indexSummary("虚拟机、microVM、沙箱、容器：Mac 上跑 Windows/Linux 的虚拟机（UTM、apple/container）"),
+            "虚拟机、microVM、沙箱、容器：UTM、apple/container"
+        )
+        // 关键词表太短的页，说明本身就是关键词，只去掉结尾的套话
+        XCTAssertEqual(
+            WikiMCPTools.indexSummary("终端这一年长出了什么：给编码代理当驾驶舱的原生终端、会话不死的复用器"
+                + "——库里 40 多条按形态归类、对比、怎么选"),
+            "终端这一年长出了什么：给编码代理当驾驶舱的原生终端、会话不死的复用器"
+        )
+        XCTAssertEqual(WikiMCPTools.indexSummary("六条路线"), "六条路线")
+
+        let write = await tool("wiki_write", [
+            "title": "待办与日历",
+            "summary": "待办、日历、番茄钟、习惯打卡、任务 MCP：代理替你办（Morgen、Things、LayerPx）与其余做法"
+                + "——库里四十多条按用途归类、对比、怎么选",
+            "body": "正文",
+        ])
+        XCTAssertFalse(toolIsError(write), toolText(write))
+        let list = await tool("wiki_list", [:])
+        XCTAssertTrue(toolText(list).contains("**待办与日历** — 待办、日历、番茄钟、习惯打卡、任务 MCP：Morgen、Things、LayerPx（更新于"), toolText(list))
+        let read = await tool("wiki_read", ["slug": "待办与日历"])
+        XCTAssertTrue(toolText(read).contains("summary: \"待办、日历、番茄钟、习惯打卡、任务 MCP：代理替你办"), "wiki_read 仍是完整摘要")
+    }
+
     func testWikiWriteRequiresTitleAndBody() async {
         let response = await tool("wiki_write", ["title": "只有标题"])
         XCTAssertTrue(toolIsError(response))
