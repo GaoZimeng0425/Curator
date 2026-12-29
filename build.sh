@@ -9,7 +9,6 @@ cd "$(dirname "$0")"
 ROOT="$PWD"
 BUILD_DIR="$ROOT/.build"
 APP_NAME="Curator.app"
-IDENTITY="octok-dev"          # cd-config ③ 在案取值；NemoLOOPDev/VelaDev 不启用
 SKIP_GATES="${1:-}"
 
 step() { printf '\n\033[1;36m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -23,6 +22,7 @@ BUILD_NUM="$(git rev-list --count HEAD)"
 step "版本 $VERSION (build $BUILD_NUM) @ $(git rev-parse --short HEAD)"
 
 mkdir -p "$BUILD_DIR"
+sh .kit/sign.sh check || die "没有可用的签名证书"   # 先查再跑门，别白等十几分钟
 
 # ── 发布前门：本地三栈门（ci-config.md 表 A/A′/A″/C/D 照抄 + 门 B Android · FR6.1
 #    261122-android-share-capture 增补批；覆盖率证据在 test-results.md）──
@@ -92,13 +92,10 @@ plutil -replace CFBundleVersion -string "$BUILD_NUM" "$APP/Contents/Info.plist"
 
 # ── ③ codesign 拨回真签名（手签不需要 profile——绕开 Xcode 27 构建期阻点；
 #      先签内层 .appex 再签主 app，各自携带自身 entitlements）──
-step "③ codesign（${IDENTITY}）"
-APPX="$APP/Contents/PlugIns/ShareExtension.appex"
-[ -d "$APPX" ] || die "未找到嵌入 $APPX"
-codesign --force --sign "$IDENTITY" --entitlements "$ROOT/ShareExtension/ShareExtension.entitlements" "$APPX"
-codesign --force --sign "$IDENTITY" --entitlements "$ROOT/Curator/Curator.entitlements" "$APP"
-codesign --verify --deep --strict "$APP" || die "签名校验失败"
-step "签名校验通过（--deep --strict）✓"
+step "③ 签名（统一的苹果开发证书，规则在 .kit/sign.sh）"
+sh .kit/sign.sh sign "$APP" \
+  --entitlements "Contents/PlugIns/ShareExtension.appex=$ROOT/ShareExtension/ShareExtension.entitlements" \
+  --entitlements ".=$ROOT/Curator/Curator.entitlements" || die "签名失败"
 
 # ── ④ DMG（keep-last 轮换：新 DMG 生成前，既有最新版挪为 previous 保留）──
 step "④ hdiutil DMG（keep-last）"

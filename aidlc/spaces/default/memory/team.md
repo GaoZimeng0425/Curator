@@ -37,7 +37,7 @@
 
 **发布前门(本地三栈门,默认必跑;`--skip-gates` 仅限冒烟/调试,正式发布禁止)**:门 C 格式(`swiftformat --lint` + extractor `npx prettier --check`)→ 门 D 静态检查(`swiftlint`)→ 门 A Swift 全量单测(`xcodebuild test -scheme Curator`,`-enableCodeCoverage YES`,xcresult 留档;scheme 只含 CuratorTests,不含 UI 测试)→ 门 A′ extractor 类型检查(`tsc --noEmit`)→ 门 A″ extractor 测试(`vitest --coverage`)→ 门 B Android(`./gradlew :app:assembleDebug :app:testDebugUnitTest`)。
 
-**发布主体**:① `xcodebuild archive`(Release,`CODE_SIGNING_ALLOWED=NO` 无签名编译——Xcode 27 对 App Group entitlement 索要 profile 会挡构建,见 `project.yml` 注释)→ ② 导出 `.app` → ③ 自签证书 `codesign`(`octok-dev`,.appex 先签、主 app 后签,`--deep --strict` 校验)→ ④ 打 DMG(keep-last 轮换)→ ⑤ 安装 `/Applications`(recreate,结束旧进程时不误杀 `--mcp` 转发进程)→ 冒烟自检(`--curator-dump-stats --curator-autoquit`,退出码 0 且有统计输出为过)→ 重启正式实例(最多试 5 次)。
+**发布主体**:① `xcodebuild archive`(Release,`CODE_SIGNING_ALLOWED=NO` 无签名编译——Xcode 27 对 App Group entitlement 索要 profile 会挡构建,见 `project.yml` 注释)→ ② 导出 `.app` → ③ 统一的苹果开发证书签名(`.kit/sign.sh`,.appex 先签、主 app 后签,`--deep --strict` 校验)→ ④ 打 DMG(keep-last 轮换)→ ⑤ 安装 `/Applications`(recreate,结束旧进程时不误杀 `--mcp` 转发进程)→ 冒烟自检(`--curator-dump-stats --curator-autoquit`,退出码 0 且有统计输出为过)→ 重启正式实例(最多试 5 次)。
 
 版本取值:版本 = 最后一个 git tag(无 tag 回退 0.1.0),build 号 = commit 数(environment-inventory V8 约束)。
 

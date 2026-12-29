@@ -59,7 +59,7 @@
 
 ## 构建/发布工具链
 - XcodeGen（project.yml → Curator.xcodeproj，唯一事实来源）
-- xcodebuild（archive Release / test Debug + 覆盖率）、codesign（octok-dev 自签身份，App Group entitlement 下构建期 CODE_SIGNING_ALLOWED=NO、发布期手签补回）、hdiutil（DMG UDZO，keep-last 轮换）
+- xcodebuild（archive Release / test Debug + 覆盖率）、codesign（统一的苹果开发证书，经 `.kit/sign.sh`，App Group entitlement 下构建期 CODE_SIGNING_ALLOWED=NO、发布期手签补回）、hdiutil（DMG UDZO，keep-last 轮换）
 - swiftformat（.swiftformat：swift 6.0/indent 4）+ swiftlint（.swiftlint.yml 白名单三目录 + 存量校准）
 - Gradle wrapper 8.14.3（android/，独立于 build.sh 流水线；debug APK 走 `./gradlew assembleDebug`，JDK 17）
 - 版本取值：版本 = 最后 git tag（当前 v0.2.0）；build = `git rev-list --count HEAD`（39）

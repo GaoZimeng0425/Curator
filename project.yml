@@ -10,8 +10,8 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: "YES"
     # 为什么 CODE_SIGNING_ALLOWED=NO：App Group entitlement 会被 Xcode 27 的
-    # GatherProvisioningInputs 判定「需 provisioning profile」，本机只有自签身份
-    # （octok-dev 等，无开发者账号/描述文件），ad-hoc + Manual 都过不了这道门——
+    # GatherProvisioningInputs 判定「需 provisioning profile」，本机没有
+    # 描述文件，ad-hoc + Manual 都过不了这道门——
     # 两 target 连编译都被挡。entitlements 声明照常生成并保留在仓（换真签名环境
     # 把本开关拨回即可）；本机跑通道时 App Group 容器解析不到 → 生产路径按
     # degraded 收敛（NFR5.2），u3 全部验证锚点（T7①-⑥）一律基路径注入，不依赖签名。

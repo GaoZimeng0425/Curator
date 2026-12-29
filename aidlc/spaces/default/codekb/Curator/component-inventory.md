@@ -110,5 +110,5 @@
 - **依赖**：SwiftData、FileStore/ImageStore（导出侧）、URLNormalizer（新旧共用）。
 
 ### BuildPipeline
-- **职责**：构建与发布（`project.yml` + `build.sh` + `scripts/build-extractor.sh`）——XcodeGen 三 target + 共源 membership + SPM 三依赖；发布流水线：门 C（swiftformat lint + extractor prettier）→ 门 D（swiftlint）→ 门 A（xcodebuild test 全量）→ 门 A′（tsc --noEmit）→ 门 A″（vitest --coverage）→ archive（无签名）→ 导出 .app → codesign 真签名（octok-dev，先 appex 后 app）→ DMG（keep-last 轮换）→ 装 /Applications → 冒烟（--curator-dump-stats --curator-autoquit，60s 看门狗）→ 重启正式实例（不误杀 --mcp 转发进程）。**android/ 不在此流水线内**（gradle 独立门）。
+- **职责**：构建与发布（`project.yml` + `build.sh` + `scripts/build-extractor.sh`）——XcodeGen 三 target + 共源 membership + SPM 三依赖；发布流水线：门 C（swiftformat lint + extractor prettier）→ 门 D（swiftlint）→ 门 A（xcodebuild test 全量）→ 门 A′（tsc --noEmit）→ 门 A″（vitest --coverage）→ archive（无签名）→ 导出 .app → codesign 真签名（统一的苹果开发证书，先 appex 后 app）→ DMG（keep-last 轮换）→ 装 /Applications → 冒烟（--curator-dump-stats --curator-autoquit，60s 看门狗）→ 重启正式实例（不误杀 --mcp 转发进程）。**android/ 不在此流水线内**（gradle 独立门）。
 - **依赖**：xcodegen/xcodebuild/swiftformat/swiftlint/npm 工具链；版本 = 最后 git tag（v0.2.0），build = commit 数（39）。
