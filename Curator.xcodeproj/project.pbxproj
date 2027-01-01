@@ -54,6 +54,7 @@
 		32B525C97A491B0266DF6D04 /* SourceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239D0A9981CCA5C1B6B9E3D5 /* SourceModels.swift */; };
 		336FC52F8EEF01F297A863A9 /* CaptureTypeInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C9CA7D1598DEDFFB9511897 /* CaptureTypeInference.swift */; };
 		34D474CAD1A026032AEF03D7 /* WikiMCPTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4532411C89A01F199730AF8 /* WikiMCPTools.swift */; };
+		3501585EBD1C72A042B49C9D /* IsolatedDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15ED219455D7EE4DE22638A5 /* IsolatedDefaults.swift */; };
 		36BC6FB69026A79B068F9A82 /* WikiDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A6E1AE0F3903E783996FF5 /* WikiDetailView.swift */; };
 		3A6B8CFB74907D93B981B197 /* ImportCandidate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DD34995C046E34511B0E19C /* ImportCandidate.swift */; };
 		3B9C7FF384BA51D4FBA9C1BC /* Design+Sources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA0FCFD953EC7C33BDFB452 /* Design+Sources.swift */; };
@@ -300,6 +301,7 @@
 		137A592C14E90AF9F64390F2 /* WikiGraphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiGraphTests.swift; sourceTree = "<group>"; };
 		139D63E730F9F8BEC2DB9866 /* WikiMCPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiMCPServer.swift; sourceTree = "<group>"; };
 		1524357B9087AEA1E785CCAF /* RemoteReadPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteReadPairing.swift; sourceTree = "<group>"; };
+		15ED219455D7EE4DE22638A5 /* IsolatedDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IsolatedDefaults.swift; sourceTree = "<group>"; };
 		15F26275127213E511E5FF93 /* QuickCaptureCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCaptureCenter.swift; sourceTree = "<group>"; };
 		17F0C3D16479BB0998AA90AB /* MarkdownBodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBodyView.swift; sourceTree = "<group>"; };
 		19563A2EEACD243009E9FE7F /* WikiQueryTimeBandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiQueryTimeBandTests.swift; sourceTree = "<group>"; };
@@ -803,6 +805,7 @@
 				E11D9D22CB77B6756D29E0F5 /* ImageViewerModelTests.swift */,
 				B16539001C226B4BBC6F8553 /* ImageViewerTestSupport.swift */,
 				CCC77259E17DE3EC002E7AB4 /* InlinePlayerTests.swift */,
+				15ED219455D7EE4DE22638A5 /* IsolatedDefaults.swift */,
 				AC01A41F5D85CF8616A3AEF6 /* ItemBodyFieldsTests.swift */,
 				45814FB8E2DEDEB938309188 /* ItemDraftTests.swift */,
 				9456B8134DA200BFA523CE45 /* LoadingImageTests.swift */,
@@ -1324,6 +1327,7 @@
 				453063884AFEEC7E9ED5DB11 /* ImageViewerTestSupport.swift in Sources */,
 				BC6E9A6BBAAD4BDA2BDFAD06 /* ImportCandidateTests.swift in Sources */,
 				A69F0A1B42756E5BC773836E /* InlinePlayerTests.swift in Sources */,
+				3501585EBD1C72A042B49C9D /* IsolatedDefaults.swift in Sources */,
 				4E21F69FBAA8349C74587592 /* ItemBodyFieldsTests.swift in Sources */,
 				4450FD945483A14CB15B8D21 /* ItemDraftTests.swift in Sources */,
 				03015806EF0DDA6D740D527B /* LibrarySyncEngineTests.swift in Sources */,

@@ -15,7 +15,7 @@ final class GitHubSyncCenterTests: XCTestCase {
     private var center: GitHubSyncCenter!
 
     override func setUp() async throws {
-        defaults = UserDefaults(suiteName: "curator-sync-tests-\(UUID().uuidString)")
+        defaults = makeIsolatedDefaults()
         root = FileManager.default.temporaryDirectory
             .appending(path: "curator-sync-center-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -59,8 +59,8 @@ final class GitHubSyncCenterTests: XCTestCase {
 
     // MARK: 设置
 
-    func testSettingsRoundTripAndDefaults() throws {
-        let isolated = try XCTUnwrap(UserDefaults(suiteName: "curator-sync-settings-\(UUID().uuidString)"))
+    func testSettingsRoundTripAndDefaults() {
+        let isolated = makeIsolatedDefaults()
         let fresh = SyncSettings.load(from: isolated)
         XCTAssertFalse(fresh.enabled)
         XCTAssertFalse(fresh.isLinked)

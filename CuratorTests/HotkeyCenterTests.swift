@@ -7,22 +7,15 @@ import XCTest
 /// 热键偏好读写与「热键→面板 Model 就绪」300ms 口径（NFR2.1 的可测半段：
 /// 视图首帧是人验半段，双层口径见 performance-design）。
 @MainActor final class HotkeyCenterTests: XCTestCase {
-    private var suiteName: String!
+    private var defaults: UserDefaults!
 
     override func setUp() async throws {
         try await super.setUp()
-        suiteName = "HotkeyCenterTests-\(UUID().uuidString)"
-    }
-
-    override func tearDown() async throws {
-        if let suiteName {
-            UserDefaults().removePersistentDomain(forName: suiteName)
-        }
-        try await super.tearDown()
+        defaults = makeIsolatedDefaults()
     }
 
     private func freshDefaults() throws -> UserDefaults {
-        try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        try XCTUnwrap(defaults)
     }
 
     /// 默认热键 = ⌘⇧C（DESIGN.md v5）：键码 C、Carbon 修饰掩码 cmd|shift。

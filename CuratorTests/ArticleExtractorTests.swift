@@ -56,11 +56,8 @@ final class ArticleExtractorLogicTests: XCTestCase {
 
     // MARK: 开关默认值
 
-    func testExtractionEnabledDefaultsToOn() throws {
-        let suiteName = "article-extraction-tests-\(UUID().uuidString)"
-        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        suite.removePersistentDomain(forName: suiteName)
-        defer { suite.removePersistentDomain(forName: suiteName) }
+    func testExtractionEnabledDefaultsToOn() {
+        let suite = makeIsolatedDefaults()
         // 没存过 = 默认开
         XCTAssertTrue(ArticleExtractorLogic.extractionEnabled(defaults: suite))
         suite.set(false, forKey: ArticleExtractorLogic.enabledDefaultsKey)
